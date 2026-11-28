@@ -1,6 +1,21 @@
 // Fitmas progress logic. Pure: no DOM, no storage. `now` is always a Date.
 // All dates are the device's LOCAL calendar dates, 'YYYY-MM-DD'.
 
+import { sessionStarted } from './player.js';
+import { dayConfig, daySeconds } from './plan.js';
+
+const ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
+  'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+
+// 30 -> 'thirty', 21 -> 'twenty-one'; 100 and up stay digits. Lower case.
+export function countWord(n) {
+  if (!Number.isInteger(n) || n < 0 || n > 99) return String(n);
+  if (n < 20) return ONES[n];
+  return TENS[Math.floor(n / 10)] + (n % 10 ? `-${ONES[n % 10]}` : '');
+}
+const Cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+
 const pad = (n) => String(n).padStart(2, '0');
 
 export function toISODate(date) {
@@ -78,29 +93,41 @@ export function streak(program, state, now) {
 
 const completed = (state, n) => !!state.days[n];
 
+// One rank per phase that has days in it. `index` is the phase index (rank ids are rank-<index>).
+// Which phase a day belongs to comes from dayConfig, so a program longer than
+// phases x phaseLength puts the extra days in the last phase.
 export function ranks(program, state) {
-  const len = program.phaseLength;
-  return program.phases.map((p, i) => {
-    let count = 0;
-    for (let k = 1; k <= len; k++) if (completed(state, i * len + k)) count++;
-    return { name: p.name, earned: count === len, count, of: len };
-  });
+  const rows = program.phases.map((p, index) => ({ index, name: p.name, earned: false, count: 0, of: 0 }));
+  for (let n = 1; n <= program.totalDays; n++) {
+    const r = rows[dayConfig(program, n).phaseIndex];
+    r.of += 1;
+    if (completed(state, n)) r.count += 1;
+  }
+  return rows.filter((r) => r.of > 0).map((r) => ({ ...r, earned: r.count === r.of }));
 }
 
+// Minutes trained, from each finished day's own timeline; the goal is every day of the program.
 export function totals(program, state) {
-  const workouts = Object.keys(state.days).length;
+  const sec = { total: 0, strength: 0, hiit: 0, mobility: 0 };
+  for (const n of completedDays(program, state)) {
+    const d = daySeconds(program, n);
+    for (const k of Object.keys(sec)) sec[k] += d[k];
+  }
+  let goal = 0;
+  for (let n = 1; n <= program.totalDays; n++) goal += daySeconds(program, n).total;
+  const min = (s) => Math.round(s / 60);
   return {
-    workouts,
-    minutes: workouts * 20,
-    strength: workouts * 10,
-    cardio: workouts * 4,
-    mobility: workouts * 4,
-    goal: 600,
+    workouts: completedDays(program, state).length,
+    minutes: min(sec.total),
+    strength: min(sec.strength),
+    cardio: min(sec.hiit),
+    mobility: min(sec.mobility),
+    goal: min(goal),
   };
 }
 
 function benchmarkSeries(state, id) {
-  return Object.keys(state.benchmarks)
+  return Object.keys(state.benchmarks || {})
     .map((d) => [Number(d), state.benchmarks[d] && state.benchmarks[d][id]])
     .filter(([, v]) => typeof v === 'number')
     .sort((a, b) => a[0] - b[0]);
@@ -115,31 +142,58 @@ export function benchmarkDeltas(program, state) {
   });
 }
 
+// The badge list scales with the program: thresholds come from totalDays, light days and
+// benchmark days, and a badge that cannot be earned in this program is left out. Ids stay fixed
+// (they are stored in badgesSeen). `mark` is the short label on the badge tile.
 export function badges(program, state, now) {
-  const done = Object.entries(state.days);
+  const total = program.totalDays;
+  const done = completedDays(program, state).map((n) => [n, state.days[n]]);
   const count = done.length;
   const { best } = streak(program, state, now);
+  const pad = (n) => String(n).padStart(2, '0');
+  const half = Math.ceil(total / 2);
+  const noSwap = Math.min(5, total);
+  const light = (program.lightDays || []).filter((d) => d >= 1 && d <= total);
+  const goal = totals(program, state).goal;
+  const hours = goal / 60;
+  const hoursName = Number.isInteger(hours) && hours <= 99 ? `${Cap(countWord(hours))} hours` : `${goal} minutes`;
+  const lightDesc = light.length === 1 ? 'Complete the light day.' : `Complete all ${countWord(light.length)} light days.`;
   const rows = [
-    ['first-door', 'First door', 'Complete your first workout.', count >= 1],
-    ['streak-3', 'Three in a row', '3-day on-time streak.', best >= 3],
-    ['streak-7', 'Week warrior', '7-day on-time streak.', best >= 7],
-    ['streak-14', 'Fortnight', '14-day on-time streak.', best >= 14],
-    ['streak-30', 'Unbroken', '30-day on-time streak.', best >= 30],
-    ['no-swap-5', 'Stuck to the plan', 'Five workouts with no swaps.',
-      done.filter(([, r]) => !r.swaps || Object.keys(r.swaps).length === 0).length >= 5],
-    ['early-bird', 'Early bird', 'Finish a workout before 08:00.',
-      done.some(([, r]) => new Date(r.completedAt).getHours() < 8)],
-    ['comeback', 'Comeback', 'Make up a missed day.', done.some(([, r]) => r.late)],
-    ['light-discipline', 'Light-day discipline', 'Complete all four light days.',
-      program.lightDays.length > 0 && program.lightDays.every((d) => completed(state, d))],
-    ['benchmark-beaten', 'Benchmark beaten', 'Beat your first benchmark result.',
-      program.benchmarks.some(({ id }) => {
-        const s = benchmarkSeries(state, id);
-        return s.length >= 2 && s[s.length - 1][1] > s[0][1];
-      })],
-    ['halfway', 'Halfway', 'Complete 15 workouts.', count >= 15],
-    ['ten-hours', 'Ten hours', 'Complete 30 workouts.', count >= 30],
-    ['finisher', 'Finisher', `Complete day ${program.totalDays}.`, completed(state, program.totalDays)],
+    ['first-door', 'First door', 'Complete your first workout.', '01', count >= 1],
+    ...[[3, 'Three in a row'], [7, 'Week warrior'], [14, 'Fortnight']]
+      .filter(([k]) => k < total)
+      .map(([k, name]) => [`streak-${k}`, name, `${k}-day on-time streak.`, String(k), best >= k]),
+    ['streak-30', 'Unbroken', `${total}-day on-time streak.`, String(total), best >= total],
+    ['no-swap-5', 'Stuck to the plan', `${Cap(countWord(noSwap))} ${noSwap === 1 ? 'workout' : 'workouts'} with no swaps.`, `${noSwap}×`,
+      done.filter(([, r]) => !r.swaps || Object.keys(r.swaps).length === 0).length >= noSwap],
+    // From 04:00, so a workout finished just after midnight is not an early bird.
+    ['early-bird', 'Early bird', 'Finish a workout between 04:00 and 08:00.', '08',
+      done.some(([, r]) => { const h = new Date(r.completedAt).getHours(); return h >= 4 && h < 8; })],
+    ['comeback', 'Comeback', 'Make up a missed day.', 'RE', done.some(([, r]) => r.late)],
+    light.length ? ['light-discipline', 'Light-day discipline', lightDesc, `${light.length}L`,
+      light.every((d) => completed(state, d))] : null,
+    (program.benchmarkDays || []).length >= 2 && (program.benchmarks || []).length
+      ? ['benchmark-beaten', 'Benchmark beaten', 'Beat your first benchmark result.', 'PB',
+        program.benchmarks.some(({ id }) => {
+          const s = benchmarkSeries(state, id);
+          return s.length >= 2 && s[s.length - 1][1] > s[0][1];
+        })] : null,
+    half < total ? ['halfway', 'Halfway', `Complete ${half} workouts.`, String(half), count >= half] : null,
+    ['ten-hours', hoursName, `Complete all ${total} workouts.`, Number.isInteger(hours) ? `${hours}H` : `${goal}M`, count >= total],
+    ['finisher', 'Finisher', `Complete day ${total}.`, pad(total), completed(state, total)],
   ];
-  return rows.map(([id, name, desc, earned]) => ({ id, name, desc, earned }));
+  return rows.filter(Boolean).map(([id, name, desc, mark, earned]) => ({ id, name, desc, mark, earned }));
+}
+
+// Completed day numbers inside the program, ascending. Days above totalDays (kept in storage
+// after a fork shortened the program) are ignored everywhere.
+export function completedDays(program, state) {
+  return Object.keys(state.days || {}).map(Number)
+    .filter((n) => Number.isInteger(n) && n >= 1 && n <= program.totalDays)
+    .sort((a, b) => a - b);
+}
+
+// Moving Day 1 asks first once there is something it moves: a finished day or a started workout.
+export function dateChangeNeedsConfirm(program, state) {
+  return completedDays(program, state).length > 0 || sessionStarted(state.session);
 }

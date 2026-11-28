@@ -2,40 +2,54 @@
 // No DOM access at import time or render time, so the views can be rendered in Node.
 // ctx = { program, state, plan, now, dayN, param, ui, coach(context, vars, salt) }
 
-import { mulberry32, pick, applySwaps, exerciseById, buildPlan } from './plan.js';
+import { mulberry32, pick, applySwaps, exerciseById, buildPlan, daySeconds, dayConfig } from './plan.js';
 import { sessionStarted } from './player.js';
 import {
   dayStatus, dateOfDay, startDateOf, dayNumber, streak, ranks, totals, badges, benchmarkDeltas,
+  completedDays, countWord,
 } from './progress.js';
+import { backupDue } from './store.js';
 
 // ---------- helpers ----------
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 export const pad2 = (n) => String(n).padStart(2, '0');
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+// Calendar dates ('YYYY-MM-DD') are formatted in UTC so the device's zone never shifts them;
+// timestamps (completedAt, exportedAt) are shown in local time.
+const names = (opts, utc = true) => new Intl.DateTimeFormat('en-US', utc ? { ...opts, timeZone: 'UTC' } : opts);
+const F = {
+  mon: names({ month: 'short' }), month: names({ month: 'long' }),
+  wd: names({ weekday: 'short' }), weekday: names({ weekday: 'long' }), monLocal: names({ month: 'short' }, false),
+};
+const utcDate = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+const yearOf = (iso) => Number(iso.slice(0, 4));
 
-function parts(iso) {
-  const [y, m, d] = iso.split('-').map(Number);
-  return { y, m, d, wd: new Date(Date.UTC(y, m - 1, d)).getUTCDay() };
-}
-// Accepted range for a custom start date (Settings).
-export const DATE_MIN = '2026-01-01';
-export const DATE_MAX = '2030-12-31';
-export const shortDate = (iso) => { const p = parts(iso); return `${MON[p.m - 1]} ${p.d}`; };
-const dayDate = (iso) => { const p = parts(iso); return `${WD[p.wd]} ${MON[p.m - 1]} ${p.d}`; };
-export const longDate = (iso) => { const p = parts(iso); return `${WEEKDAY[p.wd]} ${MONTH[p.m - 1]} ${p.d}`; };
+// Accepted range for a custom start date (Settings): around the program's own year.
+export const dateMin = (program) => `${yearOf(program.startDate)}-01-01`;
+export const dateMax = (program) => `${yearOf(program.startDate) + 4}-12-31`;
+export const shortDate = (iso) => { const t = utcDate(iso); return `${F.mon.format(t)} ${t.getUTCDate()}`; };
+const dayDate = (iso) => { const t = utcDate(iso); return `${F.wd.format(t)} ${F.mon.format(t)} ${t.getUTCDate()}`; };
+export const longDate = (iso) => { const t = utcDate(iso); return `${F.weekday.format(t)} ${F.month.format(t)} ${t.getUTCDate()}`; };
 export const clock = (sec) => `${Math.floor(sec / 60)}:${pad2(sec % 60)}`;
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export const Cap = (w) => String(w).charAt(0).toUpperCase() + String(w).slice(1);
+// 'days 1, 15 and 30' / 'day 1'
+export const dayList = (nums) => (nums.length === 1 ? `day ${nums[0]}`
+  : `days ${nums.slice(0, -1).join(', ')} and ${nums[nums.length - 1]}`);
 
 // Local date and time a workout finished, e.g. 'Dec 8, 07:42'. Empty if unparseable.
 function finishedAt(isoStamp) {
   const t = new Date(isoStamp);
   if (Number.isNaN(t.getTime())) return '';
-  return `${MON[t.getMonth()]} ${t.getDate()}, ${pad2(t.getHours())}:${pad2(t.getMinutes())}`;
+  return `${F.monLocal.format(t)} ${t.getDate()}, ${pad2(t.getHours())}:${pad2(t.getMinutes())}`;
+}
+
+// Local calendar date of a timestamp, e.g. 'Dec 10, 2026'. Empty if unparseable.
+function stampDate(isoStamp) {
+  const t = new Date(isoStamp || '');
+  if (Number.isNaN(t.getTime())) return '';
+  return `${F.monLocal.format(t)} ${t.getDate()}, ${t.getFullYear()}`;
 }
 
 function hash(str) {
@@ -53,7 +67,8 @@ export const statusOf = (ctx, n) => dayStatus(ctx.program, ctx.state, n, ctx.now
 const swapsFor = (state, n) => (state.days[n] ? state.days[n].swaps : (state.pendingSwaps || {})[n]) || {};
 export const dayPlanFor = (ctx, n) => applySwaps(ctx.program, ctx.state.seed, ctx.plan[n - 1], swapsFor(ctx.state, n));
 export const isTest = (ctx, n) => ctx.program.benchmarkDays.includes(n);
-const doneCount = (state) => Object.keys(state.days).length;
+const doneCount = (ctx) => completedDays(ctx.program, ctx.state).length;
+export const allDone = (ctx) => doneCount(ctx) === total(ctx);
 
 export function rankTitle(ctx) {
   const earned = ranks(ctx.program, ctx.state).filter((r) => r.earned);
@@ -62,20 +77,28 @@ export function rankTitle(ctx) {
 
 // ---------- context ----------
 
+// Placeholders: {day}, {total}, {phase}, {streak} (a number) and {left} (calendar days after
+// {day}, already pluralised: '1 day', '5 days'). A line that would read wrong is never picked:
+// {streak} lines need a streak of at least 2, {left} lines at least one day left. Callers can
+// pass streak: 0 to keep streak lines off a screen about an older day.
 export function makeCoach(ctx) {
   return (context, vars = {}, salt = '') => {
     const { program, state } = ctx;
     const voice = program.coach[state.settings.voice] ? state.settings.voice : program.defaultVoice;
-    const lines = (program.coach[voice] || {})[context] || [];
-    if (!lines.length) return '';
     const day = vars.day ?? clampDay(ctx, ctx.dayN);
+    const streakNow = vars.streak ?? streak(program, state, ctx.now).current;
+    const leftN = Math.max(0, total(ctx) - day);
+    const usable = (line) => (!line.includes('{streak}') || streakNow >= 2) && (!line.includes('{left}') || leftN >= 1);
+    const lines = ((program.coach[voice] || {})[context] || []).filter(usable);
+    if (!lines.length) return '';
     const rand = mulberry32((state.seed ^ hash(`${context}|${salt}`) ^ Math.imul(day, 2654435761)) >>> 0);
     const fill = {
-      day,
-      streak: streak(program, state, ctx.now).current,
-      phase: ctx.plan[day - 1].phase,
-      left: program.totalDays - doneCount(state),
+      phase: ctx.plan[clampDay(ctx, day) - 1].phase,
+      total: total(ctx),
       ...vars,
+      day,
+      streak: streakNow,
+      left: plural(leftN, 'day'),
     };
     return pick(lines, rand).replace(/\{(\w+)\}/g, (m, k) => (fill[k] ?? m));
   };
@@ -117,7 +140,7 @@ function ticket(ctx, n, { stamp = '', title = 'h2', kicker = '' } = {}) {
     <span class="number" aria-hidden="true">${pad2(n)}</span>
     <div class="ticket-body">
       <p class="kicker">${esc(kicker || `Day ${n}/${total(ctx)} · ${shortDate(dateOf(ctx, n))}`)}</p>
-      <${title} class="ticket-phase"><span class="sr-only">Day ${n}, </span>${esc(dp.phase)}</${title}>
+      <${title} class="ticket-phase" style="--chars:${Math.max(6, ...dp.phase.split(/\s+/).map((w) => w.length))}"><span class="sr-only">Day ${n}, </span>${esc(dp.phase)}</${title}>
       <p class="intervals"><b>${dp.work}s</b> work <span aria-hidden="true">/</span><span class="sr-only">and</span> <b>${dp.rest}s</b> rest</p>
       ${tags(ctx, n)}
     </div>
@@ -204,6 +227,9 @@ function runSheet(ctx, n, mode = 'plain') {
   </div>`;
 }
 
+// The day's whole workout length, e.g. '20:00'.
+const workoutClock = (ctx, n) => clock(daySeconds(ctx.program, n).total);
+
 function startButton(ctx, n, label = 'Start workout') {
   const s = ctx.state.session;
   const resume = s && s.day === n && !s.practice;
@@ -213,7 +239,7 @@ function startButton(ctx, n, label = 'Start workout') {
        <div class="controls"><button type="button" class="btn danger" data-act="start-replace" data-day="${n}">Start Day ${n}</button>
        <button type="button" class="btn outline" data-act="start-cancel">Keep Day ${ask.other}</button></div></div>` : '';
   return `<button type="button" class="btn lime btn-start" data-act="start" data-day="${n}">
-    <span>${resume ? 'Resume workout' : esc(label)}</span><span class="btn-start-time" aria-hidden="true">20:00</span></button>${confirm}`;
+    <span>${resume ? 'Resume workout' : esc(label)}</span><span class="btn-start-time" aria-hidden="true">${workoutClock(ctx, n)}</span></button>${confirm}`;
 }
 
 function resultFacts(ctx, n) {
@@ -231,6 +257,17 @@ function resultFacts(ctx, n) {
     ${r.notes ? `<div class="facts-wide"><dt>Notes</dt><dd>${esc(r.notes)}</dd></div>` : ''}
     ${benchRows}
   </dl>`;
+}
+
+// Quiet reminder on Today and Progress once there is progress worth keeping (store.backupDue).
+function backupCard(ctx) {
+  if (!backupDue(ctx.state, ctx.now)) return '';
+  const n = Object.keys(ctx.state.days).length;
+  return `<aside class="backup-card" aria-labelledby="backup-card-h">
+    <h2 class="backup-card-title" id="backup-card-h">Back up your progress</h2>
+    <p>${plural(n, 'workout')} live only in this browser. Export a backup file so a cleared browser cannot take them.</p>
+    <div class="controls"><button type="button" class="btn" data-act="export">Export backup</button>
+    <button type="button" class="btn outline" data-act="backup-snooze">Not now</button></div></aside>`;
 }
 
 // ---------- today ----------
@@ -251,11 +288,12 @@ function preStart(ctx) {
     <div class="heroCopy">
       <p class="kicker">${esc(ctx.program.title)} · ${esc(ctx.program.subtitle)} · ${shortDate(start)} – ${shortDate(end)}</p>
       <h1>Starts in <span class="count">${left}</span> ${left === 1 ? 'day' : 'days'}.</h1>
-      <p>Day 1 opens ${esc(longDate(start))}. Thirty doors, twenty minutes each, intensity up every five days.</p>
+      <p>Day 1 opens ${esc(longDate(start))}. ${esc(Cap(countWord(total(ctx))))} doors, ${esc(countWord(Math.round(daySeconds(ctx.program, 1).total / 60)))} minutes each${ctx.program.phases.length > 1 ? `, intensity up every ${esc(countWord(ctx.program.phaseLength))} days` : ''}.</p>
       <div class="controls">
         <button type="button" class="btn" data-act="practice">Practice run</button>
         <button type="button" class="btn outline" data-act="start-today">Start today instead</button>
       </div>
+      ${dateAsk(ctx)}
       <p class="fine">The practice run is the full Day 1 workout. It is not recorded.</p>
     </div>
     <img class="heroArt" src="assets/campaign.jpg" width="1000" height="746" alt="Runner lifting her knee in front of a December race bib">
@@ -290,6 +328,7 @@ function todayOpen(ctx, n) {
         ${notice}
         ${coachLine(line)}
         ${statline(ctx)}
+        ${backupCard(ctx)}
       </div>
       <div><h2 class="section-title">Run sheet</h2>${runSheet(ctx, n, 'swap')}</div>
     </div>`, 'today');
@@ -297,9 +336,9 @@ function todayOpen(ctx, n) {
 
 function todayDone(ctx, n, st) {
   const last = n === total(ctx);
-  const line = last ? ctx.coach('finale') : ctx.coach('idleDone');
+  const line = last && allDone(ctx) ? ctx.coach('finale') : ctx.coach('idleDone');
   const next = last
-    ? `<div class="nextdoor"><p class="kicker">Last day</p><h3>Day 30 done.</h3>
+    ? `<div class="nextdoor"><p class="kicker">Last day</p><h3>Day ${n} done.</h3>
        <a class="btn" href="#progress">See the full tally</a></div>`
     : `<a class="nextdoor" href="#day/${n + 1}"><p class="kicker">Tomorrow · ${esc(dayDate(dateOf(ctx, n + 1)))}</p>
        <h3>Day ${n + 1} · ${esc(ctx.plan[n].light ? 'Light day' : ctx.plan[n].phase)}</h3>
@@ -313,9 +352,18 @@ function todayDone(ctx, n, st) {
         <div class="controls"><a class="btn" href="#done/${n}">See result</a><a class="btn outline" href="#story/${n}">Story card</a></div>
         ${resultFacts(ctx, n)}
         ${statline(ctx)}
+        ${backupCard(ctx)}
       </div>
       <div class="stack">${next}<h2 class="section-title">What you did</h2>${runSheet(ctx, n, 'record')}</div>
     </div>`, 'today');
+}
+
+// After the last day: the finale line only if every day was done, else the plain done line
+// for the last finished day (none if nothing was done).
+function endLine(ctx, salt) {
+  if (allDone(ctx)) return ctx.coach('finale', { day: total(ctx) }, salt);
+  const done = completedDays(ctx.program, ctx.state);
+  return done.length ? ctx.coach('done', { day: done[done.length - 1], streak: 0 }, salt) : '';
 }
 
 function over(ctx) {
@@ -333,7 +381,7 @@ function over(ctx) {
     <img class="sticker" src="assets/ornament.jpg" width="302" height="296" alt="Kettlebell ornament">
   </div>
   <section class="dark band"><div class="wrap stack">
-    ${coachLine(ctx.coach('finale', { day: total(ctx) }))}
+    ${coachLine(endLine(ctx, 'over'))}
     <dl class="bigstats">
       <div><dt>Workouts</dt><dd>${t.workouts}<small>/${total(ctx)}</small></dd></div>
       <div><dt>Trained</dt><dd>${Math.floor(t.minutes / 60)}<small>h</small> ${pad2(t.minutes % 60)}<small>m</small></dd></div>
@@ -363,10 +411,13 @@ export function calendar(ctx) {
   const n = ctx.dayN;
   let line;
   if (n < 1) line = ctx.coach('preStart', { day: 1 }, 'cal');
-  else if (n > total(ctx)) line = ctx.coach('finale', { day: total(ctx) }, 'cal');
+  else if (n > total(ctx)) line = endLine(ctx, 'cal');
   else line = ctx.state.days[n] ? ctx.coach('idleDone', {}, 'cal') : ctx.coach('idle', {}, 'cal');
+  const byPhase = p.phases.map(() => []);
+  for (let d = 1; d <= total(ctx); d++) byPhase[dayConfig(p, d).phaseIndex].push(d);
   const phases = p.phases.map((ph, i) => {
-    const days = Array.from({ length: p.phaseLength }, (_, k) => i * p.phaseLength + k + 1).filter((d) => d <= total(ctx));
+    const days = byPhase[i];
+    if (!days.length) return '';
     return `<section class="phase" aria-labelledby="ph-${i}">
       <header class="phase-head"><span class="phase-no">${pad2(i + 1)}</span><h2 id="ph-${i}">${esc(ph.name)}</h2>
       <span class="phase-int">${ph.work}/${ph.rest}<span class="sr-only"> seconds work and rest</span></span></header>
@@ -375,7 +426,7 @@ export function calendar(ctx) {
   const legend = [['done', 'Done'], ['late', 'Late'], ['missed', 'Missed'], ['today', 'Today'], ['locked', 'Locked']]
     .map(([k, v]) => `<li><span class="key is-${k}" aria-hidden="true"></span>${v}</li>`).join('');
   return page(`<div class="pagehead">
-      <div><p class="kicker">${shortDate(startOf(ctx))} – ${shortDate(dateOf(ctx, total(ctx)))} · ${parts(startOf(ctx)).y}</p><h1>Thirty doors.</h1></div>
+      <div><p class="kicker">${shortDate(startOf(ctx))} – ${shortDate(dateOf(ctx, total(ctx)))} · ${yearOf(startOf(ctx))}</p><h1>${esc(Cap(countWord(total(ctx))))} doors.</h1></div>
       <p class="pagehead-meta"><b>${t.workouts}</b> of ${total(ctx)} open · <b>${s.current}</b> day streak</p>
     </div>
     ${coachLine(line, 'coach-compact')}
@@ -416,7 +467,7 @@ export function day(ctx) {
     line = ctx.coach('makeup', { day: n });
   } else {
     action = `<div class="controls"><a class="btn" href="#done/${n}">See result</a><a class="btn outline" href="#story/${n}">Story card</a></div>`;
-    line = ctx.coach('done', { day: n }, 'day');
+    line = ctx.coach('done', { day: n, streak: n === ctx.dayN ? undefined : 0 }, 'day');
   }
   const title = { today: `Day ${n} is open.`, missed: `Day ${n} was missed.`, done: `Day ${n}, done.`, late: `Day ${n}, made up.` }[st];
   const missedNote = st === 'missed'
@@ -435,12 +486,6 @@ export function day(ctx) {
 
 // ---------- progress ----------
 
-export const BADGE_MARK = {
-  'first-door': '01', 'streak-3': '3', 'streak-7': '7', 'streak-14': '14', 'streak-30': '30',
-  'no-swap-5': '5×', 'early-bird': '08', comeback: 'RE', 'light-discipline': '4L',
-  'benchmark-beaten': 'PB', halfway: '15', 'ten-hours': '10H', finisher: '30',
-};
-
 export function progress(ctx) {
   const p = ctx.program;
   const st = ctx.state;
@@ -451,15 +496,19 @@ export function progress(ctx) {
   const bm = benchmarkDeltas(p, st);
   const hrs = Math.floor(t.minutes / 60);
   const goalHrs = t.goal / 60;
-  const segs = Array.from({ length: total(ctx) }, (_, i) => `<i${i < t.workouts ? ' class="on"' : ''}></i>`).join('');
-  const lateCount = Object.values(st.days).filter((r) => r.late).length;
+  // One segment per day, with a gap after each phase's worth of days.
+  const segs = Array.from({ length: total(ctx) }, (_, i) => {
+    const cls = [i < t.workouts ? 'on' : '', (i + 1) % p.phaseLength === 0 && i + 1 < total(ctx) ? 'gap' : ''].filter(Boolean).join(' ');
+    return `<i${cls ? ` class="${cls}"` : ''}></i>`;
+  }).join('');
+  const lateCount = completedDays(p, st).filter((n) => st.days[n].late).length;
 
   const hours = `<section class="hours" aria-labelledby="hours-h">
     <p class="kicker" id="hours-h">Trained so far</p>
     <p class="bignum">${hrs}<small>h</small> ${pad2(t.minutes % 60)}<small>m</small></p>
     <p class="hours-goal">of the ${goalHrs}-hour goal · ${Math.round((t.minutes / t.goal) * 100)}%</p>
     <div class="segbar" role="progressbar" aria-labelledby="hours-h" aria-valuemin="0" aria-valuemax="${t.goal}" aria-valuenow="${t.minutes}"
-      aria-valuetext="${t.minutes} of ${t.goal} minutes, ${t.workouts} workouts">${segs}</div>
+      aria-valuetext="${t.minutes} of ${t.goal} minutes, ${t.workouts} workouts" style="--days:${total(ctx)}">${segs}</div>
     <dl class="split3"><div><dt>Strength</dt><dd>${t.strength}m</dd></div><div><dt>Cardio</dt><dd>${t.cardio}m</dd></div><div><dt>Mobility</dt><dd>${t.mobility}m</dd></div></dl>
   </section>`;
 
@@ -469,29 +518,31 @@ export function progress(ctx) {
     <div><p class="kicker">Best</p><p class="bignum">${s.best}</p><p>${plural(t.workouts, 'workout')} done${lateCount ? `, ${lateCount} late` : ''}</p></div>
   </section>`;
 
-  const ladder = rk.map((r, i) => `<li class="rung${r.earned ? ' is-earned' : ''}">
-      <span class="rung-no">${pad2(i + 1)}</span><h3>${esc(r.name)}</h3>
+  const ladder = rk.map((r) => `<li class="rung${r.earned ? ' is-earned' : ''}">
+      <span class="rung-no">${pad2(r.index + 1)}</span><h3>${esc(r.name)}</h3>
       <span class="pips" aria-hidden="true">${Array.from({ length: r.of }, (_, k) => `<i${k < r.count ? ' class="on"' : ''}></i>`).join('')}</span>
       <span class="rung-state">${r.earned ? 'Earned' : `${r.count} of ${r.of}`}</span></li>`).join('');
 
   const badgeList = bd.map((b) => `<li class="badge${b.earned ? ' is-earned' : ''}">
-      <span class="badge-mark" aria-hidden="true">${esc(BADGE_MARK[b.id] || b.name.slice(0, 2).toUpperCase())}</span>
+      <span class="badge-mark" aria-hidden="true">${esc(b.mark)}</span>
       <h3>${esc(b.name)}</h3><p>${esc(b.desc)}</p><span class="badge-state">${b.earned ? 'Earned' : 'Locked'}</span></li>`).join('');
 
   const fmt = (v, u) => (v === null ? '<span class="muted">—</span>' : `${v} <small>${esc(u)}</small>`);
   const anyBench = bm.some((b) => b.first !== null);
-  const benchDays = p.benchmarkDays.join(', ');
+  const benchDays = dayList((p.benchmarkDays || []).filter((d) => d >= 1 && d <= total(ctx)));
+  const benchNames = (p.benchmarks || []).map((b) => b.name.toLowerCase()).join(', ');
+  const hasBench = (p.benchmarks || []).length > 0 && (p.benchmarkDays || []).some((d) => d >= 1 && d <= total(ctx));
   const bench = anyBench
     ? `<table class="table"><caption class="sr-only">Benchmarks, first versus latest</caption>
       <thead><tr><th scope="col">Test</th><th scope="col">First</th><th scope="col">Latest</th><th scope="col">Change</th></tr></thead>
       <tbody>${bm.map((b) => `<tr><th scope="row">${esc(b.name)}</th><td>${fmt(b.first, b.unit)}</td><td>${fmt(b.latest, b.unit)}</td>
         <td>${b.delta === null ? '<span class="muted">—</span>' : `<span class="delta ${b.delta > 0 ? 'up' : b.delta < 0 ? 'down' : ''}">${b.delta > 0 ? '+' : ''}${b.delta}</span> ${b.delta > 0 ? 'better' : b.delta < 0 ? 'worse' : 'same'}`}</td></tr>`).join('')}</tbody></table>
-      <p class="fine">Tests run on days ${benchDays}. Enter results after the workout.</p>`
+      <p class="fine">Tests run on ${benchDays}. Enter results after the workout.</p>`
     : `<div class="empty"><p class="empty-title">No tests logged yet.</p>
-      <p>Benchmarks run on days ${benchDays}: max push-ups, squats in 60 seconds, plank hold, deep squat hold.</p>
+      <p>Benchmarks run on ${benchDays}: ${esc(benchNames)}.</p>
       ${coachLine(ctx.coach('start', {}, 'bench'), 'coach-compact')}</div>`;
 
-  const hist = Object.keys(st.days).map(Number).sort((a, b) => a - b);
+  const hist = completedDays(p, st);
   const history = hist.length
     ? `<ol class="history">${hist.map((n) => {
       const r = st.days[n];
@@ -508,34 +559,77 @@ export function progress(ctx) {
 
   return page(`<div class="pagehead"><div><p class="kicker">The tally</p><h1>Progress.</h1></div>
       <p class="pagehead-meta">Rank: <b>${esc(rankTitle(ctx))}</b></p></div>
+    ${backupCard(ctx)}
     <div class="progress-top">${hours}${streakBox}</div>
     <section class="section" aria-labelledby="ranks-h"><h2 class="section-title" id="ranks-h">Rank ladder</h2>
-      <p class="muted">One rank per phase. Open all five of its doors, on time or late.</p><ol class="ladder">${ladder}</ol></section>
+      <p class="muted">One rank per phase. Open every door in it, on time or late.</p><ol class="ladder">${ladder}</ol></section>
     <section class="section" aria-labelledby="badges-h"><h2 class="section-title" id="badges-h">Badges <span class="count-pill">${bd.filter((b) => b.earned).length}/${bd.length}</span></h2>
       <ul class="badges">${badgeList}</ul></section>
     <div class="split even">
-      <section class="section" aria-labelledby="bench-h"><h2 class="section-title" id="bench-h">Benchmarks</h2>${bench}</section>
+      ${hasBench ? `<section class="section" aria-labelledby="bench-h"><h2 class="section-title" id="bench-h">Benchmarks</h2>${bench}</section>` : ''}
       <section class="section" aria-labelledby="hist-h"><h2 class="section-title" id="hist-h">History</h2>${history}</section>
     </div>`, 'progress');
 }
 
 // ---------- settings ----------
 
+// Who a voice is, for Settings: from program.voices, else the key itself.
+const voiceInfo = (p, v) => {
+  const meta = (p.voices && p.voices[v]) || {};
+  return { name: meta.name || v.charAt(0).toUpperCase() + v.slice(1), desc: meta.desc || '' };
+};
+
+function summaryLine(sum) {
+  const done = sum.completed ? `${plural(sum.completed, 'workout')} done (last: Day ${sum.lastDay})` : 'no workouts done';
+  return `${done}, Day 1 on ${longDate(sum.startDate)}`;
+}
+
+function importAsk(ask) {
+  const when = stampDate(ask.backup.exportedAt);
+  return `<div class="confirm" role="alert"><p><b>Replace your progress with this backup?</b></p>
+    <dl class="facts">
+      <div class="facts-wide"><dt>In the backup${when ? `, exported ${esc(when)}` : ''}</dt><dd>${esc(summaryLine(ask.backup))}</dd></div>
+      <div class="facts-wide"><dt>On this device now</dt><dd>${esc(summaryLine(ask.current))}</dd></div>
+    </dl>
+    <p>Your current progress is kept on this device until your next export, so you can undo this.</p>
+    <div class="controls"><button type="button" class="btn danger" data-act="import-confirm">Replace my progress</button>
+    <button type="button" class="btn outline" data-act="import-cancel">Cancel</button></div></div>`;
+}
+
+// Inline confirm before moving Day 1 once days are finished (app sets ui.dateAsk).
+export function dateAsk(ctx) {
+  const ask = ctx.ui && ctx.ui.dateAsk;
+  if (!ask) return '';
+  const n = Object.keys(ctx.state.days).length;
+  const to = ask.value ? longDate(ask.value) : `${longDate(ctx.program.startDate)} (the default)`;
+  return `<div class="confirm" role="alert"><p><b>Move Day 1 to ${esc(to)}?</b> Day 1 is ${esc(longDate(startOf(ctx)))} now.
+    Your ${plural(n, 'finished day')} keep their day numbers, so their dates move with them.${ctx.state.session && !ctx.state.session.practice ? ' The saved spot in your unfinished workout is dropped.' : ''}</p>
+    <div class="controls"><button type="button" class="btn danger" data-act="date-confirm">Move Day 1</button>
+    <button type="button" class="btn outline" data-act="date-cancel">Keep ${esc(shortDate(startOf(ctx)))}</button></div></div>`;
+}
+
 export function settings(ctx) {
   const p = ctx.program;
   const st = ctx.state;
   const ui = ctx.ui || {};
-  const voices = [['savage', 'Savage', 'Profane tough love. The default.'], ['clean', 'Clean radio', 'Same bite, no swearing.']];
-  const sample = (v) => (p.coach[v] && p.coach[v].idle ? p.coach[v].idle[0].replace('{day}', String(clampDay(ctx, ctx.dayN))) : '');
-  const voiceHtml = voices.map(([v, name, desc]) => `<label class="choice">
-      <input type="radio" name="voice" value="${v}"${st.settings.voice === v ? ' checked' : ''}>
-      <span class="choice-body"><strong>${name}</strong> <span class="muted">${desc}</span><q>${esc(sample(v))}</q></span></label>`).join('');
+  const voices = Object.keys(p.coach || {});
+  const sample = (v) => (p.coach[v] && p.coach[v].idle && p.coach[v].idle[0]
+    ? p.coach[v].idle[0].replace('{day}', String(clampDay(ctx, ctx.dayN))).replace('{total}', String(total(ctx))) : '');
+  const voiceHtml = voices.map((v) => {
+    const { name, desc } = voiceInfo(p, v);
+    const full = `${desc}${v === p.defaultVoice ? `${desc ? ' ' : ''}The default.` : ''}`;
+    return `<label class="choice">
+      <input type="radio" name="voice" value="${esc(v)}"${st.settings.voice === v ? ' checked' : ''}>
+      <span class="choice-body"><strong>${esc(name)}</strong> <span class="muted">${esc(full)}</span><q>${esc(sample(v))}</q></span></label>`;
+  }).join('');
   const toggle = (name, label, hint) => `<label class="toggle">
       <input type="checkbox" role="switch" name="${name}"${st.settings[name] ? ' checked' : ''}>
       <span class="toggle-track" aria-hidden="true"></span>
       <span class="toggle-label">${label}<small>${hint}</small></span>
       <span class="toggle-state" aria-hidden="true">${st.settings[name] ? 'On' : 'Off'}</span></label>`;
   const start = startOf(ctx);
+  const min = dateMin(p);
+  const max = dateMax(p);
   const reset = ui.resetArmed
     ? `<div class="confirm" role="alert"><p><b>Sure?</b> This erases every door, streak, benchmark and note on this device and rolls a new plan. Export a backup first if you want to keep it.</p>
        <div class="controls"><button type="button" class="btn danger" data-act="reset-confirm">Erase everything</button>
@@ -543,7 +637,10 @@ export function settings(ctx) {
     : '<button type="button" class="btn outline" data-act="reset-arm">Reset progress</button>';
   const msg = ui.importError
     ? `<p class="form-msg is-error" role="alert">${esc(String(ui.importError).replace(/\.+$/, ''))}. Nothing was changed.</p>`
-    : ui.importOk ? `<p class="form-msg is-ok" role="status">${esc(ui.importOk)}</p>` : '';
+    : ui.importOk || ui.exportOk ? `<p class="form-msg is-ok" role="status">${esc(ui.importOk || ui.exportOk)}</p>` : '';
+  const undo = ui.undoImport
+    ? '<button type="button" class="btn outline" data-act="import-undo">Undo import</button>' : '';
+  const lastExport = st.lastExportAt ? `Last export: ${esc(stampDate(st.lastExportAt))}.` : 'No backup exported yet.';
   const dateMsg = ui.dateMsg ? `<p class="form-msg is-ok" role="status">${esc(ui.dateMsg)}</p>` : '';
   return page(`<div class="pagehead"><div><p class="kicker">This device only</p><h1>Settings.</h1></div></div>
     <div class="settings">
@@ -552,25 +649,32 @@ export function settings(ctx) {
           <fieldset><legend class="sr-only">Coach voice</legend><div class="choices">${voiceHtml}</div></fieldset></section>
         <section class="setting" aria-labelledby="cues-h"><h2 id="cues-h">Cues</h2>
           ${toggle('sound', 'Sound', 'Beeps on the last three seconds and transitions.')}
+          <p class="fine">iPhone on silent mode mutes the beeps. The screen cues still work.</p>
           ${toggle('vibrate', 'Vibration', 'Buzz on transitions, where the phone supports it.')}</section>
         <section class="setting" aria-labelledby="date-h"><h2 id="date-h">Start date</h2>
           <p>Day 1 is <b>${esc(longDate(start))}</b>${st.startDate ? '' : ' (the program default)'}. Day N is always Day 1 plus N − 1.</p>
-          <form class="controls" data-form="startdate"><label class="field"><span>Day 1</span><input type="date" name="startDate" value="${esc(start)}" min="${DATE_MIN}" max="${DATE_MAX}" required></label>
+          <form class="controls" data-form="startdate"><label class="field"><span>Day 1</span><input type="date" name="startDate" value="${esc(start)}" min="${min}" max="${max}" required></label>
             <button type="submit" class="btn" name="setDate">Set date</button>
             <button type="button" class="btn outline" data-act="start-today">Start today</button>
             ${st.startDate ? '<button type="button" class="btn outline" data-act="start-default">Use default</button>' : ''}</form>
+          ${dateAsk(ctx)}
           ${dateMsg}
-          <p class="fine">Pick a date between ${shortDate(DATE_MIN)}, ${DATE_MIN.slice(0, 4)} and ${shortDate(DATE_MAX)}, ${DATE_MAX.slice(0, 4)}. Moving the start date re-maps which date each day falls on. Finished days stay finished.</p></section>
+          <p class="fine">Pick a date between ${shortDate(min)}, ${min.slice(0, 4)} and ${shortDate(max)}, ${max.slice(0, 4)}. Moving the start date re-maps which date each day falls on. Finished days stay finished.</p></section>
       </div>
       <div class="settings-col">
         <section class="setting" aria-labelledby="backup-h"><h2 id="backup-h">Backup</h2>
           <p>Progress lives in this browser only. Export a file now and then; import it on a new phone.</p>
           <div class="controls"><button type="button" class="btn" data-act="export">Export backup</button>
-            <label class="btn outline file">Import backup<input type="file" name="import" accept="application/json,.json"></label></div>
-          ${msg}</section>
+            <label class="btn outline file">Import backup<input type="file" name="import" accept="application/json,.json"></label>${undo}</div>
+          ${ui.importAsk ? importAsk(ui.importAsk) : ''}
+          ${msg}
+          <p class="fine">${lastExport}</p></section>
+        <section class="setting" aria-labelledby="safe-h"><h2 id="safe-h">Keep your progress safe</h2>
+          <p>On iPhone, add Fitmas to your Home Screen (Share, then Add to Home Screen) and open it from there. Safari can clear the data of a website you have not opened for seven days; a Home Screen app is not cleared that way.</p>
+          <p>Export a backup once a week and keep the file somewhere other than this phone.</p></section>
         <section class="setting" aria-labelledby="reset-h"><h2 id="reset-h">Reset</h2>${reset}</section>
         <section class="setting about" aria-labelledby="about-h"><h2 id="about-h">About · fork this</h2>
-          <p>${esc(p.title)} is a free, no-account, 30-day home workout challenge. Fork the repo, edit <code>js/program.js</code>, switch on GitHub Pages, and run your own December.</p>
+          <p>${esc(p.title)} is a free, no-account, ${total(ctx)}-day home workout challenge. Fork the repo, edit <code>js/program.js</code>, switch on GitHub Pages, and run your own challenge.</p>
           <a class="btn outline" href="https://github.com/Shady-C/fitmas" rel="noopener">Fork on GitHub</a></section>
       </div>
     </div>`, 'settingsview');

@@ -11,6 +11,11 @@ export const PROGRAM = {
   totalDays: 30,
   phaseLength: 5,
   defaultVoice: 'savage',
+  // Names shown in Settings for each voice in `coach` below. A voice without an entry shows its key.
+  voices: {
+    savage: { name: 'Savage', desc: 'Profane tough love.' },
+    clean: { name: 'Clean radio', desc: 'Same bite, no swearing.' },
+  },
 
   phases: [
     { name: 'Foundation', work: 25, rest: 35, tiers: [1, 1], blurb: 'Learn the moves. Own the form.' },
@@ -171,7 +176,7 @@ export const PROGRAM = {
         'Day {day}. Twenty minutes. Get off your ass and press start.',
         'Your couch is not a training partner. Start the damn workout.',
         "You've spent longer picking what to watch. Twenty minutes. Go.",
-        "Day {day} of 30. Don't be a bitch about it. Press start.",
+        "Day {day} of {total}. Don't be a bitch about it. Press start.",
         'Excuses are loading. So is your workout. Only one of them wins today.',
         'The workout is ready. You are stalling. Fix that.',
       ],
@@ -179,7 +184,7 @@ export const PROGRAM = {
         'Door {day} is open. Go drink some water, champ.',
         "That's the work. Now recover like you mean it.",
         'Done for today. Shut up and enjoy it until tomorrow.',
-        "Don't get cocky. {left} days still want a piece of you.",
+        "Don't get cocky. {left} to go, and every one wants a piece of you.",
         'You showed up. Tomorrow you do it again. No speeches.',
       ],
       start: [
@@ -285,7 +290,7 @@ export const PROGRAM = {
         'Day {day}. Twenty minutes. Up you get and press start.',
         'Your couch is not a training partner. Start the workout.',
         "You've spent longer picking what to watch. Twenty minutes. Go.",
-        "Day {day} of 30. Don't overthink it. Press start.",
+        "Day {day} of {total}. Don't overthink it. Press start.",
         'Excuses are loading. So is your workout. Only one of them wins today.',
         'The workout is ready. You are stalling. Fix that.',
       ],
@@ -293,7 +298,7 @@ export const PROGRAM = {
         'Door {day} is open. Go drink some water, champ.',
         "That's the work. Now recover like you mean it.",
         'Done for today. Enjoy it until tomorrow.',
-        "Don't get cocky. {left} days still want a piece of you.",
+        "Don't get cocky. {left} to go, and every one wants a piece of you.",
         'You showed up. Tomorrow you do it again. No speeches.',
       ],
       start: [

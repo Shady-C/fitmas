@@ -341,3 +341,165 @@ test('done calls out newly earned badges and ranks until they are marked seen', 
   const pinned = views.done(sessionCtx(seen, '2026-12-08', '6', { fresh: { day: 6, list: fresh } }));
   assert.match(pinned, /Just earned/, 'app-captured list survives re-renders after marking seen');
 });
+
+test('player: make-up only when the workout really started late, not after crossing midnight', () => {
+  const s = defaultState(P, 31337);
+  s.session = { day: 1, index: 4, remaining: 10, startedOn: '2026-12-01', practice: false };
+  const midnight = new Date(2026, 11, 2, 0, 10);
+  const ctx = views.makeCtx({ program: P, state: s, now: midnight, plan: buildPlan(P, s.seed), ui: { player: { status: 'running' } } });
+  const html = views.player(ctx);
+  assert.match(html, /Fitmas · Day 1 of 30/);
+  assert.doesNotMatch(html, /make-up/);
+  const late = { ...s, session: { ...s.session, startedOn: '2026-12-03' } };
+  const ctx2 = views.makeCtx({ program: P, state: late, now: new Date(2026, 11, 3, 9), plan: buildPlan(P, s.seed) });
+  assert.match(views.player(ctx2), /Day 1 of 30 · make-up/);
+});
+
+test('player: Quit sits in the top line, the confirm state is marked, the wake-lock note shows when asked', () => {
+  const s = defaultState(P, 31337);
+  s.session = { day: 8, index: 3, remaining: 10, startedOn: '2026-12-08', practice: false };
+  const at8 = new Date(2026, 11, 8, 9);
+  const render = (ui) => views.player(views.makeCtx({ program: P, state: s, now: at8, plan: buildPlan(P, s.seed), ui }));
+  const ready = render({ player: { status: 'ready', wakeNote: true } });
+  assert.match(ready, /<div class="pl-top" data-part="top">[\s\S]*data-act="pl-quit"[\s\S]*<\/div>\s*<div class="pl-live"/);
+  assert.match(ready, /Your screen may dim\. Set Auto-Lock to Never while you train\./);
+  assert.doesNotMatch(render({ player: { status: 'running', wakeNote: true } }), /Auto-Lock/, 'only while not running');
+  assert.doesNotMatch(render({ player: { status: 'ready' } }), /Auto-Lock/);
+  const q = render({ player: { status: 'paused', confirmQuit: true } });
+  assert.match(q, /class="player [^"]*is-confirm/);
+  assert.match(q, /class="pl-flash"/);
+  const flash = render({ player: { status: 'running', flash: true } });
+  s.session = { ...s.session, index: 0 };
+  assert.ok(flash.length > 0);
+});
+
+test('player: the switch-sides banner is large while flashing', () => {
+  const s = defaultState(P, 31337);
+  const tl = sessionTimeline(sessionCtx(s, '2026-12-08'), 8);
+  const k = tl.findIndex((x) => x.perSide);
+  s.session = { day: 8, index: k, remaining: tl[k].seconds / 2 - 1, startedOn: '2026-12-08', practice: false };
+  const html = views.player(sessionCtx(s, '2026-12-08', null, { player: { status: 'running', flash: true } }));
+  assert.match(html, /class="pl-side is-second is-flash"[^>]*>Switch sides/);
+});
+
+// ---------- coach grammar ----------
+
+const WRONG = /\b1 days\b|\b0 in a row|\b1 in a row|\b0-day\b|\b0 days straight|\b1 days straight|Streak at [01]\b|\{\w+\}/;
+
+function streakState(k, today = 10) {
+  // k on-time days ending yesterday (today, day `today`, still open), plus an older lone day.
+  const s = defaultState(P, 2024);
+  const rec = (n) => ({ completedAt: new Date(2026, 11, n, 9).toISOString(), late: false, swaps: {}, notes: '' });
+  for (let n = today - k; n < today; n++) s.days[n] = rec(n);
+  s.days[2] = rec(2);
+  return s;
+}
+
+test('coach lines never say "1 days", "0 in a row" or "0-day" for streaks of 0, 1 and 2', () => {
+  for (const voice of Object.keys(P.coach)) {
+    for (const k of [0, 1, 2]) {
+      const state = streakState(k);
+      state.settings.voice = voice;
+      const now = at('2026-12-10');
+      const ctx = views.makeCtx({ program: P, state, now, plan: buildPlan(P, state.seed) });
+      for (const context of Object.keys(P.coach[voice])) {
+        for (let salt = 0; salt < 40; salt++) {
+          for (const day of [1, 2, 9, 10, 29, 30]) {
+            const line = ctx.coach(context, { day }, `s${salt}`);
+            assert.doesNotMatch(line, WRONG, `${voice}.${context} streak ${k} day ${day}: ${line}`);
+          }
+        }
+      }
+      for (const [name, param] of [['today'], ['day', '2'], ['day', '9'], ['done', '2'], ['done', '9'], ['story', '9'], ['calendar']]) {
+        for (let h = 5; h < 23; h += 3) {
+          const c = views.makeCtx({ program: P, state, now: at('2026-12-10', h), param: param ?? null, plan: buildPlan(P, state.seed) });
+          const html = views[name](c);
+          assert.doesNotMatch(html.replace(/<[^>]+>/g, ' '), WRONG, `${voice} ${name}/${param} streak ${k}`);
+        }
+      }
+    }
+  }
+});
+
+test('streak lines appear once the streak is at least 2, with the number filled in', () => {
+  const state = streakState(4);
+  const ctx = views.makeCtx({ program: P, state, now: at('2026-12-10'), plan: buildPlan(P, state.seed) });
+  const lines = new Set(Array.from({ length: 60 }, (_, i) => ctx.coach('streak', {}, `x${i}`)));
+  assert.ok([...lines].every((l) => /\b4\b/.test(l)), [...lines].join(' | '));
+  assert.equal(views.makeCtx({ program: P, state: streakState(1), now: at('2026-12-10'), plan: buildPlan(P, 2024) }).coach('streak'), '');
+});
+
+test('{left} counts the calendar days after the day shown, pluralised', () => {
+  const state = streakState(0);
+  const ctx = views.makeCtx({ program: P, state, now: at('2026-12-10'), plan: buildPlan(P, state.seed) });
+  const lefts = new Set();
+  for (let i = 0; i < 80; i++) {
+    const l = ctx.coach('done', { day: 29 }, `l${i}`);
+    if (/to go/.test(l)) lefts.add(l);
+    assert.doesNotMatch(ctx.coach('done', { day: 30 }, `l${i}`), /\b0 days?\b.*to go|\bto go\b/, 'nothing left on day 30');
+  }
+  for (const l of lefts) assert.match(l, /\b1 day to go/);
+});
+
+test('finale only when every day is done; otherwise the plain done line', () => {
+  const all = defaultState(P, 77);
+  for (let n = 1; n <= 30; n++) all.days[n] = { completedAt: new Date(2026, 11, n, 9).toISOString(), late: false, swaps: {}, notes: '' };
+  const some = defaultState(P, 77);
+  for (const n of [1, 5, 30]) some.days[n] = { ...all.days[n] };
+  const finale = (s, name, param = null) => {
+    const html = views[name](views.makeCtx({ program: P, state: s, now: at('2026-12-30', 20), param, plan: buildPlan(P, 77) }));
+    return P.coach[s.settings.voice].finale.some((l) => html.includes(views.esc(l)));
+  };
+  assert.equal(finale(all, 'done', '30'), true);
+  assert.equal(finale(all, 'today'), true);
+  assert.equal(finale(some, 'done', '30'), false);
+  assert.equal(finale(some, 'today'), false);
+  const after = (s) => views.today(views.makeCtx({ program: P, state: s, now: at('2027-01-02'), plan: buildPlan(P, 77) }));
+  assert.ok(P.coach.savage.finale.some((l) => after(all).includes(views.esc(l))));
+  assert.ok(!P.coach.savage.finale.some((l) => after(some).includes(views.esc(l))));
+});
+
+// ---------- forks ----------
+
+import { stubPrograms } from './fork-stubs.js';
+
+test('every view renders for fork stub programs, with no 30, 600 or fixed names leaking in', () => {
+  for (const [label, prog] of stubPrograms()) {
+    const states = [defaultState(prog, 5), (() => {
+      const s = defaultState(prog, 5);
+      for (let n = 1; n <= Math.min(prog.totalDays, 6); n++) s.days[n] = { completedAt: new Date(2026, 11, n, 9).toISOString(), late: n === 3, swaps: n === 2 ? { h1: 1 } : {}, notes: '' };
+      s.session = { day: 7, index: 2, remaining: 4, startedOn: '2026-12-07', practice: false };
+      s.benchmarks = { 1: { pushups: 3 } };
+      s.days[45] = { completedAt: new Date(2026, 11, 20).toISOString(), late: false, swaps: {}, notes: '' };
+      return s;
+    })()];
+    for (const state of states) {
+      const plan = buildPlan(prog, state.seed);
+      for (const iso of ['2026-11-28', '2026-12-07', '2027-02-01']) {
+        const routes = [['today'], ['calendar'], ['progress'], ['settings'], ['player'], ['done', '1'], ['story', '1'],
+          ...Array.from({ length: prog.totalDays }, (_, i) => ['day', String(i + 1)])];
+        for (const [name, param] of routes) {
+          const ctx = views.makeCtx({ program: prog, state, now: at(iso), param: param ?? null, plan });
+          let html;
+          assert.doesNotThrow(() => { html = views[name](ctx); }, `${label} ${name}/${param} ${iso}`);
+          assert.doesNotMatch(html, BAD, `${label} ${name}/${param}`);
+          if (prog.totalDays < 30) {
+            const text = html.replace(/<[^>]+>/g, ' ');
+            assert.doesNotMatch(text, /\b(of 30|30-day|Day 30|Thirty doors|Day \d+\/30|600)\b/i, `${label} ${name}/${param}: ${text.match(/.{30}(of 30|30-day|Day 30|Thirty doors|Day \d+\/30|600).{30}/i)?.[0]}`);
+          }
+        }
+      }
+      const cal = views.calendar(views.makeCtx({ program: prog, state, now: at('2026-12-07'), plan }));
+      assert.equal((cal.match(/class="door-tile/g) || []).length, prog.totalDays, `${label}: one door per day`);
+    }
+  }
+});
+
+test('progress hides benchmarks when the program has none, and names the real test days', () => {
+  const none = { ...P, benchmarkDays: [] };
+  const html = views.progress(views.makeCtx({ program: none, state: defaultState(none, 1), now: at('2026-12-08') }));
+  assert.doesNotMatch(html, /Benchmarks run on days/);
+  const full = views.progress(views.makeCtx({ program: P, state: defaultState(P, 1), now: at('2026-12-08') }));
+  assert.match(full, /days 1, 15 and 30/);
+  assert.match(full, /max push-ups/i);
+});

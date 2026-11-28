@@ -1,7 +1,8 @@
 // Seeded, deterministic plan builder. No DOM access: runs in browsers and Node.
 
-// Swap keys in slot order; the index is the slotIndex mixed into the swap seed.
-const SWAP_KEYS = ['s0', 's1', 's2', 's3', 's4', 'h0', 'h1'];
+// Swap keys in slot order: one per strength pattern, then the two HIIT slots. The position is
+// the slotIndex mixed into the swap seed.
+export const swapKeys = (program) => [...program.patterns.map((_, i) => `s${i}`), 'h0', 'h1'];
 
 export function mulberry32(seed) {
   let a = seed >>> 0;
@@ -40,18 +41,50 @@ export function dayConfig(program, day) {
 
 const inTiers = (e, tiers) => e.tier >= tiers[0] && e.tier <= tiers[1];
 
+// A pool with nothing in the day's tiers falls back to the whole pattern, so a fork with small
+// pools still builds (validateProgram catches a pattern with no exercises at all).
 function strengthPool(program, cfg, slot) {
   const pattern = program.patterns[slot].id;
-  return program.exercises.filter((e) => e.pattern === pattern && inTiers(e, cfg.tiers));
+  const all = program.exercises.filter((e) => e.pattern === pattern);
+  const inRange = all.filter((e) => inTiers(e, cfg.tiers));
+  return inRange.length ? inRange : all;
 }
 
+// Light days use the gentle pool; a fork without one (fewer than two) gets tier-1 HIIT instead.
 function hiitPool(program, cfg) {
-  if (cfg.light) return program.exercises.filter((e) => e.pattern === 'gentle');
-  return program.exercises.filter((e) => e.pattern === 'hiit' && inTiers(e, cfg.tiers));
+  const hiit = program.exercises.filter((e) => e.pattern === 'hiit');
+  if (cfg.light) {
+    const gentle = program.exercises.filter((e) => e.pattern === 'gentle');
+    if (gentle.length >= 2) return gentle;
+    const easy = hiit.filter((e) => e.tier === 1);
+    return easy.length ? easy : hiit;
+  }
+  const inRange = hiit.filter((e) => inTiers(e, cfg.tiers));
+  return inRange.length ? inRange : hiit;
+}
+
+// Problems that would stop a fork's program from building, in plain words. Empty when fine.
+export function validateProgram(program) {
+  const out = [];
+  const p = program || {};
+  if (!Number.isInteger(p.totalDays) || p.totalDays < 1) out.push('totalDays must be a whole number of at least 1.');
+  if (!Number.isInteger(p.phaseLength) || p.phaseLength < 1) out.push('phaseLength must be a whole number of at least 1.');
+  if (!Array.isArray(p.phases) || p.phases.length === 0) out.push('phases needs at least one phase.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(p.startDate || '')) out.push('startDate must look like 2026-12-01.');
+  const ex = Array.isArray(p.exercises) ? p.exercises : [];
+  for (const pat of p.patterns || []) {
+    if (!ex.some((e) => e.pattern === pat.id)) out.push(`There are no exercises for the "${pat.id}" pattern.`);
+  }
+  if (!ex.some((e) => e.pattern === 'hiit')) out.push('There are no exercises for the "hiit" pattern.');
+  if ((p.lightDays || []).length && !p.light) out.push('lightDays is set but light (work, rest, tiers) is missing.');
+  if (!p.coach || !p.coach[p.defaultVoice]) out.push(`defaultVoice "${p.defaultVoice}" is not one of the voices in coach.`);
+  return out;
 }
 
 // On non-light days with a two-tier range, the higher tier is twice as likely per exercise.
-function weightedPick(candidates, cfg, rand) {
+// `fallback` is used when the filtered list is empty (tiny pools in a fork).
+function weightedPick(filtered, cfg, rand, fallback = filtered) {
+  const candidates = filtered.length ? filtered : fallback;
   const [lo, hi] = cfg.tiers;
   const weigh = !cfg.light && hi > lo;
   const weights = candidates.map((e) => (weigh && e.tier === hi ? 2 : 1));
@@ -70,8 +103,8 @@ export function buildPlan(program, seed) {
   for (let day = 1; day <= program.totalDays; day++) {
     const cfg = dayConfig(program, day);
     const strength = program.patterns.map((_, i) => {
-      const pool = strengthPool(program, cfg, i).filter((e) => !prev || e.id !== prev.strength[i]);
-      return weightedPick(pool, cfg, rand);
+      const all = strengthPool(program, cfg, i);
+      return weightedPick(all.filter((e) => !prev || e.id !== prev.strength[i]), cfg, rand, all);
     });
     const pool = hiitPool(program, cfg);
     const first = weightedPick(pool, cfg, rand);
@@ -79,7 +112,8 @@ export function buildPlan(program, seed) {
     // so the pair can never equal yesterday's.
     const banned = new Set([first]);
     if (prev && prev.hiit.includes(first)) prev.hiit.forEach((id) => banned.add(id));
-    const second = weightedPick(pool.filter((e) => !banned.has(e.id)), cfg, rand);
+    const notFirst = pool.filter((e) => e.id !== first);
+    const second = weightedPick(pool.filter((e) => !banned.has(e.id)), cfg, rand, notFirst.length ? notFirst : pool);
     const dayPlan = { ...cfg, strength, hiit: [first, second] };
     plan.push(dayPlan);
     prev = dayPlan;
@@ -87,22 +121,51 @@ export function buildPlan(program, seed) {
   return plan;
 }
 
+// Each slot's replacement depends only on the unswapped day, never on the other swaps, so
+// swapping one slot can never change another slot's exercise. The two HIIT slots draw from the
+// same list (the pool minus the day's originals): B steps past A's pick, so they never clash.
 export function applySwaps(program, seed, dayPlan, swaps) {
   const strength = [...dayPlan.strength];
   const hiit = [...dayPlan.hiit];
-  SWAP_KEYS.forEach((key, slotIndex) => {
-    if (!swaps || !swaps[key]) return;
+  const originals = new Set([...dayPlan.strength, ...dayPlan.hiit]);
+  const keys = swapKeys(program);
+  const pickFor = (key) => {
+    const slotIndex = keys.indexOf(key);
     const isHiit = key[0] === 'h';
     const i = Number(key.slice(1));
     const pool = isHiit ? hiitPool(program, dayPlan) : strengthPool(program, dayPlan, i);
-    const used = new Set([...strength, ...hiit]);
-    const candidates = pool.filter((e) => !used.has(e.id));
-    if (candidates.length === 0) return;
+    const candidates = pool.filter((e) => !originals.has(e.id));
+    if (candidates.length === 0) return null;
     const rand = mulberry32((seed ^ (dayPlan.day * 1000) ^ slotIndex) >>> 0);
-    const id = candidates[Math.floor(rand() * candidates.length)].id;
-    if (isHiit) hiit[i] = id; else strength[i] = id;
+    const k = Math.floor(rand() * candidates.length);
+    if (key !== 'h1') return candidates[k].id;
+    if (candidates.length < 2) return null; // not enough to keep B apart from A
+    const a = pickFor('h0');
+    return candidates[k].id !== a ? candidates[k].id : candidates[(k + 1) % candidates.length].id;
+  };
+  keys.forEach((key) => {
+    if (!swaps || !swaps[key]) return;
+    const i = Number(key.slice(1));
+    if (key[0] === 'h' && i >= hiit.length) return;
+    if (key[0] === 's' && i >= strength.length) return;
+    const id = pickFor(key);
+    if (id === null) return;
+    if (key[0] === 'h') hiit[i] = id; else strength[i] = id;
   });
   return { ...dayPlan, tiers: [...dayPlan.tiers], strength, hiit };
+}
+
+// Seconds per block for day n, from the program alone (same numbers as buildTimeline).
+export function daySeconds(program, n) {
+  const { work, rest } = dayConfig(program, n);
+  const sum = (list) => list.reduce((a, m) => a + m.seconds, 0);
+  const out = {
+    warmup: sum(program.warmup),
+    strength: program.rounds * program.patterns.length * (work + rest),
+    hiit: program.hiitSlots * (work + rest),
+    mobility: sum(program.mobility),
+  };
+  return { ...out, total: out.warmup + out.strength + out.hiit + out.mobility };
 }
 
 export function buildTimeline(program, dayPlan) {

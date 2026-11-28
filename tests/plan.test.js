@@ -5,6 +5,8 @@ import {
   mulberry32, newSeed, dayConfig, buildPlan, applySwaps, buildTimeline, exerciseById, pick,
 } from '../js/plan.js';
 
+import { stubPrograms } from './fork-stubs.js';
+
 const SEEDS = Array.from({ length: 50 }, (_, i) => i + 1);
 const SWAP_KEYS = ['s0', 's1', 's2', 's3', 's4', 'h0', 'h1'];
 const CONTEXTS = [
@@ -211,7 +213,7 @@ test('coach lines: every context in both voices, short, known placeholders, no e
         assert.ok(line.length <= 90, `${voice}.${ctx} too long: ${line}`);
         assert.doesNotMatch(line, /\p{Extended_Pictographic}/u);
         for (const m of line.matchAll(/\{(\w+)\}/g)) {
-          assert.ok(['day', 'streak', 'phase', 'left'].includes(m[1]), `${voice}.${ctx} placeholder ${m[1]}`);
+          assert.ok(['day', 'total', 'streak', 'phase', 'left'].includes(m[1]), `${voice}.${ctx} placeholder ${m[1]}`);
         }
       }
     }
@@ -223,4 +225,66 @@ test('clean coach lines contain no profanity', () => {
   for (const [ctx, lines] of Object.entries(PROGRAM.coach.clean)) {
     for (const line of lines) assert.doesNotMatch(line, banned, `clean.${ctx}: ${line}`);
   }
+});
+
+test('swapping one HIIT slot never changes the other slot, whatever the order', () => {
+  for (let seed = 1; seed <= 300; seed++) {
+    for (const d of buildPlan(PROGRAM, seed)) {
+      const onlyA = applySwaps(PROGRAM, seed, d, { h0: 1 });
+      const onlyB = applySwaps(PROGRAM, seed, d, { h1: 1 });
+      const both = applySwaps(PROGRAM, seed, d, { h0: 1, h1: 1 });
+      assert.equal(onlyA.hiit[1], d.hiit[1], 'A alone leaves B');
+      assert.equal(onlyB.hiit[0], d.hiit[0], 'B alone leaves A');
+      assert.equal(both.hiit[1], onlyB.hiit[1], 'B keeps its replacement when A is swapped after it');
+      assert.equal(both.hiit[0], onlyA.hiit[0], 'A keeps its replacement when B is swapped after it');
+      assert.notEqual(both.hiit[0], both.hiit[1]);
+      assert.ok(!d.hiit.includes(onlyA.hiit[0]) && !d.hiit.includes(onlyB.hiit[1]), 'a swap never brings back the other original');
+    }
+  }
+});
+
+// ---------- forks: smaller or different programs must still build ----------
+
+test('fork stub programs build a full plan, swaps and timelines without throwing', async () => {
+  const { validateProgram, buildTimeline: tl } = await import('../js/plan.js');
+  for (const [label, prog] of stubPrograms()) {
+    assert.deepEqual(validateProgram(prog), [], label);
+    const plan = buildPlan(prog, 7);
+    assert.equal(plan.length, prog.totalDays, label);
+    for (const d of plan) {
+      const all = Object.fromEntries([...prog.patterns.map((_, i) => `s${i}`), 'h0', 'h1'].map((k) => [k, 1]));
+      const sw = applySwaps(prog, 7, d, all);
+      for (const id of [...sw.strength, ...sw.hiit]) assert.ok(exerciseById(prog, id), `${label} day ${d.day}: ${id}`);
+      assert.ok(tl(prog, sw).length > 0);
+    }
+  }
+});
+
+test('light days fall back to tier-1 HIIT when a fork removes the gentle pool', () => {
+  const prog = { ...PROGRAM, exercises: PROGRAM.exercises.filter((e) => e.pattern !== 'gentle') };
+  const d = buildPlan(prog, 3)[5];
+  assert.equal(d.light, true);
+  for (const id of d.hiit) {
+    const e = exerciseById(prog, id);
+    assert.equal(e.pattern, 'hiit');
+    assert.equal(e.tier, 1);
+  }
+});
+
+test('validateProgram names the problems a broken fork has', async () => {
+  const { validateProgram } = await import('../js/plan.js');
+  assert.deepEqual(validateProgram(PROGRAM), []);
+  const noPush = { ...PROGRAM, exercises: PROGRAM.exercises.filter((e) => e.pattern !== 'push') };
+  assert.ok(validateProgram(noPush).some((m) => /push/i.test(m)));
+  assert.ok(validateProgram({ ...PROGRAM, totalDays: 0 }).length > 0);
+  assert.ok(validateProgram({ ...PROGRAM, phases: [] }).length > 0);
+  assert.ok(validateProgram({ ...PROGRAM, defaultVoice: 'nope' }).length > 0);
+  assert.ok(validateProgram({ ...PROGRAM, exercises: PROGRAM.exercises.filter((e) => e.pattern !== 'hiit') }).some((m) => /hiit/i.test(m)));
+});
+
+test('swapKeys follow the number of patterns', async () => {
+  const { swapKeys } = await import('../js/plan.js');
+  assert.deepEqual(swapKeys(PROGRAM), ['s0', 's1', 's2', 's3', 's4', 'h0', 'h1']);
+  const six = { ...PROGRAM, patterns: [...PROGRAM.patterns, { id: 'core', label: 'Core 2' }] };
+  assert.deepEqual(swapKeys(six), ['s0', 's1', 's2', 's3', 's4', 's5', 'h0', 'h1']);
 });
