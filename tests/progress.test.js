@@ -88,11 +88,23 @@ test('completeDay on an already completed day keeps the record', () => {
   assert.equal(completeDay(P, s, 2, at(12, 9), '2026-12-09').days[2], s.days[2]);
 });
 
+test('completeDay on an already completed day still clears the session', () => {
+  const s = { ...withDays([2]), session: { day: 2, index: 0, remaining: null, startedOn: '2026-12-02', practice: false } };
+  const next = completeDay(P, s, 2, at(12, 2), '2026-12-02');
+  assert.equal(next.session, null);
+  assert.equal(next.days[2], s.days[2]);
+  assert.notEqual(next, s);
+});
+
+test('light-discipline is false with no light days', () => {
+  assert.equal(badge(withDays([6]), 'light-discipline'), true);
+  assert.equal(badges({ ...P, lightDays: [] }, withDays([6]), at(12, 31)).find((b) => b.id === 'light-discipline').earned, false);
+});
+
 test('changing startDate keeps stored late flags and does not throw', () => {
   const s = completeDay(P, fresh(), 1, at(12, 3), '2026-12-03');
   assert.equal(s.days[1].late, true);
   const moved = { ...s, startDate: '2027-02-01' };
-  assert.equal(moved.days[1].late, true);
   assert.doesNotThrow(() => { for (let n = 0; n <= 31; n++) dayStatus(P, moved, n, at(12, 3)); });
   assert.equal(dayStatus(P, moved, 1, at(12, 3)), 'late');
   assert.equal(dayStatus(P, moved, 2, at(12, 3)), 'locked');

@@ -22,7 +22,7 @@ test('defaultState shape', () => {
 });
 
 test('load survives bad storage and junk', () => {
-  for (const storage of [throwing, null, undefined, mem(), mem('{'), mem('{"days":7}'), mem('[]'), mem('null')]) {
+  for (const storage of [throwing, null, { getItem: () => undefined }, mem(), mem('{'), mem('{"days":7}'), mem('[]'), mem('null')]) {
     const s = load(P, storage);
     assert.equal(s.version, 1);
     assert.deepEqual(s.days, {});
@@ -72,6 +72,29 @@ test('migrate keeps a valid session and non-plain days becomes {}', () => {
   assert.deepEqual(migrate({ session }, P, 1).session, session);
   assert.deepEqual(migrate({ days: [1] }, P, 1).days, {});
   assert.equal(migrate(5, P, 3).seed, 3);
+});
+
+test('migrate validates startDate as a real date', () => {
+  assert.equal(migrate({ startDate: '2026-99-99' }, P, 1).startDate, null);
+  assert.equal(migrate({ startDate: '2026-02-30' }, P, 1).startDate, null);
+  assert.equal(migrate({ startDate: '2026-12-05' }, P, 1).startDate, '2026-12-05');
+});
+
+test('migrate validates session fields', () => {
+  const ok = { day: 3, index: 0, remaining: null, startedOn: '2026-12-03', practice: false };
+  assert.deepEqual(migrate({ session: ok }, P, 1).session, ok);
+  for (const bad of [{ day: 0 }, { day: 31 }, { day: 1.5 }, { index: -1 }, { index: 1.5 }, { remaining: -1 },
+    { remaining: NaN }, { remaining: '5' }, { startedOn: '2026-99-99' }, { startedOn: 'x' }]) {
+    assert.equal(migrate({ session: { ...ok, ...bad } }, P, 1).session, null);
+  }
+});
+
+test('migrate drops empty and completed-day pendingSwaps', () => {
+  const s = migrate({
+    days: { 2: { completedAt: '2026-12-02T08:00:00.000Z' } },
+    pendingSwaps: { 2: { s0: 1 }, 3: {}, 4: { s1: 1 } },
+  }, P, 1);
+  assert.deepEqual(s.pendingSwaps, { 4: { s1: 1 } });
 });
 
 test('export/import round trip', () => {

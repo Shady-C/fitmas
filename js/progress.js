@@ -37,7 +37,7 @@ export function dayStatus(program, state, n, now) {
 }
 
 export function completeDay(program, state, n, now, startedOn) {
-  if (state.days && state.days[n]) return state;
+  if (state.days && state.days[n]) return { ...state, session: null };
   const started = startedOn ?? toISODate(now);
   const late = started > dateOfDay(startDateOf(program, state), n);
   const pending = { ...(state.pendingSwaps || {}) };
@@ -131,7 +131,7 @@ export function badges(program, state, now) {
       done.some(([, r]) => new Date(r.completedAt).getHours() < 8)],
     ['comeback', 'Comeback', 'Make up a missed day.', done.some(([, r]) => r.late)],
     ['light-discipline', 'Light-day discipline', 'Complete all four light days.',
-      program.lightDays.every((d) => completed(state, d))],
+      program.lightDays.length > 0 && program.lightDays.every((d) => completed(state, d))],
     ['benchmark-beaten', 'Benchmark beaten', 'Beat your first benchmark result.',
       program.benchmarks.some(({ id }) => {
         const s = benchmarkSeries(state, id);

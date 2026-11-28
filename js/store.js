@@ -28,6 +28,13 @@ const cleanSwaps = (v) => {
   return out;
 };
 
+const realDate = (v) => {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const [y, m, d] = v.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+};
+
 const dayKey = (program, k) => {
   const n = Number(k);
   return Number.isInteger(n) && n >= 1 && n <= program.totalDays ? n : null;
@@ -38,7 +45,7 @@ export function migrate(raw, program, seed) {
   if (!isObj(raw)) return base;
   const out = { ...base };
   if (typeof raw.seed === 'number' && Number.isFinite(raw.seed)) out.seed = raw.seed;
-  if (typeof raw.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.startDate)) {
+  if (realDate(raw.startDate)) {
     out.startDate = raw.startDate;
   }
   if (isObj(raw.settings)) {
@@ -65,7 +72,9 @@ export function migrate(raw, program, seed) {
   if (isObj(raw.pendingSwaps)) {
     for (const k of Object.keys(raw.pendingSwaps)) {
       const n = dayKey(program, k);
-      if (n !== null) out.pendingSwaps[n] = cleanSwaps(raw.pendingSwaps[k]);
+      if (n === null || out.days[n]) continue;
+      const sw = cleanSwaps(raw.pendingSwaps[k]);
+      if (Object.keys(sw).length) out.pendingSwaps[n] = sw;
     }
   }
   if (isObj(raw.benchmarks)) {
@@ -80,8 +89,10 @@ export function migrate(raw, program, seed) {
     }
   }
   const s = raw.session;
-  if (isObj(s) && [s.day, s.index, s.remaining].every((x) => typeof x === 'number' && Number.isFinite(x))
-      && typeof s.startedOn === 'string' && typeof s.practice === 'boolean') {
+  if (isObj(s) && Number.isInteger(s.day) && s.day >= 1 && s.day <= program.totalDays
+      && Number.isInteger(s.index) && s.index >= 0
+      && (s.remaining === null || (typeof s.remaining === 'number' && Number.isFinite(s.remaining) && s.remaining >= 0))
+      && realDate(s.startedOn) && typeof s.practice === 'boolean') {
     out.session = { day: s.day, index: s.index, remaining: s.remaining, startedOn: s.startedOn, practice: s.practice };
   }
   if (Array.isArray(raw.badgesSeen)) out.badgesSeen = raw.badgesSeen.filter((x) => typeof x === 'string');
