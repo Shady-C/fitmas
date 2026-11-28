@@ -5,15 +5,19 @@ const W = 1080;
 const H = 1920;
 const pad2 = (n) => String(n).padStart(2, '0');
 
+// Fallbacks only: this mirrors css/tokens.css (keep in sync). The live values are read from
+// the CSS custom properties, so editing tokens.css restyles the card.
+const TOKEN_FALLBACK = {
+  '--pine': '#123d32',
+  '--cream': '#fff7e8',
+  '--lime': '#d9f564',
+  '--display': 'Impact,Haettenschweiler,"Arial Narrow","Avenir Next Condensed",sans-serif',
+};
+
 function tokens(el) {
   const cs = getComputedStyle(el || document.documentElement);
-  const v = (name, fallback) => cs.getPropertyValue(name).trim() || fallback;
-  return {
-    pine: v('--pine', 'darkgreen'),
-    cream: v('--cream', 'ivory'),
-    lime: v('--lime', 'greenyellow'),
-    display: v('--display', 'Impact, sans-serif'),
-  };
+  const v = (name) => cs.getPropertyValue(name).trim() || TOKEN_FALLBACK[name];
+  return { pine: v('--pine'), cream: v('--cream'), lime: v('--lime'), display: v('--display') };
 }
 
 function loadImage(src) {

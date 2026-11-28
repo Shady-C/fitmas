@@ -76,7 +76,7 @@ test('today shows the date-appropriate state', () => {
 
 test('pending swaps show as used on the run sheet', () => {
   const state = busyState();
-  state.session = { ...state.session, index: 0 };
+  state.session = { ...state.session, index: 0, remaining: null }; // created, Go not pressed yet
   const plan = buildPlan(P, state.seed);
   const html = views.today(views.makeCtx({ program: P, state, now: at('2026-12-08'), plan }));
   assert.equal((html.match(/aria-disabled="true"/g) || []).length, 2);
@@ -91,6 +91,21 @@ test('swaps lock once a session for that day is past its first segment', () => {
   assert.equal((html.match(/>Locked</g) || []).length, 5);
   assert.ok(views.swapsLocked(state, 8));
   assert.ok(!views.swapsLocked(state, 7));
+  // Started but still in the first segment (Go pressed, then paused) is locked too.
+  assert.ok(views.swapsLocked({ ...state, session: { ...state.session, index: 0, remaining: 21.5 } }, 8));
+  assert.ok(!views.swapsLocked({ ...state, session: { ...state.session, index: 0, remaining: null } }, 8));
+  assert.ok(!views.swapsLocked({ ...state, session: { ...state.session, practice: true } }, 8));
+});
+
+test('starting another day while one is in progress asks first, inline', () => {
+  const state = busyState(); // day 8 session in progress
+  const plan = buildPlan(P, state.seed);
+  const html = views.day(views.makeCtx({ program: P, state, now: at('2026-12-08'), param: '7', plan, ui: { replaceAsk: { day: 7, other: 8 } } }));
+  assert.match(html, /Day 8 is in progress/);
+  assert.match(html, /data-act="start-replace" data-day="7"/);
+  assert.match(html, /data-act="start-cancel"/);
+  const plain = views.day(views.makeCtx({ program: P, state, now: at('2026-12-08'), param: '7', plan }));
+  assert.doesNotMatch(plain, /start-replace/);
 });
 
 test('locked doors say their visible date in the aria-label', () => {

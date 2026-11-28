@@ -3,6 +3,7 @@
 // ctx = { program, state, plan, now, dayN, param, ui, coach(context, vars, salt) }
 
 import { mulberry32, pick, applySwaps, exerciseById, buildPlan } from './plan.js';
+import { sessionStarted } from './player.js';
 import {
   dayStatus, dateOfDay, startDateOf, dayNumber, streak, ranks, totals, badges, benchmarkDeltas,
 } from './progress.js';
@@ -149,8 +150,9 @@ function moveRow(idx, { pattern = '', name, meta = '', right = '' }) {
     ${right}</li>`;
 }
 
-// Once a workout for day n is under way (past its first segment), its swaps are frozen.
-export const swapsLocked = (state, n) => !!(state.session && state.session.day === n && state.session.index > 0);
+// Once a real workout for day n has been started (Go pressed, saved spot exists), its swaps are
+// frozen, so the saved position never points at a different exercise.
+export const swapsLocked = (state, n) => !!(state.session && state.session.day === n && sessionStarted(state.session));
 
 function swapControl(ctx, n, slot, name, mode) {
   const used = !!swapsFor(ctx.state, n)[slot];
@@ -205,8 +207,13 @@ function runSheet(ctx, n, mode = 'plain') {
 function startButton(ctx, n, label = 'Start workout') {
   const s = ctx.state.session;
   const resume = s && s.day === n && !s.practice;
+  const ask = ctx.ui && ctx.ui.replaceAsk;
+  const confirm = ask && ask.day === n && s && s.day === ask.other
+    ? `<div class="confirm" role="alert"><p><b>Day ${ask.other} is in progress.</b> Starting Day ${n} drops Day ${ask.other}'s saved spot.</p>
+       <div class="controls"><button type="button" class="btn danger" data-act="start-replace" data-day="${n}">Start Day ${n}</button>
+       <button type="button" class="btn outline" data-act="start-cancel">Keep Day ${ask.other}</button></div></div>` : '';
   return `<button type="button" class="btn lime btn-start" data-act="start" data-day="${n}">
-    <span>${resume ? 'Resume workout' : esc(label)}</span><span class="btn-start-time" aria-hidden="true">20:00</span></button>`;
+    <span>${resume ? 'Resume workout' : esc(label)}</span><span class="btn-start-time" aria-hidden="true">20:00</span></button>${confirm}`;
 }
 
 function resultFacts(ctx, n) {

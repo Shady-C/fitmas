@@ -4,7 +4,7 @@ import { PROGRAM } from './program.js';
 import { buildPlan, newSeed } from './plan.js';
 import { KEY, load, save, defaultState, exportJSON, importJSON } from './store.js';
 import { toISODate, dayStatus, completeDay } from './progress.js';
-import { createSession, createCues, wakeLock } from './player.js';
+import { createSession, createCues, wakeLock, planStart } from './player.js';
 import { drawStory, storyBlob } from './story.js';
 import * as views from './views.js';
 import {
@@ -88,8 +88,8 @@ function route() {
   return ROUTES.includes(name) ? { name, param } : { name: 'today', param: null };
 }
 
-const ctxFor = (param = null, extra = null) => views.makeCtx({
-  program: PROGRAM, state, now: now(), param, plan: currentPlan(), ui: extra ? { ...ui, ...extra } : ui,
+const ctxFor = (param = null, extra = null, st = state) => views.makeCtx({
+  program: PROGRAM, state: st, now: now(), param, plan: currentPlan(), ui: extra ? { ...ui, ...extra } : ui,
 });
 
 // Remember which control had focus so a re-render does not throw keyboard users to the top.
@@ -113,7 +113,7 @@ function render({ focus = false, keepFocus = false } = {}) {
   const key = keepFocus ? focusKey() : null;
   let html;
   try {
-    html = views[name](ctxFor(param, extra));
+    html = views[name](ctxFor(param, extra, name === 'player' ? playerState() : state));
   } catch (err) {
     console.error(err); // eslint-disable-line no-console
     html = `<section class="wrap page"><div class="narrow stack"><p class="kicker">Something broke</p>
@@ -187,16 +187,45 @@ function go(hash) {
 
 const todayISO = () => toISODate(now());
 
+// Two session slots: the saved real session (state.session, persisted) and an in-memory practice
+// run that never touches it. planStart decides which slot Start uses and when to ask first.
+let practiceSession = null;
+let playerSlot = 'real'; // which slot #player shows
+
+function currentSession() {
+  if (playerSlot === 'practice' && practiceSession) return practiceSession;
+  playerSlot = 'real';
+  return state.session;
+}
+function setCurrentSession(s) {
+  if (playerSlot === 'practice') practiceSession = s; else state.session = s;
+}
+const playerState = () => (playerSlot === 'practice' && practiceSession ? { ...state, session: practiceSession } : state);
+
 // A real workout resumes an existing session for the same day; a practice run always starts fresh.
-function startSession(n, practice) {
+function startSession(n, practice, confirmed = false) {
   const st = dayStatus(PROGRAM, state, n, now());
   if (practice ? n !== 1 : st !== 'today' && st !== 'missed') return;
-  const s = state.session;
-  if (practice || !(s && s.day === n && !s.practice)) {
-    dropLive();
-    state.session = { day: n, index: 0, remaining: null, startedOn: todayISO(), practice };
+  const d = planStart(state.session, n, { practice, startedOn: todayISO(), confirmed });
+  if (d.action === 'confirm') {
+    ui.replaceAsk = { day: n, other: d.other };
+    render({ keepFocus: true });
+    main.querySelector('[data-act="start-replace"]')?.focus();
+    return;
   }
-  persist();
+  ui.replaceAsk = null;
+  if (d.slot === 'practice') {
+    dropLive();
+    practiceSession = d.session;
+    playerSlot = 'practice';
+  } else {
+    playerSlot = 'real';
+    if (d.action === 'new') {
+      dropLive();
+      state.session = d.session;
+      persist();
+    }
+  }
   go('player');
 }
 
@@ -210,7 +239,7 @@ const sessionKey = (s) => `${s.day}|${s.practice}|${s.startedOn}|${JSON.stringif
 const onPlayer = () => route().name === 'player';
 
 function ensureLive() {
-  const s = state.session;
+  const s = currentSession();
   if (!s || !Number.isInteger(s.day) || s.day < 1 || s.day > PROGRAM.totalDays) { dropLive(); return null; }
   if (live && live.key === sessionKey(s)) return live;
   dropLive();
@@ -228,19 +257,23 @@ function ensureLive() {
 
 function dropLive() {
   if (!live) return;
+  // The page-wide AudioContext is shared and reused (see createCues), so nothing to close here.
   clearInterval(live.timer);
   live.lock.release();
   live = null;
 }
 
+// Writes the engine position into the active slot, but only once the player has actually been
+// used (Go, Resume, Back or Skip), so opening the player alone never "starts" a session.
 function snapshotToState() {
-  if (!live || !state.session || live.key !== sessionKey(state.session)) return;
-  state.session = { ...state.session, ...live.engine.snapshot() };
+  const s = currentSession();
+  if (!live || !s || live.key !== sessionKey(s) || !live.resumed) return;
+  setCurrentSession({ ...s, ...live.engine.snapshot() });
 }
 
 function saveSnapshot() {
   snapshotToState();
-  persist();
+  if (!live || !live.practice) persist();
   if (live) live.savedAt = Date.now();
 }
 
@@ -320,7 +353,9 @@ function resumeLive() {
   live.status = 'running';
   live.resumed = true;
   live.lock.request();
-  live.cues.beep(live.engine.segment.kind === 'work' ? 'work' : 'rest');
+  // Beep only when a segment starts from its beginning, not on every unpause.
+  const seg = live.engine.segment;
+  if (live.engine.remaining >= seg.seconds) live.cues.beep(seg.kind === 'work' ? 'work' : 'rest');
   saveSnapshot();
   renderPlayer();
 }
@@ -345,8 +380,8 @@ function finishLive() {
   const startedOn = state.session ? state.session.startedOn : undefined;
   dropLive();
   if (practice) {
-    state.session = null;
-    persist();
+    practiceSession = null;
+    playerSlot = 'real';
     toast('Practice run done. Not recorded. Day 1 will feel familiar.');
     go('today');
     return;
@@ -359,10 +394,14 @@ function finishLive() {
 function quitLive() {
   if (!live) return;
   pauseLive({ draw: false });
+  if (!live) return; // the pause tick crossed the end: finishLive already ran
   const { practice, day } = live;
-  if (practice) state.session = null; else snapshotToState();
+  if (practice) {
+    practiceSession = null;
+    playerSlot = 'real';
+  } else snapshotToState();
   dropLive();
-  persist();
+  if (!practice) persist();
   const today = ctxFor().dayN === day;
   toast(practice ? 'Practice run ended.' : `Saved where you stopped. Resume it from ${today ? 'Today' : `Day ${day}`}.`);
   go(today || practice ? 'today' : `day/${day}`);
@@ -380,6 +419,7 @@ const PLAYER_ACTIONS = {
     if (!live) return;
     live.wasRunning = live.status === 'running';
     pauseLive({ draw: false });
+    if (!live) return; // finished during the pause tick
     live.confirmQuit = true;
     renderPlayer();
     main.querySelector('[data-act="pl-keep"]')?.focus();
@@ -456,10 +496,12 @@ async function afterStoryRender(param) {
     console.error(err); // eslint-disable-line no-console
     return;
   }
+  const gone = () => !canvas.isConnected || route().name !== 'story';
+  if (gone()) return; // the user moved on while the image loaded
   const share = main.querySelector('[data-act="story-share"]');
   if (!share || typeof File !== 'function' || !navigator.canShare) return;
   const blob = await storyBlob(canvas);
-  if (!blob) return;
+  if (!blob || gone()) return;
   const file = new File([blob], `fitmas-day-${String(n).padStart(2, '0')}.png`, { type: 'image/png' });
   try {
     if (navigator.canShare({ files: [file] })) { storyFile = file; share.hidden = false; }
@@ -548,6 +590,12 @@ const ACTIONS = {
   'story-download': downloadStory,
   'story-share': shareStory,
   start: (el) => startSession(Number(el.dataset.day), false),
+  'start-replace': (el) => startSession(Number(el.dataset.day), false, true),
+  'start-cancel': () => {
+    ui.replaceAsk = null;
+    render({ keepFocus: true });
+    main.querySelector('[data-act="start"]')?.focus();
+  },
   practice: () => startSession(1, true),
   'start-today': () => setStartDate(todayISO()),
   'start-default': () => setStartDate(null),
@@ -557,6 +605,8 @@ const ACTIONS = {
   'reset-cancel': () => { ui = {}; render(); main.querySelector('[data-act="reset-arm"]')?.focus(); },
   'reset-confirm': () => {
     dropLive();
+    practiceSession = null;
+    playerSlot = 'real';
     state = defaultState(PROGRAM, newSeed());
     ui = {};
     persist();
@@ -616,18 +666,18 @@ window.addEventListener('hashchange', () => {
   render({ focus: true });
 });
 
-// Hidden tab: pause the workout. Visible again: re-check the date and keep the screen awake if running.
-// (The date may roll over while the tab sits in the background.)
+// Hidden tab: pause the workout (the wake lock is re-requested by Resume).
+// Visible again: re-check the date, which may have rolled over in the background.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { pauseLive(); return; }
-  if (live && live.status === 'running') live.lock.request();
   render({ keepFocus: true });
 });
 
 // Leaving or reloading mid-workout: save the exact spot (the loop only saves every 5 s).
+// If the final tick ran past the end, the workout is complete: record it.
 window.addEventListener('pagehide', () => {
   if (!live || live.status !== 'running') return;
-  live.engine.tick(Date.now());
+  if (live.engine.tick(Date.now()).some((e) => e.type === 'done')) { finishLive(); return; }
   saveSnapshot();
 });
 
@@ -647,5 +697,7 @@ if (debug) {
   };
 }
 
+// Practice runs are never saved any more; drop one left in storage by an older version.
+if (state.session && state.session.practice) state.session = null;
 persist();
 render();

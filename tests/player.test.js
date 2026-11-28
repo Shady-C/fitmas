@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSession, totalRemaining, createCues, wakeLock } from '../js/player.js';
+import { createSession, totalRemaining, createCues, wakeLock, planStart, sessionStarted } from '../js/player.js';
 
 // [10 s work perSide, 5 s rest, 10 s work]
 const TL = [
@@ -144,6 +144,16 @@ test('a single late tick spanning two segments lands on the right segment and re
   assert.equal(evs.filter((e) => e.type === 'segment').pop().index, 2);
 });
 
+test('one late tick across several countdown seconds yields a single countdown event', () => {
+  const s = createSession(TL);
+  s.resume(0);
+  s.tick(6500); // 3.5 s left
+  const evs = s.tick(9200); // crosses 3, 2 and 1 in one go: 0.8 s left
+  const counts = evs.filter((e) => e.type === 'countdown');
+  assert.equal(counts.length, 1);
+  assert.equal(counts[0].left, 1);
+});
+
 test('snapshot restores into an identical session', () => {
   const s = createSession(TL);
   s.resume(0);
@@ -185,4 +195,37 @@ test('cues and wake lock are safe no-ops in Node', async () => {
   const lock = wakeLock();
   await assert.doesNotReject(async () => lock.request());
   await assert.doesNotReject(async () => lock.release());
+});
+
+// ---------- which session slot Start uses ----------
+
+const real = (day, index = 0, remaining = null) => ({ day, index, remaining, startedOn: '2026-12-08', practice: false });
+
+test('practice never takes the saved real-session slot', () => {
+  const saved = real(8, 5, 12);
+  const d = planStart(saved, 1, { practice: true, startedOn: '2026-11-28' });
+  assert.equal(d.slot, 'practice');
+  assert.deepEqual(d.session, { day: 1, index: 0, remaining: null, startedOn: '2026-11-28', practice: true });
+  assert.deepEqual(saved, real(8, 5, 12), 'saved session untouched');
+});
+
+test('a real start resumes the same day, asks before replacing another started day, else starts fresh', () => {
+  assert.equal(planStart(real(8, 5, 12), 8, { startedOn: '2026-12-08' }).action, 'resume');
+  assert.deepEqual(planStart(real(8, 5, 12), 7, { startedOn: '2026-12-08' }), { slot: 'real', action: 'confirm', other: 8 });
+  assert.deepEqual(planStart(real(8, 0, 21), 7, { startedOn: '2026-12-08' }).action, 'confirm', 'paused in the first segment still counts');
+  const replaced = planStart(real(8, 5, 12), 7, { startedOn: '2026-12-08', confirmed: true });
+  assert.equal(replaced.action, 'new');
+  assert.equal(replaced.session.day, 7);
+  assert.equal(planStart(real(8), 7, { startedOn: '2026-12-08' }).action, 'new', 'an unstarted session is not worth asking about');
+  assert.equal(planStart(null, 7, { startedOn: '2026-12-08' }).action, 'new');
+  const legacy = { ...real(1, 3, 4), practice: true };
+  assert.equal(planStart(legacy, 8, { startedOn: '2026-12-08' }).action, 'new', 'an old persisted practice session never blocks');
+});
+
+test('sessionStarted means Go was pressed or the position moved', () => {
+  assert.equal(sessionStarted(null), false);
+  assert.equal(sessionStarted(real(8)), false);
+  assert.equal(sessionStarted(real(8, 0, 30)), true);
+  assert.equal(sessionStarted(real(8, 2, null)), true);
+  assert.equal(sessionStarted({ ...real(8, 2, 3), practice: true }), false);
 });

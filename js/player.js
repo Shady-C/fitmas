@@ -50,6 +50,9 @@ export function createSession(timeline, { index = 0, remaining } = {}) {
         events.push({ type: 'segment', index: i });
       }
     }
+    // A late tick can cross several countdown seconds at once: keep only the latest one.
+    const lastCount = cues.filter((e) => e.type === 'countdown').pop();
+    cues = cues.filter((e) => e.type !== 'countdown' || e === lastCount);
     return [...events, ...cues];
   }
 
@@ -109,6 +112,26 @@ export function createSession(timeline, { index = 0, remaining } = {}) {
   };
 }
 
+// ---------- which session slot ----------
+
+// A saved real session that the player has actually run (Go pressed, or moved past the start).
+export const sessionStarted = (s) => !!s && !s.practice
+  && (s.index > 0 || (s.remaining !== null && s.remaining !== undefined));
+
+// What pressing Start does. `saved` is state.session (the one persisted real-session slot).
+// Practice runs never touch that slot; replacing another day's started session needs a confirm.
+//   { slot: 'practice', action: 'new', session }
+//   { slot: 'real', action: 'resume', session } | { slot: 'real', action: 'confirm', other }
+//   { slot: 'real', action: 'new', session }
+export function planStart(saved, n, { practice = false, startedOn, confirmed = false } = {}) {
+  const fresh = (day, p) => ({ day, index: 0, remaining: null, startedOn, practice: p });
+  if (practice) return { slot: 'practice', action: 'new', session: fresh(1, true) };
+  const real = saved && !saved.practice ? saved : null;
+  if (real && real.day === n) return { slot: 'real', action: 'resume', session: real };
+  if (real && sessionStarted(real) && !confirmed) return { slot: 'real', action: 'confirm', other: real.day };
+  return { slot: 'real', action: 'new', session: fresh(n, false) };
+}
+
 export function totalRemaining(timeline, session) {
   if (session.done) return 0;
   let s = session.remaining;
@@ -129,15 +152,22 @@ const TONES = {
 const BUZZ = { tick: 40, work: [180], rest: [90, 60, 90], half: [70, 70, 70], finish: [200, 100, 200, 100, 400] };
 
 // `opts.sound` / `opts.vibrate` are read on every call, so a getter-backed object follows Settings live.
+// One AudioContext for the whole page, created on the first unlock and reused by every session
+// (browsers cap how many may exist).
+let sharedAudio = null;
+
 export function createCues(opts = {}) {
   let ctx = null;
+  let unlocked = false; // set by the first user gesture in the player
   const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
   const on = (k) => opts[k] !== false;
 
   function unlock() {
+    unlocked = true;
     if (!on('sound') || !AC) return;
     try {
-      if (!ctx) ctx = new AC();
+      if (!sharedAudio) sharedAudio = new AC();
+      ctx = sharedAudio;
       if (ctx.state === 'suspended' && ctx.resume) ctx.resume().catch(() => {});
     } catch { ctx = null; }
   }
@@ -162,9 +192,11 @@ export function createCues(opts = {}) {
       try { TONES[kind].forEach(([f, d, o]) => tone(f, d, o)); } catch { /* audio is best effort */ }
     }
     const nav = globalThis.navigator;
-    // Chrome logs an error for vibrate() before the first real tap; skip it until then.
-    const active = !nav || !nav.userActivation || nav.userActivation.hasBeenActive;
-    if (on('vibrate') && active && nav && typeof nav.vibrate === 'function') {
+    // Only after the player's first user gesture (the same moment audio unlocks), and only if the
+    // browser agrees the page has had one: Chrome logs an error for vibrate() before that.
+    const ua = nav && nav.userActivation;
+    const activated = unlocked && (!ua || ua.hasBeenActive);
+    if (on('vibrate') && activated && nav && typeof nav.vibrate === 'function') {
       try { nav.vibrate(BUZZ[kind]); } catch { /* ignore */ }
     }
   }
