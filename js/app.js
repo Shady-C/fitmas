@@ -66,7 +66,11 @@ function persist() {
   if (!save(state)) toast('Could not save on this device. Export a backup from Settings.');
 }
 
-function commit(opts) {
+// One-shot Settings messages: shown after the change that set them, cleared by the next change.
+const MSG_KEYS = ['dateMsg', 'importOk', 'importError'];
+
+function commit(opts = {}) {
+  if (!opts.keepMsg) MSG_KEYS.forEach((k) => { delete ui[k]; });
   persist();
   render(opts);
 }
@@ -94,7 +98,7 @@ function focusKey() {
   if (!el || !main.contains(el)) return null;
   if (el.dataset.act) return `[data-act="${el.dataset.act}"]${el.dataset.slot ? `[data-slot="${el.dataset.slot}"]` : ''}`;
   if (el.name) return `[name="${el.name}"]${el.type === 'radio' ? `[value="${el.value}"]` : ''}`;
-  return null;
+  return el; // no stable selector: keep it if it survives the render, else fall back to main
 }
 
 function render({ focus = false, keepFocus = false } = {}) {
@@ -113,7 +117,7 @@ function render({ focus = false, keepFocus = false } = {}) {
   } catch (err) {
     console.error(err); // eslint-disable-line no-console
     html = `<section class="wrap page"><div class="narrow stack"><p class="kicker">Something broke</p>
-      <h1>Not your fault.</h1><p>This screen failed to draw. Your progress is safe on this device.</p>
+      <h1>Something went wrong.</h1><p>This screen failed to draw. Your progress is safe on this device.</p>
       <p class="fine">${views.esc(err && err.message)}</p><a class="btn" href="#today">Back to Today</a></div></section>`;
   }
   const oldPlayer = name === 'player' ? main.querySelector('[data-player]') : null;
@@ -125,8 +129,9 @@ function render({ focus = false, keepFocus = false } = {}) {
   const h1 = main.querySelector('h1');
   document.title = `Fitmas · ${h1 ? h1.textContent.trim() : 'The Final Push'}`;
   if (key) {
-    const el = main.querySelector(key);
-    if (el) el.focus({ preventScroll: true });
+    // If the control that had focus is gone, keep keyboard users inside the page.
+    const el = typeof key === 'string' ? main.querySelector(key) : (key.isConnected ? key : null);
+    if (el !== document.activeElement) (el || main).focus({ preventScroll: true });
   } else if (focus) {
     main.focus({ preventScroll: true });
     window.scrollTo(0, 0);
@@ -184,6 +189,8 @@ const todayISO = () => toISODate(now());
 
 // A real workout resumes an existing session for the same day; a practice run always starts fresh.
 function startSession(n, practice) {
+  const st = dayStatus(PROGRAM, state, n, now());
+  if (practice ? n !== 1 : st !== 'today' && st !== 'missed') return;
   const s = state.session;
   if (practice || !(s && s.day === n && !s.practice)) {
     dropLive();
@@ -485,7 +492,7 @@ async function shareStory() {
 function swap(n, slot) {
   if (!/^(s[0-4]|h[01])$/.test(slot) || state.days[n]) return;
   const st = dayStatus(PROGRAM, state, n, now());
-  if (st !== 'today' && st !== 'missed') return;
+  if ((st !== 'today' && st !== 'missed') || views.swapsLocked(state, n)) return;
   const pending = state.pendingSwaps[n] || {};
   if (pending[slot]) return;
   state.pendingSwaps = { ...state.pendingSwaps, [n]: { ...pending, [slot]: 1 } };
@@ -510,7 +517,8 @@ async function importBackup(file) {
     const next = importJSON(await file.text(), PROGRAM);
     state = next;
     ui.importOk = 'Backup restored.';
-    commit({ keepFocus: true });
+    commit({ keepFocus: true, keepMsg: true });
+    toast(ui.importOk);
   } catch (err) {
     ui.importError = err && err.message ? err.message : 'Not a Fitmas backup';
     render({ keepFocus: true });
@@ -520,7 +528,19 @@ async function importBackup(file) {
 function setStartDate(value) {
   state.startDate = value;
   ui = { dateMsg: value ? `Day 1 is now ${views.shortDate(value)}.` : 'Back to the program default.' };
-  commit({ keepFocus: true });
+  commit({ keepFocus: true, keepMsg: true });
+  toast(ui.dateMsg);
+}
+
+// Only an explicit submit sets a typed date: browsers fire `change` on every keystroke that
+// forms a valid date (year 0002, 0020, ...), which must not be saved.
+function submitStartDate(form) {
+  const input = form.elements.startDate;
+  const v = input ? input.value : '';
+  if (ISO.test(v) && v >= views.DATE_MIN && v <= views.DATE_MAX) { setStartDate(v); return; }
+  ui = { dateMsg: `Enter a date between ${views.DATE_MIN} and ${views.DATE_MAX}.` };
+  render({ keepFocus: true });
+  toast(ui.dateMsg);
 }
 
 const ACTIONS = {
@@ -540,7 +560,7 @@ const ACTIONS = {
     state = defaultState(PROGRAM, newSeed());
     ui = {};
     persist();
-    toast('Progress erased. Fresh plan, fresh start.');
+    toast('Progress erased. A new plan is ready.');
     go('today');
   },
 };
@@ -560,8 +580,6 @@ main.addEventListener('change', (e) => {
   } else if (el.name === 'sound' || el.name === 'vibrate') {
     state.settings = { ...state.settings, [el.name]: el.checked };
     commit({ keepFocus: true });
-  } else if (el.name === 'startDate') {
-    if (ISO.test(el.value)) setStartDate(el.value);
   } else if (el.name === 'import' && el.files && el.files[0]) {
     importBackup(el.files[0]);
   } else if (el.name === 'notes' && el.form && el.form.dataset.form === 'notes') {
@@ -573,6 +591,7 @@ main.addEventListener('submit', (e) => {
   const f = e.target;
   if (!f.dataset || !f.dataset.form) return;
   e.preventDefault();
+  if (f.dataset.form === 'startdate') { submitStartDate(f); return; }
   const n = Number(f.dataset.day);
   if (f.dataset.form === 'notes') saveNotes(n, f.elements.notes.value, f);
   else if (f.dataset.form === 'bench') saveBench(n, f);
@@ -593,7 +612,7 @@ document.querySelector('.skip').addEventListener('click', (e) => {
 
 window.addEventListener('hashchange', () => {
   if (!onPlayer()) pauseLive({ draw: false });
-  if (route().name !== 'settings') ui = {};
+  ui = {};
   render({ focus: true });
 });
 

@@ -230,7 +230,7 @@ export function done(ctx) {
   const t = totals(p, ctx.state);
   const cur = streak(p, ctx.state, ctx.now).current;
   const vars = { day: n };
-  const title = last ? 'Thirty of thirty.' : rec.late ? `Day ${n}, made up.` : `Day ${n}. Done.`;
+  const title = last ? 'Day 30. Done.' : rec.late ? `Day ${n}, made up.` : `Day ${n}. Done.`;
   const line = last ? ctx.coach('finale', vars, 'done') : rec.late ? ctx.coach('makeup', vars, 'done') : ctx.coach('done', vars, 'done');
   const extra = !rec.late && cur >= 3 ? coachLine(ctx.coach('streak', vars, 'done'), 'coach-compact') : '';
   const fresh = ctx.ui && ctx.ui.fresh && ctx.ui.fresh.day === n ? ctx.ui.fresh.list : freshAwards(p, ctx.state, ctx.now);

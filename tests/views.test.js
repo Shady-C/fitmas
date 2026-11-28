@@ -71,15 +71,42 @@ test('today shows the date-appropriate state', () => {
   assert.match(render('2026-12-08'), /Resume workout/);
   assert.match(render('2026-12-08'), /Day 7 is missed/);
   assert.match(render('2026-12-06'), /Door 6 open/);
-  assert.match(render('2027-01-02'), /That's a wrap/);
+  assert.match(render('2027-01-02'), /Challenge complete/);
 });
 
 test('pending swaps show as used on the run sheet', () => {
   const state = busyState();
+  state.session = { ...state.session, index: 0 };
   const plan = buildPlan(P, state.seed);
   const html = views.today(views.makeCtx({ program: P, state, now: at('2026-12-08'), plan }));
   assert.equal((html.match(/aria-disabled="true"/g) || []).length, 2);
   assert.equal((html.match(/data-act="swap"/g) || []).length, 7);
+});
+
+test('swaps lock once a session for that day is past its first segment', () => {
+  const state = busyState(); // session for day 8 at index 3
+  const plan = buildPlan(P, state.seed);
+  const html = views.today(views.makeCtx({ program: P, state, now: at('2026-12-08'), plan }));
+  assert.equal((html.match(/aria-disabled="true"/g) || []).length, 7);
+  assert.equal((html.match(/>Locked</g) || []).length, 5);
+  assert.ok(views.swapsLocked(state, 8));
+  assert.ok(!views.swapsLocked(state, 7));
+});
+
+test('locked doors say their visible date in the aria-label', () => {
+  const state = busyState();
+  const html = views.calendar(views.makeCtx({ program: P, state, now: at('2026-12-08') }));
+  for (const m of html.matchAll(/aria-label="([^"]+)"[^>]*>\s*<b>\d+<\/b><span class="door-info">(?:<i[^<]*<\/i>)?<small>(Dec \d+)<\/small>/g)) {
+    assert.ok(m[1].includes(m[2]), `${m[1]} lacks ${m[2]}`);
+  }
+  assert.match(html, /aria-label="Day 9, Wed Dec 9: locked"/);
+});
+
+test('settings sets the start date with an explicit form and a bounded input', () => {
+  const html = views.settings(views.makeCtx({ program: P, state: busyState(), now: at('2026-12-08') }));
+  assert.match(html, /<form class="controls" data-form="startdate">/);
+  assert.match(html, /min="2026-01-01" max="2030-12-31"/);
+  assert.match(html, /type="submit"[^>]*>Set date</);
 });
 
 test('calendar has 30 labelled doors with visible status text', () => {

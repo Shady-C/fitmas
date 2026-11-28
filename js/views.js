@@ -21,6 +21,9 @@ function parts(iso) {
   const [y, m, d] = iso.split('-').map(Number);
   return { y, m, d, wd: new Date(Date.UTC(y, m - 1, d)).getUTCDay() };
 }
+// Accepted range for a custom start date (Settings).
+export const DATE_MIN = '2026-01-01';
+export const DATE_MAX = '2030-12-31';
 export const shortDate = (iso) => { const p = parts(iso); return `${MON[p.m - 1]} ${p.d}`; };
 const dayDate = (iso) => { const p = parts(iso); return `${WD[p.wd]} ${MON[p.m - 1]} ${p.d}`; };
 export const longDate = (iso) => { const p = parts(iso); return `${WEEKDAY[p.wd]} ${MONTH[p.m - 1]} ${p.d}`; };
@@ -146,9 +149,15 @@ function moveRow(idx, { pattern = '', name, meta = '', right = '' }) {
     ${right}</li>`;
 }
 
+// Once a workout for day n is under way (past its first segment), its swaps are frozen.
+export const swapsLocked = (state, n) => !!(state.session && state.session.day === n && state.session.index > 0);
+
 function swapControl(ctx, n, slot, name, mode) {
   const used = !!swapsFor(ctx.state, n)[slot];
   if (mode === 'swap') {
+    if (!used && swapsLocked(ctx.state, n)) {
+      return `<button type="button" class="swap" data-act="swap" data-day="${n}" data-slot="${slot}" aria-disabled="true" aria-label="${esc(name)}: swaps are locked once the workout has started">Locked</button>`;
+    }
     return used
       ? `<button type="button" class="swap" data-act="swap" data-day="${n}" data-slot="${slot}" aria-disabled="true" aria-label="${esc(name)}: already swapped today">Swapped</button>`
       : `<button type="button" class="swap" data-act="swap" data-day="${n}" data-slot="${slot}" aria-label="Swap ${esc(name)} (one swap per slot)">Swap</button>`;
@@ -189,7 +198,7 @@ function runSheet(ctx, n, mode = 'plain') {
     <section class="block">${head('Strength', sec.strength, `${p.rounds} rounds · ${dp.work}/${dp.rest}`)}<ol class="moves" start="${p.warmup.length + 1}">${strength}</ol></section>
     <section class="block">${head(dp.light ? 'Gentle cardio' : 'HIIT', sec.hiit, `A/B ×${hiitRounds} · ${dp.work}/${dp.rest}`)}<ol class="moves">${hiit}</ol></section>
     <section class="block">${head('Mobility', sec.mobility, 'Slow and deep')}<ol class="moves">${mob}</ol></section>
-    ${mode === 'swap' ? '<p class="sheet-foot">One swap per slot per day. The replacement is fixed, so no rerolling your way out.</p>' : ''}
+    ${mode === 'swap' ? `<p class="sheet-foot">${swapsLocked(ctx.state, n) ? 'Swaps are locked: this workout is already under way.' : 'One swap per slot per day. Each swap gives a fixed replacement.'}</p>` : ''}
   </div>`;
 }
 
@@ -246,7 +255,7 @@ function preStart(ctx) {
   </div>
   <section class="dark band"><div class="wrap">${coachLine(ctx.coach('preStart', { day: 1 }))}</div></section>
   ${page(`<div class="split">
-    <div class="split-aside stack"><p class="kicker">Preview</p><h2 class="section-title">Day 1, on the house.</h2>
+    <div class="split-aside stack"><p class="kicker">Preview</p><h2 class="section-title">Day 1 preview.</h2>
       ${ticket(ctx, 1, { title: 'h3' })}
       <p class="muted">This is the exact workout waiting for you on ${esc(shortDate(start))}. Your plan is seeded on this device, so it will not change on reload.</p></div>
     <div>${runSheet(ctx, 1, 'plain')}</div>
@@ -283,11 +292,11 @@ function todayDone(ctx, n, st) {
   const last = n === total(ctx);
   const line = last ? ctx.coach('finale') : ctx.coach('idleDone');
   const next = last
-    ? `<div class="nextdoor"><p class="kicker">That was the last door</p><h3>Thirty of thirty.</h3>
+    ? `<div class="nextdoor"><p class="kicker">Last day</p><h3>Day 30 done.</h3>
        <a class="btn" href="#progress">See the full tally</a></div>`
     : `<a class="nextdoor" href="#day/${n + 1}"><p class="kicker">Tomorrow · ${esc(dayDate(dateOf(ctx, n + 1)))}</p>
        <h3>Day ${n + 1} · ${esc(ctx.plan[n].light ? 'Light day' : ctx.plan[n].phase)}</h3>
-       <p>${ctx.plan[n].work}s work / ${ctx.plan[n].rest}s rest. Door stays shut until then.</p></a>`;
+       <p>${ctx.plan[n].work}s work / ${ctx.plan[n].rest}s rest. Opens tomorrow.</p></a>`;
   return page(`<h1 class="sr-only">Today: Day ${n} done</h1>
     <div class="split">
       <div class="split-aside stack">
@@ -310,8 +319,8 @@ function over(ctx) {
   return `<div class="wrap hero over">
     <div class="heroCopy">
       <p class="kicker">${esc(ctx.program.title)} · ${esc(ctx.program.subtitle)} · Complete</p>
-      <h1>That's a wrap.</h1>
-      <p>${t.workouts === total(ctx) ? 'Every door open. Every minute paid.' : `${plural(t.workouts, 'door')} opened. ${plural(shut, 'door')} stayed shut.`}</p>
+      <h1>Challenge complete.</h1>
+      <p>${t.workouts === total(ctx) ? `All ${total(ctx)} workouts done.` : `${plural(t.workouts, 'door')} opened. ${plural(shut, 'door')} stayed shut.`}</p>
       <div class="controls"><a class="btn" href="#progress">Full progress</a><a class="btn outline" href="#calendar">Calendar</a></div>
     </div>
     <img class="sticker" src="assets/ornament.jpg" width="302" height="296" alt="Kettlebell ornament">
@@ -335,7 +344,7 @@ function doorTile(ctx, n) {
   const dp = ctx.plan[n - 1];
   const label = st === 'locked' ? shortDate(iso) : STATUS_LABEL[st];
   const tag = dp.light ? 'Light' : isTest(ctx, n) ? 'Test' : '';
-  const aria = `Day ${n}, ${longDate(iso)}: ${STATUS_LABEL[st].toLowerCase()}${dp.light ? ', light day' : ''}${isTest(ctx, n) ? ', test day' : ''}`;
+  const aria = `Day ${n}, ${dayDate(iso)}: ${STATUS_LABEL[st].toLowerCase()}${dp.light ? ', light day' : ''}${isTest(ctx, n) ? ', test day' : ''}`;
   return `<li><a class="door-tile is-${st}" href="#day/${n}" aria-label="${esc(aria)}"${st === 'today' ? ' aria-current="date"' : ''}>
     <b>${pad2(n)}</b><span class="door-info">${tag ? `<i class="door-tag">${tag}</i>` : ''}<small>${esc(label)}</small></span></a></li>`;
 }
@@ -402,7 +411,7 @@ export function day(ctx) {
     action = `<div class="controls"><a class="btn" href="#done/${n}">See result</a><a class="btn outline" href="#story/${n}">Story card</a></div>`;
     line = ctx.coach('done', { day: n }, 'day');
   }
-  const title = { today: `Day ${n} is open.`, missed: `Day ${n} got away.`, done: `Day ${n}, done.`, late: `Day ${n}, made up.` }[st];
+  const title = { today: `Day ${n} is open.`, missed: `Day ${n} was missed.`, done: `Day ${n}, done.`, late: `Day ${n}, made up.` }[st];
   const missedNote = st === 'missed'
     ? '<p class="muted">Made-up days count for totals and ranks, not for your streak.</p>' : '';
   return page(`${head}<h1>${title}</h1>
@@ -442,7 +451,7 @@ export function progress(ctx) {
     <p class="kicker" id="hours-h">Trained so far</p>
     <p class="bignum">${hrs}<small>h</small> ${pad2(t.minutes % 60)}<small>m</small></p>
     <p class="hours-goal">of the ${goalHrs}-hour goal · ${Math.round((t.minutes / t.goal) * 100)}%</p>
-    <div class="segbar" role="progressbar" aria-valuemin="0" aria-valuemax="${t.goal}" aria-valuenow="${t.minutes}"
+    <div class="segbar" role="progressbar" aria-labelledby="hours-h" aria-valuemin="0" aria-valuemax="${t.goal}" aria-valuenow="${t.minutes}"
       aria-valuetext="${t.minutes} of ${t.goal} minutes, ${t.workouts} workouts">${segs}</div>
     <dl class="split3"><div><dt>Strength</dt><dd>${t.strength}m</dd></div><div><dt>Cardio</dt><dd>${t.cardio}m</dd></div><div><dt>Mobility</dt><dd>${t.mobility}m</dd></div></dl>
   </section>`;
@@ -521,12 +530,12 @@ export function settings(ctx) {
       <span class="toggle-state" aria-hidden="true">${st.settings[name] ? 'On' : 'Off'}</span></label>`;
   const start = startOf(ctx);
   const reset = ui.resetArmed
-    ? `<div class="confirm" role="alert"><p><b>Sure?</b> This erases every door, streak, benchmark and note on this device and rolls a new plan. Export first if you care.</p>
+    ? `<div class="confirm" role="alert"><p><b>Sure?</b> This erases every door, streak, benchmark and note on this device and rolls a new plan. Export a backup first if you want to keep it.</p>
        <div class="controls"><button type="button" class="btn danger" data-act="reset-confirm">Erase everything</button>
        <button type="button" class="btn outline" data-act="reset-cancel">Keep my progress</button></div></div>`
     : '<button type="button" class="btn outline" data-act="reset-arm">Reset progress</button>';
   const msg = ui.importError
-    ? `<p class="form-msg is-error" role="alert">${esc(ui.importError)}. Nothing was changed.</p>`
+    ? `<p class="form-msg is-error" role="alert">${esc(String(ui.importError).replace(/\.+$/, ''))}. Nothing was changed.</p>`
     : ui.importOk ? `<p class="form-msg is-ok" role="status">${esc(ui.importOk)}</p>` : '';
   const dateMsg = ui.dateMsg ? `<p class="form-msg is-ok" role="status">${esc(ui.dateMsg)}</p>` : '';
   return page(`<div class="pagehead"><div><p class="kicker">This device only</p><h1>Settings.</h1></div></div>
@@ -539,11 +548,12 @@ export function settings(ctx) {
           ${toggle('vibrate', 'Vibration', 'Buzz on transitions, where the phone supports it.')}</section>
         <section class="setting" aria-labelledby="date-h"><h2 id="date-h">Start date</h2>
           <p>Day 1 is <b>${esc(longDate(start))}</b>${st.startDate ? '' : ' (the program default)'}. Day N is always Day 1 plus N − 1.</p>
-          <div class="controls"><label class="field"><span>Day 1</span><input type="date" name="startDate" value="${esc(start)}"></label>
-            <button type="button" class="btn" data-act="start-today">Start today</button>
-            ${st.startDate ? '<button type="button" class="btn outline" data-act="start-default">Use default</button>' : ''}</div>
+          <form class="controls" data-form="startdate"><label class="field"><span>Day 1</span><input type="date" name="startDate" value="${esc(start)}" min="${DATE_MIN}" max="${DATE_MAX}" required></label>
+            <button type="submit" class="btn" name="setDate">Set date</button>
+            <button type="button" class="btn outline" data-act="start-today">Start today</button>
+            ${st.startDate ? '<button type="button" class="btn outline" data-act="start-default">Use default</button>' : ''}</form>
           ${dateMsg}
-          <p class="fine">Moving the start date re-maps which date each day falls on. Finished days stay finished.</p></section>
+          <p class="fine">Pick a date between ${shortDate(DATE_MIN)}, ${DATE_MIN.slice(0, 4)} and ${shortDate(DATE_MAX)}, ${DATE_MAX.slice(0, 4)}. Moving the start date re-maps which date each day falls on. Finished days stay finished.</p></section>
       </div>
       <div class="settings-col">
         <section class="setting" aria-labelledby="backup-h"><h2 id="backup-h">Backup</h2>
