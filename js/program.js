@@ -61,7 +61,7 @@ export const PROGRAM = {
     ex('cossack-squat', 'Cossack squat', 'squat', 2, 'From a wide stance, shift down onto one bent leg while the other stays straight, then alternate.'),
     ex('walking-lunge', 'Walking lunge', 'squat', 2, 'Lunge forward and keep stepping through, alternating legs with control.'),
     ex('pause-squat', 'Pause squat', 'squat', 2, 'Squat down, hold the bottom for two seconds, then stand up hard.'),
-    ex('lateral-lunge', 'Lateral lunge', 'squat', 2, 'Step wide to one side, sit back into that hip, and push back to centre.'),
+    ex('lateral-lunge', 'Lateral lunge', 'squat', 2, 'Step wide to one side, sit back into that hip, push back to centre, and alternate sides.'),
     ex('jump-squat', 'Jump squat', 'squat', 3, 'Squat down, explode up into a jump, and land softly back into the squat.'),
     ex('jumping-lunge', 'Jumping lunge', 'squat', 3, 'From a lunge, jump and switch legs in the air, landing softly.'),
     ex('backpack-split-squat', 'Backpack split squat', 'squat', 3, 'Wear a loaded backpack and drop your back knee straight down from a long stance.', true),
@@ -99,12 +99,13 @@ export const PROGRAM = {
     ex('archer-push-up', 'Archer push-up', 'push', 3, 'With hands wide, lower toward one hand while the other arm stays straight, then alternate.'),
     ex('backpack-push-up', 'Backpack push-up', 'push', 3, 'Wear a loaded backpack and do full push-ups with a rigid body.'),
     ex('explosive-push-up', 'Explosive push-up', 'push', 3, 'Lower under control, then push so hard your hands leave the floor.'),
-    ex('feet-up-pike-push-up', 'Feet-up pike push-up', 'push', 3, 'With your feet on a backpack and hips high, lower your head toward the floor and press.'),
+    ex('feet-up-pike-push-up', 'Feet-up pike push-up', 'push', 3, 'With your feet on a sturdy step or sofa edge and hips high, lower your head toward the floor and press.'),
 
     // Pull
     ex('prone-y-raise', 'Prone Y raise', 'pull', 1, 'Lie face down and lift your arms off the floor in a Y with thumbs up.'),
     ex('prone-w-raise', 'Prone W raise', 'pull', 1, 'Lie face down, bend your arms into a W and squeeze your shoulder blades to lift them.'),
     ex('reverse-snow-angel', 'Reverse snow angel', 'pull', 1, 'Lie face down and sweep your arms from your hips to overhead without touching the floor.'),
+    ex('prone-swimmer', 'Prone swimmers', 'pull', 1, 'Lie face down with arms hovering and sweep them from overhead to your hips and back.'),
     ex('prone-lat-pull', 'Prone lat pull', 'pull', 1, 'Lie face down, reach overhead, then pull your elbows down to your ribs and squeeze.'),
     ex('backpack-row', 'Bent-over backpack row', 'pull', 2, 'Hinge forward with a flat back and row a loaded backpack to your belly.'),
     ex('single-arm-backpack-row', 'Single-arm backpack row', 'pull', 2, 'Brace one hand on your knee and row the backpack to your hip with the other.', true),
@@ -113,8 +114,8 @@ export const PROGRAM = {
     ex('pause-backpack-row', 'Pause backpack row', 'pull', 3, 'Row a loaded backpack to your belly and hold the squeeze for two seconds.'),
     ex('pause-single-arm-row', 'Paused single-arm row', 'pull', 3, 'Row the backpack to your hip with one arm and hold the top for two seconds.', true),
     ex('backpack-pullover', 'Backpack pullover', 'pull', 3, 'Lie on your back and pull a backpack from behind your head to over your chest with straight arms.'),
-    ex('backpack-high-pull', 'Backpack high pull', 'pull', 3, 'Hinge slightly and pull the backpack up to chest height with elbows high and wide.'),
-    ex('prone-swimmer', 'Prone swimmers', 'pull', 3, 'Lie face down with arms hovering and sweep them from overhead to your hips and back.'),
+    ex('tempo-backpack-row', 'Tempo backpack row', 'pull', 3, 'Row a loaded backpack to your belly in one second and take four seconds to lower it.'),
+    ex('backpack-pendlay-row', 'Backpack Pendlay row', 'pull', 3, 'With a flat back parallel to the floor, row the backpack from the floor to your belly and set it down each rep.'),
 
     // Core
     ex('dead-bug', 'Dead bug', 'core', 1, 'On your back with arms and knees up, lower opposite arm and leg while your low back stays down.'),

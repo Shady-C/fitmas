@@ -217,3 +217,10 @@ test('coach lines: every context in both voices, short, known placeholders, no e
     }
   }
 });
+
+test('clean coach lines contain no profanity', () => {
+  const banned = /\b(damn|hell|bitch|shit|fuck|piss|bullshit|crap)|\bass\b/i;
+  for (const [ctx, lines] of Object.entries(PROGRAM.coach.clean)) {
+    for (const line of lines) assert.doesNotMatch(line, banned, `clean.${ctx}: ${line}`);
+  }
+});
