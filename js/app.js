@@ -3,8 +3,13 @@
 import { PROGRAM } from './program.js';
 import { buildPlan, newSeed } from './plan.js';
 import { KEY, load, save, defaultState, exportJSON, importJSON } from './store.js';
-import { toISODate, dayStatus } from './progress.js';
+import { toISODate, dayStatus, completeDay } from './progress.js';
+import { createSession, createCues, wakeLock } from './player.js';
+import { drawStory, storyBlob } from './story.js';
 import * as views from './views.js';
+import {
+  sessionTimeline, sessionPosition, progressModel, mmss, freshAwards, resultDay, storyData,
+} from './views-session.js';
 
 const main = document.querySelector('main');
 const toastEl = document.querySelector('#toast');
@@ -66,10 +71,10 @@ function commit(opts) {
   render(opts);
 }
 
-function toast(text) {
+function toast(text, ms = 4500) {
   clearTimeout(toastTimer);
   toastEl.textContent = text;
-  toastTimer = setTimeout(() => { toastEl.textContent = ''; }, 4500);
+  toastTimer = setTimeout(() => { toastEl.textContent = ''; }, ms);
 }
 
 // ---------- routing and rendering ----------
@@ -79,7 +84,9 @@ function route() {
   return ROUTES.includes(name) ? { name, param } : { name: 'today', param: null };
 }
 
-const ctxFor = (param = null) => views.makeCtx({ program: PROGRAM, state, now: now(), param, plan: currentPlan(), ui });
+const ctxFor = (param = null, extra = null) => views.makeCtx({
+  program: PROGRAM, state, now: now(), param, plan: currentPlan(), ui: extra ? { ...ui, ...extra } : ui,
+});
 
 // Remember which control had focus so a re-render does not throw keyboard users to the top.
 function focusKey() {
@@ -92,17 +99,25 @@ function focusKey() {
 
 function render({ focus = false, keepFocus = false } = {}) {
   const { name, param } = route();
+  if ((name === 'done' || name === 'story') && !beforeResult(name, param)) return;
+  let extra = null;
+  if (name === 'player' && ensureLive()) {
+    snapshotToState();
+    extra = { player: { status: live.status, confirmQuit: live.confirmQuit, flash: live.flash, resumed: live.resumed } };
+    live.flash = false;
+  }
   const key = keepFocus ? focusKey() : null;
   let html;
   try {
-    html = views[name](ctxFor(param));
+    html = views[name](ctxFor(param, extra));
   } catch (err) {
     console.error(err); // eslint-disable-line no-console
     html = `<section class="wrap page"><div class="narrow stack"><p class="kicker">Something broke</p>
       <h1>Not your fault.</h1><p>This screen failed to draw. Your progress is safe on this device.</p>
       <p class="fine">${views.esc(err && err.message)}</p><a class="btn" href="#today">Back to Today</a></div></section>`;
   }
-  main.innerHTML = html;
+  const oldPlayer = name === 'player' ? main.querySelector('[data-player]') : null;
+  if (!oldPlayer || !patchPlayer(oldPlayer, html)) main.innerHTML = html;
   const tab = NAV_FOR[name] || name;
   document.querySelectorAll('[data-nav]').forEach((a) => {
     if (a.dataset.nav === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -116,6 +131,46 @@ function render({ focus = false, keepFocus = false } = {}) {
     main.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }
+  if (name === 'player') afterPlayerRender();
+  if (name === 'story') afterStoryRender(param);
+}
+
+// Segment changes re-render the player, but in place: each [data-part] is swapped only when
+// its markup changed, so the aria-live label region keeps its identity and gets announced.
+function patchPlayer(old, html) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  const fresh = tpl.content.querySelector('[data-player]');
+  if (!fresh) return false;
+  old.className = fresh.className;
+  fresh.querySelectorAll('[data-part]').forEach((part) => {
+    const mine = old.querySelector(`[data-part="${part.dataset.part}"]`);
+    if (mine && mine.innerHTML !== part.innerHTML) mine.innerHTML = part.innerHTML;
+  });
+  return true;
+}
+
+// #done/N and #story/N need a finished day; otherwise go to #day/N. On the result screen,
+// newly earned badges and ranks are captured once (for the callout) and marked seen.
+function beforeResult(name, param) {
+  const n = resultDay(ctxFor(param));
+  if (!state.days[n]) {
+    location.replace(`#day/${n}`);
+    return false;
+  }
+  if (name === 'done' && !(ui.fresh && ui.fresh.day === n)) {
+    ui.fresh = { day: n, list: [] };
+    markFresh();
+  }
+  return true;
+}
+
+function markFresh() {
+  const list = freshAwards(PROGRAM, state, now());
+  if (!list.length) return;
+  if (ui.fresh) ui.fresh.list = [...ui.fresh.list, ...list];
+  state.badgesSeen = [...state.badgesSeen, ...list.map((a) => a.id)];
+  persist();
 }
 
 function go(hash) {
@@ -131,10 +186,300 @@ const todayISO = () => toISODate(now());
 function startSession(n, practice) {
   const s = state.session;
   if (practice || !(s && s.day === n && !s.practice)) {
+    dropLive();
     state.session = { day: n, index: 0, remaining: null, startedOn: todayISO(), practice };
   }
   persist();
   go('player');
+}
+
+// ---------- live player ----------
+// `live` drives the session engine for state.session. The view describes a moment; this code
+// ticks the clock, updates the timer/progress/time-left text in place, beeps, and saves.
+
+let live = null;
+const cueSettings = { get sound() { return state.settings.sound; }, get vibrate() { return state.settings.vibrate; } };
+const sessionKey = (s) => `${s.day}|${s.practice}|${s.startedOn}|${JSON.stringify(state.pendingSwaps[s.day] || {})}`;
+const onPlayer = () => route().name === 'player';
+
+function ensureLive() {
+  const s = state.session;
+  if (!s || !Number.isInteger(s.day) || s.day < 1 || s.day > PROGRAM.totalDays) { dropLive(); return null; }
+  if (live && live.key === sessionKey(s)) return live;
+  dropLive();
+  const timeline = sessionTimeline(ctxFor(), s.day);
+  const pos = sessionPosition(timeline, s);
+  live = {
+    key: sessionKey(s), day: s.day, practice: s.practice, timeline,
+    engine: createSession(timeline, pos),
+    status: 'ready', confirmQuit: false, wasRunning: false, flash: false,
+    resumed: pos.index > 0 || pos.remaining < timeline[0].seconds,
+    cues: createCues(cueSettings), lock: wakeLock(), timer: null, savedAt: 0, els: null, shown: '',
+  };
+  return live;
+}
+
+function dropLive() {
+  if (!live) return;
+  clearInterval(live.timer);
+  live.lock.release();
+  live = null;
+}
+
+function snapshotToState() {
+  if (!live || !state.session || live.key !== sessionKey(state.session)) return;
+  state.session = { ...state.session, ...live.engine.snapshot() };
+}
+
+function saveSnapshot() {
+  snapshotToState();
+  persist();
+  if (live) live.savedAt = Date.now();
+}
+
+function renderPlayer() { if (onPlayer()) render({ keepFocus: true }); }
+
+function afterPlayerRender() {
+  if (!live) return;
+  const fills = {};
+  main.querySelectorAll('[data-fill]').forEach((el) => { fills[el.dataset.fill] = el; });
+  live.els = { timer: main.querySelector('[data-timer]'), left: main.querySelector('[data-left]'), bar: main.querySelector('[data-pbar]'), fills };
+  live.shown = '';
+  updateClock();
+  clearInterval(live.timer);
+  live.timer = live.status === 'running' ? setInterval(onTick, 200) : null;
+}
+
+function updateClock() {
+  if (!live || !live.els || !live.els.timer) return;
+  const { engine, timeline, els } = live;
+  const text = mmss(engine.remaining);
+  const pm = progressModel(timeline, engine.index, engine.remaining, engine.done);
+  if (text !== live.shown) {
+    live.shown = text;
+    els.timer.textContent = text;
+    if (els.left) els.left.textContent = mmss(pm.left);
+    if (els.bar) {
+      els.bar.setAttribute('aria-valuenow', String(Math.round(pm.total - pm.left)));
+      const v = els.bar.getAttribute('aria-valuetext') || '';
+      els.bar.setAttribute('aria-valuetext', v.replace(/[\d:]+ left$/, `${mmss(pm.left)} left`));
+    }
+  }
+  pm.blocks.forEach((b) => { if (els.fills[b.id]) els.fills[b.id].style.width = `${(b.fill * 100).toFixed(2)}%`; });
+}
+
+function onTick() {
+  if (!live || live.status !== 'running') { if (live) clearInterval(live.timer); return; }
+  handleEvents(live.engine.tick(Date.now()));
+}
+
+function handleEvents(evs) {
+  if (!live) return;
+  let changed = false;
+  let segAt = null;
+  for (const e of evs) {
+    if (e.type === 'done') { finishLive(); return; }
+    if (e.type === 'countdown') live.cues.beep('tick');
+    if (e.type === 'half') { live.cues.beep('half'); live.flash = true; changed = true; }
+    if (e.type === 'segment') { segAt = e.index; changed = true; }
+  }
+  if (segAt !== null && live.status === 'running') live.cues.beep(live.timeline[segAt].kind === 'work' ? 'work' : 'rest');
+  if (changed) {
+    saveSnapshot();
+    renderPlayer();
+  } else {
+    updateClock();
+    if (live.status === 'running' && Date.now() - live.savedAt >= 5000) saveSnapshot();
+  }
+}
+
+function pauseLive({ draw = true } = {}) {
+  if (!live || live.status !== 'running') return;
+  const evs = live.engine.pause(Date.now());
+  if (evs.some((e) => e.type === 'done')) { finishLive(); return; }
+  live.status = 'paused';
+  clearInterval(live.timer);
+  live.timer = null;
+  live.lock.release();
+  saveSnapshot();
+  if (draw) renderPlayer();
+}
+
+function resumeLive() {
+  if (!live) return;
+  live.cues.unlock();
+  if (live.engine.done) { finishLive(); return; }
+  live.engine.resume(Date.now());
+  live.status = 'running';
+  live.resumed = true;
+  live.lock.request();
+  live.cues.beep(live.engine.segment.kind === 'work' ? 'work' : 'rest');
+  saveSnapshot();
+  renderPlayer();
+}
+
+function stepLive(dir) {
+  if (!live) return;
+  live.cues.unlock();
+  const evs = live.engine[dir](Date.now());
+  if (evs.some((e) => e.type === 'done')) { finishLive(); return; }
+  live.flash = false;
+  live.resumed = true;
+  if (dir === 'next') toast(ctxFor().coach('skip', { day: live.day }, `skip-${live.engine.index}`), 2500);
+  handleEvents(evs);
+}
+
+function finishLive() {
+  if (!live) return;
+  const { day, practice } = live;
+  live.cues.beep('finish');
+  clearTimeout(toastTimer);
+  toastEl.textContent = '';
+  const startedOn = state.session ? state.session.startedOn : undefined;
+  dropLive();
+  if (practice) {
+    state.session = null;
+    persist();
+    toast('Practice run done. Not recorded. Day 1 will feel familiar.');
+    go('today');
+    return;
+  }
+  state = completeDay(PROGRAM, state, day, now(), startedOn);
+  persist();
+  go(`done/${day}`);
+}
+
+function quitLive() {
+  if (!live) return;
+  pauseLive({ draw: false });
+  const { practice, day } = live;
+  if (practice) state.session = null; else snapshotToState();
+  dropLive();
+  persist();
+  const today = ctxFor().dayN === day;
+  toast(practice ? 'Practice run ended.' : `Saved where you stopped. Resume it from ${today ? 'Today' : `Day ${day}`}.`);
+  go(today || practice ? 'today' : `day/${day}`);
+}
+
+const PLAYER_ACTIONS = {
+  'pl-toggle': () => {
+    if (!live) return;
+    live.cues.unlock();
+    if (live.status === 'running') pauseLive(); else resumeLive();
+  },
+  'pl-back': (el) => { if (el.getAttribute('aria-disabled') !== 'true') stepLive('prev'); },
+  'pl-skip': () => stepLive('next'),
+  'pl-quit': () => {
+    if (!live) return;
+    live.wasRunning = live.status === 'running';
+    pauseLive({ draw: false });
+    live.confirmQuit = true;
+    renderPlayer();
+    main.querySelector('[data-act="pl-keep"]')?.focus();
+  },
+  'pl-keep': () => {
+    if (!live) return;
+    live.confirmQuit = false;
+    if (live.wasRunning) resumeLive(); else renderPlayer();
+    main.querySelector('[data-act="pl-toggle"]')?.focus();
+  },
+  'pl-quit-confirm': quitLive,
+};
+
+// ---------- result screen: notes and benchmarks ----------
+
+function saveNotes(n, text, form) {
+  const rec = state.days[n];
+  if (!rec) return;
+  const notes = String(text).slice(0, 2000);
+  if (notes !== rec.notes) {
+    state.days = { ...state.days, [n]: { ...rec, notes } };
+    persist();
+  }
+  ui.notesOk = notes ? 'Notes saved.' : 'Notes cleared.';
+  const msg = (form || main).querySelector('[data-notes-msg]');
+  if (msg) msg.textContent = ui.notesOk;
+}
+
+function saveBench(n, form) {
+  if (!state.days[n] || !PROGRAM.benchmarkDays.includes(n)) return;
+  const row = {};
+  const draft = {};
+  let bad = null;
+  for (const b of PROGRAM.benchmarks) {
+    const input = form.elements[`bench-${b.id}`];
+    if (!input) continue;
+    const raw = input.value.trim();
+    draft[b.id] = raw;
+    if ((input.validity && input.validity.badInput) || (raw !== '' && !/^\d{1,3}$/.test(raw))) bad = bad || b;
+    else if (raw !== '') row[b.id] = Number(raw);
+  }
+  if (bad) { benchError(bad, draft); return; }
+  ui.benchDraft = null;
+  const benchmarks = { ...state.benchmarks };
+  if (Object.keys(row).length) benchmarks[n] = row; else delete benchmarks[n];
+  state.benchmarks = benchmarks;
+  ui.benchError = null;
+  ui.benchOk = Object.keys(row).length ? `Saved ${Object.keys(row).length} of ${PROGRAM.benchmarks.length} results.` : 'Results cleared.';
+  persist();
+  markFresh();
+  render({ keepFocus: true });
+}
+
+function benchError(b, draft) {
+  ui.benchOk = null;
+  ui.benchDraft = draft;
+  ui.benchError = `${b.name}: use a whole number from 0 to 999, or leave it empty. Nothing was saved.`;
+  render({ keepFocus: true });
+}
+
+// ---------- story card ----------
+
+let storyFile = null;
+
+async function afterStoryRender(param) {
+  const canvas = main.querySelector('canvas[data-story]');
+  if (!canvas) return;
+  const ctx = ctxFor(param);
+  const n = resultDay(ctx);
+  storyFile = null;
+  try {
+    await drawStory(canvas, storyData(ctx, n));
+  } catch (err) {
+    console.error(err); // eslint-disable-line no-console
+    return;
+  }
+  const share = main.querySelector('[data-act="story-share"]');
+  if (!share || typeof File !== 'function' || !navigator.canShare) return;
+  const blob = await storyBlob(canvas);
+  if (!blob) return;
+  const file = new File([blob], `fitmas-day-${String(n).padStart(2, '0')}.png`, { type: 'image/png' });
+  try {
+    if (navigator.canShare({ files: [file] })) { storyFile = file; share.hidden = false; }
+  } catch { /* sharing files not supported */ }
+}
+
+async function downloadStory() {
+  const canvas = main.querySelector('canvas[data-story]');
+  if (!canvas) return;
+  const blob = await storyBlob(canvas);
+  if (!blob) { toast('Could not make the image on this browser.'); return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `fitmas-day-${String(canvas.dataset.story).padStart(2, '0')}.png`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+async function shareStory() {
+  if (!storyFile || !navigator.share) return;
+  try {
+    await navigator.share({ files: [storyFile], title: PROGRAM.title });
+  } catch (err) {
+    if (!err || err.name !== 'AbortError') toast('Sharing failed. Download the PNG instead.');
+  }
 }
 
 function swap(n, slot) {
@@ -179,6 +524,9 @@ function setStartDate(value) {
 }
 
 const ACTIONS = {
+  ...PLAYER_ACTIONS,
+  'story-download': downloadStory,
+  'story-share': shareStory,
   start: (el) => startSession(Number(el.dataset.day), false),
   practice: () => startSession(1, true),
   'start-today': () => setStartDate(todayISO()),
@@ -188,6 +536,7 @@ const ACTIONS = {
   'reset-arm': () => { ui = { resetArmed: true }; render({ keepFocus: true }); main.querySelector('[data-act="reset-cancel"]')?.focus(); },
   'reset-cancel': () => { ui = {}; render(); main.querySelector('[data-act="reset-arm"]')?.focus(); },
   'reset-confirm': () => {
+    dropLive();
     state = defaultState(PROGRAM, newSeed());
     ui = {};
     persist();
@@ -215,7 +564,26 @@ main.addEventListener('change', (e) => {
     if (ISO.test(el.value)) setStartDate(el.value);
   } else if (el.name === 'import' && el.files && el.files[0]) {
     importBackup(el.files[0]);
+  } else if (el.name === 'notes' && el.form && el.form.dataset.form === 'notes') {
+    saveNotes(Number(el.form.dataset.day), el.value, el.form);
   }
+});
+
+main.addEventListener('submit', (e) => {
+  const f = e.target;
+  if (!f.dataset || !f.dataset.form) return;
+  e.preventDefault();
+  const n = Number(f.dataset.day);
+  if (f.dataset.form === 'notes') saveNotes(n, f.elements.notes.value, f);
+  else if (f.dataset.form === 'bench') saveBench(n, f);
+});
+
+// Space toggles pause in the player when focus is not on a control.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== ' ' || !live || !onPlayer() || live.confirmQuit) return;
+  if (e.target.closest && e.target.closest('button, a, input, textarea, select, label')) return;
+  e.preventDefault();
+  PLAYER_ACTIONS['pl-toggle']();
 });
 
 document.querySelector('.skip').addEventListener('click', (e) => {
@@ -224,12 +592,25 @@ document.querySelector('.skip').addEventListener('click', (e) => {
 });
 
 window.addEventListener('hashchange', () => {
+  if (!onPlayer()) pauseLive({ draw: false });
   if (route().name !== 'settings') ui = {};
   render({ focus: true });
 });
 
-// The date may roll over while the tab sits in the background.
-document.addEventListener('visibilitychange', () => { if (!document.hidden) render({ keepFocus: true }); });
+// Hidden tab: pause the workout. Visible again: re-check the date and keep the screen awake if running.
+// (The date may roll over while the tab sits in the background.)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { pauseLive(); return; }
+  if (live && live.status === 'running') live.lock.request();
+  render({ keepFocus: true });
+});
+
+// Leaving or reloading mid-workout: save the exact spot (the loop only saves every 5 s).
+window.addEventListener('pagehide', () => {
+  if (!live || live.status !== 'running') return;
+  live.engine.tick(Date.now());
+  saveSnapshot();
+});
 
 // Another tab changed the data: pick it up instead of overwriting it later.
 window.addEventListener('storage', (e) => {

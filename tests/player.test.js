@@ -1,0 +1,188 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createSession, totalRemaining, createCues, wakeLock } from '../js/player.js';
+
+// [10 s work perSide, 5 s rest, 10 s work]
+const TL = [
+  { block: 'strength', kind: 'work', name: 'Split squat', cue: '', seconds: 10, perSide: true, round: 1, rounds: 2, slot: 0 },
+  { block: 'strength', kind: 'rest', name: 'Rest', cue: '', seconds: 5, perSide: false, round: 1, rounds: 2, slot: 0 },
+  { block: 'strength', kind: 'work', name: 'Push-up', cue: '', seconds: 10, perSide: false, round: 1, rounds: 2, slot: 1 },
+];
+
+const types = (evs) => evs.map((e) => e.type);
+const has = (evs, type) => evs.some((e) => e.type === type);
+
+test('a new session waits at the start, paused, with the full first segment', () => {
+  const s = createSession(TL);
+  assert.equal(s.index, 0);
+  assert.equal(s.remaining, 10);
+  assert.equal(s.paused, true);
+  assert.equal(s.done, false);
+  assert.deepEqual(s.tick(5000), [], 'ticking while paused does nothing');
+  assert.equal(s.remaining, 10);
+});
+
+test('ticking advances by wall-clock milliseconds, not by call count', () => {
+  const a = createSession(TL);
+  a.resume(0);
+  a.tick(2500);
+  const b = createSession(TL);
+  b.resume(0);
+  for (let t = 10; t <= 2500; t += 10) b.tick(t);
+  assert.equal(a.remaining, 7.5);
+  assert.equal(b.remaining, 7.5);
+  a.tick(2500);
+  a.tick(2500);
+  assert.equal(a.remaining, 7.5, 'repeated ticks at the same time change nothing');
+});
+
+test('emits second events as the displayed second changes', () => {
+  const s = createSession(TL);
+  s.resume(0);
+  assert.ok(has(s.tick(1000), 'second'));
+  assert.ok(!has(s.tick(1400), 'second'), 'still showing 9');
+  assert.ok(has(s.tick(2001), 'second'));
+});
+
+test('emits countdown at 3, 2 and 1 seconds left, then segment on change', () => {
+  const s = createSession(TL);
+  s.resume(0);
+  const counts = [];
+  const segs = [];
+  for (let t = 100; t <= 10000; t += 100) {
+    for (const e of s.tick(t)) {
+      if (e.type === 'countdown') counts.push([e.left, t]);
+      if (e.type === 'segment') segs.push([e.index, t]);
+    }
+  }
+  assert.deepEqual(counts, [[3, 7000], [2, 8000], [1, 9000]]);
+  assert.deepEqual(segs, [[1, 10000]]);
+  assert.equal(s.index, 1);
+  assert.equal(s.remaining, 5);
+});
+
+test('emits half exactly once at the perSide midpoint, never on other segments', () => {
+  const s = createSession(TL);
+  s.resume(0);
+  const halves = [];
+  for (let t = 250; t <= 25000; t += 250) {
+    for (const e of s.tick(t)) if (e.type === 'half') halves.push([e.index, t]);
+  }
+  assert.deepEqual(halves, [[0, 5000]]);
+});
+
+test('emits done after the last segment and stops', () => {
+  const s = createSession(TL);
+  s.resume(0);
+  s.tick(15000);
+  assert.equal(s.index, 2);
+  const evs = s.tick(25000);
+  assert.ok(has(evs, 'done'));
+  assert.equal(s.done, true);
+  assert.equal(s.index, 2);
+  assert.equal(s.remaining, 0);
+  assert.deepEqual(s.tick(40000), [], 'a finished session emits nothing more');
+  assert.equal(totalRemaining(TL, s), 0);
+});
+
+test('pause, a 60 s gap, then resume keeps remaining unchanged', () => {
+  const s = createSession(TL);
+  s.resume(1000);
+  s.tick(4000);
+  s.pause(4500);
+  assert.equal(s.paused, true);
+  assert.equal(s.remaining, 6.5);
+  assert.deepEqual(s.tick(30000), []);
+  s.resume(64500);
+  assert.equal(s.remaining, 6.5);
+  s.tick(65500);
+  assert.equal(s.remaining, 5.5);
+});
+
+test('next and prev move whole segments and clamp at the ends', () => {
+  const s = createSession(TL);
+  s.prev(0);
+  assert.equal(s.index, 0);
+  assert.equal(s.remaining, 10);
+  assert.ok(has(s.next(0), 'segment'));
+  assert.equal(s.index, 1);
+  assert.equal(s.remaining, 5);
+  s.next(0);
+  assert.equal(s.index, 2);
+  s.prev(0);
+  assert.equal(s.index, 1);
+  assert.equal(s.remaining, 5, 'prev starts the previous segment from the top');
+  s.next(0);
+  const end = s.next(0);
+  assert.ok(has(end, 'done'), 'next on the last segment finishes the workout');
+  assert.equal(s.done, true);
+  assert.equal(s.index, 2);
+  assert.deepEqual(s.next(0), [], 'and stays clamped there');
+  assert.equal(s.index, 2);
+});
+
+test('next while running keeps the clock running from the new segment', () => {
+  const s = createSession(TL);
+  s.resume(0);
+  s.tick(3000);
+  s.next(3000);
+  s.tick(4000);
+  assert.equal(s.index, 1);
+  assert.equal(s.remaining, 4);
+});
+
+test('a single late tick spanning two segments lands on the right segment and remaining', () => {
+  const s = createSession(TL);
+  s.resume(0);
+  s.tick(2000);
+  const evs = s.tick(18000); // 16 s later: 8 s left of seg 0, 5 s of rest, 3 s into seg 2
+  assert.equal(s.index, 2);
+  assert.equal(s.remaining, 7);
+  assert.deepEqual(types(evs).filter((t) => t === 'segment'), ['segment', 'segment']);
+  assert.ok(!has(evs, 'half'), 'stale cues for skipped-past segments are dropped');
+  assert.ok(!has(evs, 'countdown'));
+  assert.equal(evs.filter((e) => e.type === 'segment').pop().index, 2);
+});
+
+test('snapshot restores into an identical session', () => {
+  const s = createSession(TL);
+  s.resume(0);
+  s.tick(12300);
+  const snap = s.snapshot();
+  assert.deepEqual(Object.keys(snap).sort(), ['index', 'remaining']);
+  const r = createSession(TL, snap);
+  assert.equal(r.index, s.index);
+  assert.equal(r.remaining, s.remaining);
+  assert.equal(r.paused, true);
+  assert.equal(totalRemaining(TL, r), totalRemaining(TL, s));
+  r.resume(0);
+  s.tick(13300);
+  r.tick(1000);
+  assert.equal(r.remaining, s.remaining);
+});
+
+test('createSession tolerates null remaining and out-of-range snapshots', () => {
+  assert.equal(createSession(TL, { index: 1, remaining: null }).remaining, 5);
+  const far = createSession(TL, { index: 99, remaining: 3 });
+  assert.equal(far.index, 2);
+  const big = createSession(TL, { index: 0, remaining: 500 });
+  assert.equal(big.remaining, 10);
+  assert.equal(createSession(TL, { index: -4, remaining: -1 }).index, 0);
+});
+
+test('totalRemaining counts the current segment plus everything after it', () => {
+  const s = createSession(TL);
+  assert.equal(totalRemaining(TL, s), 25);
+  s.resume(0);
+  s.tick(12000);
+  assert.equal(totalRemaining(TL, s), 13);
+});
+
+test('cues and wake lock are safe no-ops in Node', async () => {
+  const cues = createCues({ sound: true, vibrate: true });
+  assert.doesNotThrow(() => cues.unlock());
+  for (const k of ['tick', 'work', 'rest', 'half', 'finish', 'nonsense']) assert.doesNotThrow(() => cues.beep(k));
+  const lock = wakeLock();
+  await assert.doesNotReject(async () => lock.request());
+  await assert.doesNotReject(async () => lock.release());
+});

@@ -11,7 +11,7 @@ import {
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
-const pad2 = (n) => String(n).padStart(2, '0');
+export const pad2 = (n) => String(n).padStart(2, '0');
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -23,9 +23,9 @@ function parts(iso) {
 }
 export const shortDate = (iso) => { const p = parts(iso); return `${MON[p.m - 1]} ${p.d}`; };
 const dayDate = (iso) => { const p = parts(iso); return `${WD[p.wd]} ${MON[p.m - 1]} ${p.d}`; };
-const longDate = (iso) => { const p = parts(iso); return `${WEEKDAY[p.wd]} ${MONTH[p.m - 1]} ${p.d}`; };
-const clock = (sec) => `${Math.floor(sec / 60)}:${pad2(sec % 60)}`;
-const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export const longDate = (iso) => { const p = parts(iso); return `${WEEKDAY[p.wd]} ${MONTH[p.m - 1]} ${p.d}`; };
+export const clock = (sec) => `${Math.floor(sec / 60)}:${pad2(sec % 60)}`;
+export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // Local date and time a workout finished, e.g. 'Dec 8, 07:42'. Empty if unparseable.
 function finishedAt(isoStamp) {
@@ -40,18 +40,18 @@ function hash(str) {
   return h >>> 0;
 }
 
-const total = (ctx) => ctx.program.totalDays;
-const inRange = (ctx, n) => Number.isInteger(n) && n >= 1 && n <= total(ctx);
-const clampDay = (ctx, n) => Math.min(Math.max(n, 1), total(ctx));
+export const total = (ctx) => ctx.program.totalDays;
+export const inRange = (ctx, n) => Number.isInteger(n) && n >= 1 && n <= total(ctx);
+export const clampDay = (ctx, n) => Math.min(Math.max(n, 1), total(ctx));
 const startOf = (ctx) => startDateOf(ctx.program, ctx.state);
-const dateOf = (ctx, n) => dateOfDay(startOf(ctx), n);
-const statusOf = (ctx, n) => dayStatus(ctx.program, ctx.state, n, ctx.now);
+export const dateOf = (ctx, n) => dateOfDay(startOf(ctx), n);
+export const statusOf = (ctx, n) => dayStatus(ctx.program, ctx.state, n, ctx.now);
 const swapsFor = (state, n) => (state.days[n] ? state.days[n].swaps : (state.pendingSwaps || {})[n]) || {};
-const dayPlanFor = (ctx, n) => applySwaps(ctx.program, ctx.state.seed, ctx.plan[n - 1], swapsFor(ctx.state, n));
-const isTest = (ctx, n) => ctx.program.benchmarkDays.includes(n);
+export const dayPlanFor = (ctx, n) => applySwaps(ctx.program, ctx.state.seed, ctx.plan[n - 1], swapsFor(ctx.state, n));
+export const isTest = (ctx, n) => ctx.program.benchmarkDays.includes(n);
 const doneCount = (state) => Object.keys(state.days).length;
 
-function rankTitle(ctx) {
+export function rankTitle(ctx) {
   const earned = ranks(ctx.program, ctx.state).filter((r) => r.earned);
   return earned.length ? earned[earned.length - 1].name : 'Unranked';
 }
@@ -89,9 +89,9 @@ export function makeCtx({ program, state, now, param = null, plan = null, ui = {
 
 // ---------- shared pieces ----------
 
-const page = (html, cls = '') => `<section class="wrap page ${cls}">${html}</section>`;
+export const page = (html, cls = '') => `<section class="wrap page ${cls}">${html}</section>`;
 
-function coachLine(text, cls = '') {
+export function coachLine(text, cls = '') {
   if (!text) return '';
   return `<figure class="coach ${cls}"><figcaption class="coach-tag">Coach</figcaption>`
     + `<blockquote><p>${esc(text)}</p></blockquote></figure>`;
@@ -419,7 +419,7 @@ export function day(ctx) {
 
 // ---------- progress ----------
 
-const BADGE_MARK = {
+export const BADGE_MARK = {
   'first-door': '01', 'streak-3': '3', 'streak-7': '7', 'streak-14': '14', 'streak-30': '30',
   'no-swap-5': '5×', 'early-bird': '08', comeback: 'RE', 'light-discipline': '4L',
   'benchmark-beaten': 'PB', halfway: '15', 'ten-hours': '10H', finisher: '30',
@@ -559,18 +559,7 @@ export function settings(ctx) {
     </div>`, 'settingsview');
 }
 
-// ---------- Task 4 placeholders ----------
+// ---------- player, done, story ----------
+// They live in views-session.js to keep this file a manageable size.
 
-function placeholder(title, body) {
-  return page(`<div class="narrow stack"><p class="kicker">Coming in Task 4</p><h1>${title}</h1><p>${body}</p>
-    <a class="btn" href="#today">Back to Today</a></div>`);
-}
-
-export function player(ctx) {
-  const s = ctx.state.session;
-  const what = s ? (s.practice ? 'Practice run of Day 1' : `Day ${s.day}`) : 'No workout started';
-  return placeholder('Workout player', `${esc(what)}. The guided timer is coming in Task 4.`);
-}
-
-export const done = () => placeholder('Workout result', 'The recap, notes and benchmark entry are coming in Task 4.');
-export const story = () => placeholder('Story card', 'The shareable story card is coming in Task 4.');
+export { player, done, story } from './views-session.js';
