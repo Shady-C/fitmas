@@ -9,7 +9,13 @@
 //   { type: 'half', index }              midpoint of a perSide segment ("switch sides")
 //   { type: 'segment', index }           a new segment started (index is the new one)
 //   { type: 'done' }                     the last segment ended
-export function createSession(timeline, { index = 0, remaining } = {}) {
+//   { type: 'suspended' }                the gap since the last tick was over maxGapMs: the
+//                                        session paused where that last tick left it
+// `maxGapMs` caps how much wall-clock time one tick may spend. A page that was frozen or
+// suspended (lid closed, tab frozen) wakes up paused instead of fast-forwarding the workout.
+export const MAX_TICK_GAP_MS = 3000;
+
+export function createSession(timeline, { index = 0, remaining, maxGapMs = Infinity } = {}) {
   const last = Math.max(timeline.length - 1, 0);
   const full = (i) => Math.round(((timeline[i] && timeline[i].seconds) || 0) * 1000);
   let i = Number.isInteger(index) ? Math.min(Math.max(index, 0), last) : 0;
@@ -59,6 +65,11 @@ export function createSession(timeline, { index = 0, remaining } = {}) {
   function advance(nowMs) {
     if (paused || done || since === null) return [];
     const ms = Math.max(0, nowMs - since);
+    if (ms > maxGapMs) {
+      paused = true;
+      since = null;
+      return [{ type: 'suspended' }];
+    }
     since = nowMs;
     return spend(ms);
   }
@@ -127,9 +138,20 @@ export function planStart(saved, n, { practice = false, startedOn, confirmed = f
   const fresh = (day, p) => ({ day, index: 0, remaining: null, startedOn, practice: p });
   if (practice) return { slot: 'practice', action: 'new', session: fresh(1, true) };
   const real = saved && !saved.practice ? saved : null;
-  if (real && real.day === n) return { slot: 'real', action: 'resume', session: real };
+  if (real && real.day === n) return { slot: 'real', action: 'resume', session: freshStartedOn(real, startedOn) };
   if (real && sessionStarted(real) && !confirmed) return { slot: 'real', action: 'confirm', other: real.day };
   return { slot: 'real', action: 'new', session: fresh(n, false) };
+}
+
+// A saved workout keeps its start date (and so its on-time credit) if it is finished by the end
+// of the next calendar day: that covers a workout auto-paused late at night. Resumed later than
+// that, it counts from today, so a day started on time and finished days later is a make-up.
+const epochDay = (iso) => { const [y, m, d] = iso.split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 86400000); };
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+export function freshStartedOn(session, todayISO) {
+  if (!session || session.practice || !ISO_DAY.test(session.startedOn || '') || !ISO_DAY.test(todayISO || '')) return session;
+  return epochDay(todayISO) - epochDay(session.startedOn) > 1 ? { ...session, startedOn: todayISO } : session;
 }
 
 export function totalRemaining(timeline, session) {
@@ -168,7 +190,8 @@ export function createCues(opts = {}) {
     try {
       if (!sharedAudio) sharedAudio = new AC();
       ctx = sharedAudio;
-      if (ctx.state === 'suspended' && ctx.resume) ctx.resume().catch(() => {});
+      // iOS leaves the context 'interrupted' after a lock or a call, not only 'suspended'.
+      if (ctx.state !== 'running' && ctx.resume) ctx.resume().catch(() => {});
     } catch { ctx = null; }
   }
 
@@ -214,14 +237,22 @@ export function wakeLock() {
     return nav && nav.wakeLock && typeof nav.wakeLock.request === 'function' ? nav.wakeLock : null;
   };
   return {
+    // Whether the browser offers the Wake Lock API at all.
+    get supported() { return !!api(); },
+    // Resolves true if the screen is being kept awake, false if the API is missing or refused.
     async request() {
       wanted = true;
       const wl = api();
-      if (!wl || (sentinel && !sentinel.released)) return;
+      if (!wl) return false;
+      if (sentinel && !sentinel.released) return true;
       try {
         const s = await wl.request('screen');
         if (wanted) sentinel = s; else s.release().catch(() => {});
-      } catch { sentinel = null; }
+        return true;
+      } catch {
+        sentinel = null;
+        return false;
+      }
     },
     async release() {
       wanted = false;

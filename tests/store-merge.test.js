@@ -1,0 +1,183 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { PROGRAM } from '../js/program.js';
+import {
+  KEY, BEFORE_IMPORT_KEY, defaultState, migrate, mergeStates, reconcile, peek, save,
+  readBackup, exportJSON, backupSummary, stashBeforeImport, readBeforeImport, clearBeforeImport,
+  hasBeforeImport, backupDue, snoozeUntil, syncToken,
+} from '../js/store.js';
+
+const P = PROGRAM;
+const mem = () => {
+  const data = new Map();
+  return { getItem: (k) => (data.has(k) ? data.get(k) : null), setItem: (k, v) => data.set(k, String(v)), removeItem: (k) => data.delete(k), data };
+};
+const rec = (completedAt, notes = '', extra = {}) => ({ completedAt, late: false, swaps: {}, notes, ...extra });
+const T = (h) => `2026-12-10T${String(h).padStart(2, '0')}:00:00.000Z`;
+const st = (over = {}) => ({ ...defaultState(P, 42), ...over });
+
+test('migrate accepts an old saved state without the new fields and loses nothing', () => {
+  const old = {
+    version: 1, seed: 9, startDate: '2026-12-02', settings: { voice: 'clean', sound: false, vibrate: true },
+    days: { 1: rec('2026-12-02T08:00:00.000Z', 'n') }, pendingSwaps: { 2: { s1: 1 } },
+    benchmarks: { 1: { pushups: 3 } }, session: null, badgesSeen: ['first-door'],
+  };
+  const s = migrate(old, P, 1);
+  for (const k of Object.keys(old)) assert.deepEqual(s[k], old[k], k);
+  assert.equal(s.updatedAt, null);
+  assert.equal(s.resetAt, null);
+  assert.equal(s.lastExportAt, null);
+  assert.equal(s.backupSnoozeUntil, null);
+});
+
+test('migrate keeps valid timestamps and drops junk ones', () => {
+  const s = migrate({ updatedAt: T(1), resetAt: T(2), lastExportAt: T(3), backupSnoozeUntil: T(4) }, P, 1);
+  assert.deepEqual([s.updatedAt, s.resetAt, s.lastExportAt, s.backupSnoozeUntil], [T(1), T(2), T(3), T(4)]);
+  const bad = migrate({ updatedAt: 'soon', resetAt: 5, lastExportAt: {}, backupSnoozeUntil: '' }, P, 1);
+  assert.deepEqual([bad.updatedAt, bad.resetAt, bad.lastExportAt, bad.backupSnoozeUntil], [null, null, null, null]);
+});
+
+test('migrate keeps completed days above totalDays instead of dropping them', () => {
+  const small = { ...P, totalDays: 10 };
+  const s = migrate({ days: { 3: rec(T(1)), 25: rec(T(2)) }, benchmarks: { 30: { pushups: 4 } } }, small, 1);
+  assert.deepEqual(Object.keys(s.days).sort(), ['25', '3']);
+  assert.deepEqual(s.benchmarks[30], { pushups: 4 });
+});
+
+test('migrate accepts any voice the program defines', () => {
+  const prog = { ...P, coach: { ...P.coach, gentle: P.coach.clean } };
+  assert.equal(migrate({ settings: { voice: 'gentle' } }, prog, 1).settings.voice, 'gentle');
+  assert.equal(migrate({ settings: { voice: 'gentle' } }, P, 1).settings.voice, P.defaultVoice);
+});
+
+test('mergeStates: a completed day is never removed, and the earlier completedAt wins', () => {
+  const mine = st({ updatedAt: T(5), days: { 1: rec(T(3), 'mine') } });
+  const theirs = st({ updatedAt: T(4), days: { 1: rec(T(2), 'theirs'), 2: rec(T(4)) } });
+  const m = mergeStates(mine, theirs);
+  assert.deepEqual(Object.keys(m.days).sort(), ['1', '2']);
+  assert.equal(m.days[1].completedAt, T(2));
+  assert.equal(m.days[1].notes, 'mine', 'notes follow the side saved most recently');
+  const back = mergeStates(theirs, mine);
+  assert.deepEqual(Object.keys(back.days).sort(), ['1', '2']);
+  assert.equal(back.days[1].completedAt, T(2));
+});
+
+test('mergeStates: scalars come from the side saved most recently', () => {
+  const mine = st({ updatedAt: T(2), seed: 1, startDate: null, settings: { voice: 'savage', sound: true, vibrate: true } });
+  const theirs = st({ updatedAt: T(3), seed: 1, startDate: '2026-12-03', settings: { voice: 'clean', sound: false, vibrate: true } });
+  const m = mergeStates(mine, theirs);
+  assert.equal(m.startDate, '2026-12-03');
+  assert.equal(m.settings.voice, 'clean');
+  assert.equal(m.updatedAt, T(3));
+  const m2 = mergeStates(theirs, mine);
+  assert.equal(m2.settings.voice, 'clean', 'same answer from either side');
+});
+
+test('mergeStates: benchmarks union per field, newer side wins a clash, unknown keeps mine', () => {
+  const mine = st({ updatedAt: T(2), benchmarks: { 1: { pushups: 10, plank: 30 } } });
+  const theirs = st({ updatedAt: T(3), benchmarks: { 1: { pushups: 12, squats: 40 }, 15: { plank: 60 } } });
+  assert.deepEqual(mergeStates(mine, theirs).benchmarks, { 1: { pushups: 12, plank: 30, squats: 40 }, 15: { plank: 60 } });
+  const unknown = mergeStates({ ...mine, updatedAt: null }, { ...theirs, updatedAt: null });
+  assert.equal(unknown.benchmarks[1].pushups, 10);
+});
+
+test('mergeStates: badgesSeen union; export and snooze keep the latest', () => {
+  const mine = st({ updatedAt: T(2), badgesSeen: ['a'], lastExportAt: T(1), backupSnoozeUntil: T(9) });
+  const theirs = st({ updatedAt: T(1), badgesSeen: ['b', 'a'], lastExportAt: T(4), backupSnoozeUntil: null });
+  const m = mergeStates(mine, theirs);
+  assert.deepEqual(m.badgesSeen, ['a', 'b']);
+  assert.equal(m.lastExportAt, T(4));
+  assert.equal(m.backupSnoozeUntil, T(9));
+});
+
+test('mergeStates: session from the newer side, dropped when its day is completed', () => {
+  const session = { day: 3, index: 2, remaining: 5, startedOn: '2026-12-03', practice: false };
+  const mine = st({ updatedAt: T(2), session });
+  const theirs = st({ updatedAt: T(3), session: null });
+  assert.equal(mergeStates(mine, theirs).session, null);
+  assert.deepEqual(mergeStates({ ...mine, updatedAt: T(4) }, theirs).session, session);
+  const done = st({ updatedAt: T(1), days: { 3: rec(T(1)) } });
+  assert.equal(mergeStates({ ...mine, updatedAt: T(4) }, done).session, null);
+});
+
+test('mergeStates: pendingSwaps union, dropped for completed days', () => {
+  const mine = st({ updatedAt: T(2), pendingSwaps: { 4: { s0: 1 }, 5: { h0: 1 } } });
+  const theirs = st({ updatedAt: T(3), pendingSwaps: { 4: { s1: 1 } }, days: { 5: rec(T(3)) } });
+  assert.deepEqual(mergeStates(mine, theirs).pendingSwaps, { 4: { s0: 1, s1: 1 } });
+});
+
+test('mergeStates: a reset is not undone by a stale side', () => {
+  const stale = st({ seed: 1, updatedAt: T(2), days: { 1: rec(T(1)), 2: rec(T(2)) } });
+  const reset = st({ seed: 2, updatedAt: T(5), resetAt: T(5) });
+  assert.deepEqual(mergeStates(stale, reset), reset, 'the stale tab takes the reset state');
+  assert.deepEqual(mergeStates(reset, stale), reset, 'the reset tab ignores the stale copy');
+  const after = st({ seed: 2, updatedAt: T(6), resetAt: T(5), days: { 1: rec(T(6)) } });
+  assert.deepEqual(Object.keys(mergeStates(after, reset).days), ['1'], 'post-reset saves still merge');
+  const old = { ...stale, updatedAt: null };
+  assert.deepEqual(mergeStates(old, reset), reset, 'an old state without updatedAt is older than any reset');
+});
+
+test('mergeStates tolerates a missing other side', () => {
+  const s = st({ updatedAt: T(1) });
+  assert.equal(mergeStates(s, null), s);
+});
+
+test('reconcile merges only when storage changed since the last sync', () => {
+  const mine = st({ updatedAt: T(2), days: { 1: rec(T(1)) } });
+  const same = st({ updatedAt: T(2) });
+  assert.deepEqual(reconcile(mine, same, syncToken(same)), { state: mine, changed: false });
+  assert.deepEqual(reconcile(mine, null, syncToken(same)), { state: mine, changed: false });
+  assert.equal(reconcile(mine, { ...same, rev: 'other' }, syncToken(same)).changed, true, 'same stamp, different save');
+  const theirs = st({ updatedAt: T(3), days: { 2: rec(T(3)) } });
+  const r = reconcile(mine, theirs, syncToken(same));
+  assert.equal(r.changed, true);
+  assert.deepEqual(Object.keys(r.state.days).sort(), ['1', '2']);
+});
+
+test('peek returns null for missing or unreadable storage, a migrated state otherwise', () => {
+  const m = mem();
+  assert.equal(peek(P, m), null);
+  assert.equal(peek(P, null), null);
+  m.setItem(KEY, '{');
+  assert.equal(peek(P, m), null);
+  save(st({ updatedAt: T(1) }), m);
+  assert.equal(peek(P, m).updatedAt, T(1));
+});
+
+test('readBackup returns the state and the export date; backupSummary describes it', () => {
+  const s = st({ startDate: '2026-12-02', days: { 1: rec(T(1)), 4: rec(T(2)) } });
+  const { state, exportedAt } = readBackup(exportJSON(s), P);
+  assert.equal(typeof exportedAt, 'string');
+  assert.deepEqual(state.days, s.days);
+  assert.deepEqual(backupSummary(P, state), { completed: 2, lastDay: 4, startDate: '2026-12-02' });
+  assert.deepEqual(backupSummary(P, defaultState(P, 1)), { completed: 0, lastDay: null, startDate: P.startDate });
+  assert.equal(readBackup(JSON.stringify({ app: 'fitmas', state: {} }), P).exportedAt, null);
+  assert.throws(() => readBackup('nope', P), { message: 'Not a Fitmas backup' });
+});
+
+test('before-import copy: stash, read, clear', () => {
+  const m = mem();
+  assert.equal(hasBeforeImport(m), false);
+  assert.equal(readBeforeImport(P, m), null);
+  const s = st({ days: { 2: rec(T(1)) } });
+  assert.equal(stashBeforeImport(s, m), true);
+  assert.ok(m.data.has(BEFORE_IMPORT_KEY));
+  assert.equal(BEFORE_IMPORT_KEY, 'fitmas.v1.before-import');
+  assert.equal(hasBeforeImport(m), true);
+  assert.deepEqual(readBeforeImport(P, m).state.days, s.days);
+  clearBeforeImport(m);
+  assert.equal(hasBeforeImport(m), false);
+  assert.equal(hasBeforeImport(null), false);
+});
+
+test('backupDue: at least 3 completed days, no export in 7 days, not snoozed', () => {
+  const now = new Date('2026-12-10T12:00:00.000Z');
+  const days = { 1: rec(T(1)), 2: rec(T(1)), 3: rec(T(1)) };
+  assert.equal(backupDue(st({ days: { 1: rec(T(1)), 2: rec(T(1)) } }), now), false, 'two days is too early');
+  assert.equal(backupDue(st({ days }), now), true, 'never exported');
+  assert.equal(backupDue(st({ days, lastExportAt: '2026-12-05T12:00:00.000Z' }), now), false, 'exported 5 days ago');
+  assert.equal(backupDue(st({ days, lastExportAt: '2026-12-03T11:00:00.000Z' }), now), true, 'exported over 7 days ago');
+  assert.equal(backupDue(st({ days, backupSnoozeUntil: snoozeUntil(new Date('2026-12-08T12:00:00.000Z')) }), now), false, 'snoozed');
+  assert.equal(backupDue(st({ days, backupSnoozeUntil: snoozeUntil(new Date('2026-12-07T11:00:00.000Z')) }), now), true, 'snooze over');
+  assert.equal(snoozeUntil(new Date('2026-12-07T11:00:00.000Z')), '2026-12-10T11:00:00.000Z');
+});

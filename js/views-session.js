@@ -6,8 +6,8 @@
 import { buildTimeline } from './plan.js';
 import { streak, ranks, totals, badges } from './progress.js';
 import {
-  esc, pad2, clock, plural, total, inRange, clampDay, dateOf, statusOf, dayPlanFor, isTest,
-  rankTitle, page, coachLine, shortDate, BADGE_MARK,
+  esc, pad2, clock, plural, total, inRange, clampDay, dateOf, dayPlanFor, isTest,
+  rankTitle, page, coachLine, shortDate, allDone,
 } from './views.js';
 
 // ---------- shared model (also used by app.js for in-place updates) ----------
@@ -68,10 +68,11 @@ function segLabel(timeline, seg, light) {
 // Badges and ranks earned but not yet in state.badgesSeen. Rank ids are 'rank-<phase index>'.
 export function freshAwards(program, state, now) {
   const seen = new Set(state.badgesSeen || []);
-  const rk = ranks(program, state)
-    .map((r, i) => ({ id: `rank-${i}`, kind: 'rank', name: r.name, desc: `Rank ${i + 1} of ${program.phases.length}: all ${r.of} ${r.name} doors open.`, mark: pad2(i + 1), earned: r.earned }));
+  const all = ranks(program, state);
+  const rk = all
+    .map((r, k) => ({ id: `rank-${r.index}`, kind: 'rank', name: r.name, desc: `Rank ${k + 1} of ${all.length}: ${r.of === 1 ? 'the' : `all ${r.of}`} ${r.name} ${r.of === 1 ? 'door' : 'doors'} open.`, mark: pad2(k + 1), earned: r.earned }));
   const bd = badges(program, state, now)
-    .map((b) => ({ id: b.id, kind: 'badge', name: b.name, desc: b.desc, mark: BADGE_MARK[b.id] || b.name.slice(0, 2).toUpperCase(), earned: b.earned }));
+    .map((b) => ({ id: b.id, kind: 'badge', name: b.name, desc: b.desc, mark: b.mark, earned: b.earned }));
   return [...rk, ...bd].filter((a) => a.earned && !seen.has(a.id));
 }
 
@@ -107,7 +108,8 @@ export function player(ctx) {
   const seg = tl[index];
   const next = tl[index + 1] || null;
   const resumed = typeof ui.resumed === 'boolean' ? ui.resumed : index > 0 || remaining < seg.seconds;
-  const late = !s.practice && statusOf(ctx, s.day) === 'missed';
+  // Late only if the workout was started after its own date (crossing midnight mid-workout is not).
+  const late = !s.practice && typeof s.startedOn === 'string' && s.startedOn > dateOf(ctx, s.day);
   const isRest = seg.kind === 'rest';
   const vars = { day: s.day };
 
@@ -115,8 +117,10 @@ export function player(ctx) {
   const pm = progressModel(tl, index, remaining);
   const bar = pm.blocks.map((b) => `<span class="pbar-block${b.id === seg.block ? ' is-current' : ''}" style="flex-grow:${b.seconds}">`
     + `<i class="pbar-fill" data-fill="${b.id}" style="width:${(b.fill * 100).toFixed(2)}%"></i></span>`).join('');
-  const who = s.practice ? `Practice run · Day ${s.day} · not recorded` : `Day ${s.day} of ${total(ctx)}${late ? ' · make-up' : ''}`;
-  const top = `<p class="pl-who">${esc(who)}</p>
+  const who = s.practice ? `${ctx.program.title} · Practice run · Day ${s.day} · not recorded`
+    : `${ctx.program.title} · Day ${s.day} of ${total(ctx)}${late ? ' · make-up' : ''}`;
+  const quitBtn = ui.confirmQuit ? '' : '<button type="button" class="pl-quit" data-act="pl-quit">Quit<span class="sr-only"> workout</span></button>';
+  const top = `<div class="pl-whorow"><p class="pl-who">${esc(who)}</p>${quitBtn}</div>
     <div class="pbar" data-pbar role="progressbar" aria-label="Whole workout" aria-valuemin="0" aria-valuemax="${pm.total}"
       aria-valuenow="${Math.round(pm.total - pm.left)}" aria-valuetext="${esc(blockName(seg.block, dp.light))}, ${mmss(pm.left)} left">${bar}</div>
     <p class="pl-meta"><span class="pl-block">${esc(blockName(seg.block, dp.light))}</span><span><b data-left>${mmss(pm.left)}</b> left</span></p>`;
@@ -139,7 +143,9 @@ export function player(ctx) {
     : `<p class="pl-label">${esc(kicker)}</p><h1 class="pl-name">${esc(seg.name)}</h1>${side}`;
   const paused = status === 'paused' ? '<p class="pl-paused" aria-hidden="true">Paused</p>' : '';
 
-  const cue = target.cue ? `<p class="pl-cue">${esc(target.cue)}</p>` : '';
+  const wakeNote = ui.wakeNote && status !== 'running'
+    ? '<p class="pl-note">Your screen may dim. Set Auto-Lock to Never while you train.</p>' : '';
+  const cue = wakeNote || (target.cue ? `<p class="pl-cue">${esc(target.cue)}</p>` : '');
   let upNext = '';
   if (!isRest) {
     if (!next) upNext = 'Last one. Then you are done.';
@@ -161,27 +167,33 @@ export function player(ctx) {
   } else line = ctx.coach(isRest ? 'rest' : 'work', vars, `seg-${index}`);
 
   const mainLabel = status === 'running' ? 'Pause' : status === 'paused' ? 'Resume' : resumed ? 'Resume' : 'Go';
+  // Each label sits in .pl-btn-t, sized against its button (--len: characters) so even a wide
+  // fallback face never clips it.
   const controls = `<button type="button" class="pl-btn pl-side-btn" data-act="pl-back"${index === 0 ? ' aria-disabled="true"' : ''}>
-      <span aria-hidden="true">&lsaquo;</span> Back<span class="sr-only"> to the previous move</span></button>
-    <button type="button" class="pl-btn pl-main" data-act="pl-toggle">${mainLabel}<span class="sr-only"> workout</span></button>
-    <button type="button" class="pl-btn pl-side-btn" data-act="pl-skip">Skip<span class="sr-only"> to the next move</span> <span aria-hidden="true">&rsaquo;</span></button>`;
+      <span class="pl-btn-t"><span class="pl-chev" aria-hidden="true">&lsaquo; </span>Back<span class="sr-only"> to the previous move</span></span></button>
+    <button type="button" class="pl-btn pl-main" data-act="pl-toggle"><span class="pl-btn-t" style="--len:${mainLabel.length}">${mainLabel}<span class="sr-only"> workout</span></span></button>
+    <button type="button" class="pl-btn pl-side-btn" data-act="pl-skip"><span class="pl-btn-t">Skip<span class="sr-only"> to the next move</span><span class="pl-chev" aria-hidden="true"> &rsaquo;</span></span></button>`;
   const quit = ui.confirmQuit
     ? `<div class="pl-confirm" role="alert">${coachLine(ctx.coach('quit', vars, `quit-${index}`), 'coach-compact')}
         <p>${s.practice ? 'Quitting ends this practice run.' : `Your spot is saved. ${s.day === ctx.dayN ? 'Today' : `Day ${s.day}`} will offer to resume.`}</p>
         <div class="controls"><button type="button" class="btn lime" data-act="pl-keep">Keep going</button>
         <button type="button" class="btn outline" data-act="pl-quit-confirm">Quit</button></div></div>`
-    : '<button type="button" class="pl-quit" data-act="pl-quit">Quit workout</button>';
+    : '';
 
-  const cls = ['player', isRest ? 'is-rest' : 'is-work', `is-${status}`].join(' ');
+  // One screen, no scrolling: the controls sit at the bottom, the clock takes what is left, and
+  // short screens drop the cue and coach line first (css). .pl-flash is the full-player flash on
+  // a segment change; app.js toggles it, so it is not a [data-part].
+  const cls = ['player', isRest ? 'is-rest' : 'is-work', `is-${status}`, ui.confirmQuit ? 'is-confirm' : ''].filter(Boolean).join(' ');
   return `<section class="wrap page playerpage"><div class="${cls}" data-player>
+    <i class="pl-flash" aria-hidden="true"></i>
     <div class="pl-top" data-part="top">${top}</div>
     <div class="pl-live" data-part="live" aria-live="polite">${live}</div>
     <div class="pl-cuebox" data-part="cue">${cue}</div>
     <div class="pl-clock" data-part="clock">${paused}<p class="timer" role="timer" data-timer>${mmss(remaining)}</p></div>
     <div class="pl-nextbox" data-part="next">${nextHtml}</div>
     <div class="pl-coach" data-part="coach">${coachLine(line, 'coach-compact')}</div>
-    <div class="pl-controls" data-part="controls">${controls}</div>
     <div class="pl-quitbox" data-part="quit">${quit}</div>
+    <div class="pl-controls" data-part="controls">${controls}</div>
   </div></section>`;
 }
 
@@ -229,10 +241,12 @@ export function done(ctx) {
   const dp = ctx.plan[n - 1];
   const t = totals(p, ctx.state);
   const cur = streak(p, ctx.state, ctx.now).current;
-  const vars = { day: n };
-  const title = last ? 'Day 30. Done.' : rec.late ? `Day ${n}, made up.` : `Day ${n}. Done.`;
-  const line = last ? ctx.coach('finale', vars, 'done') : rec.late ? ctx.coach('makeup', vars, 'done') : ctx.coach('done', vars, 'done');
-  const extra = !rec.late && cur >= 3 ? coachLine(ctx.coach('streak', vars, 'done'), 'coach-compact') : '';
+  // Streak lines only on the screen for today's door: an older day's result is not today's streak.
+  const vars = n === ctx.dayN ? { day: n } : { day: n, streak: 0 };
+  const title = rec.late ? `Day ${n}, made up.` : `Day ${n}. Done.`;
+  const line = last && allDone(ctx) ? ctx.coach('finale', vars, 'done')
+    : rec.late ? ctx.coach('makeup', vars, 'done') : ctx.coach('done', vars, 'done');
+  const extra = !rec.late && n === ctx.dayN && cur >= 3 ? coachLine(ctx.coach('streak', vars, 'done'), 'coach-compact') : '';
   const fresh = ctx.ui && ctx.ui.fresh && ctx.ui.fresh.day === n ? ctx.ui.fresh.list : freshAwards(p, ctx.state, ctx.now);
   const swapKeys = Object.keys(rec.swaps || {});
   const swaps = swapKeys.length
@@ -271,10 +285,13 @@ export function storyData(ctx, n) {
   const dp = ctx.plan[n - 1];
   const title = rankTitle(ctx);
   const iso = dateOf(ctx, n);
+  const cur = streak(ctx.program, ctx.state, ctx.now).current;
+  const done = Object.keys(ctx.state.days).filter((k) => Number(k) <= total(ctx)).length;
   return {
     day: n,
     phase: dp.light ? 'Light day' : dp.phase,
-    streak: streak(ctx.program, ctx.state, ctx.now).current,
+    streak: cur,
+    streakLabel: cur >= 1 ? `${cur}-day streak` : `${done} of ${total(ctx)} done`,
     rank: title === 'Unranked' ? null : title,
     title: ctx.program.title,
     subtitle: ctx.program.subtitle,
@@ -286,7 +303,7 @@ export function story(ctx) {
   const n = resultDay(ctx);
   if (!ctx.state.days[n]) return notFinished(ctx, n, 'Story card');
   const d = storyData(ctx, n);
-  const label = `${d.title} story card: day ${pad2(n)} done, ${d.phase}, ${d.streak}-day streak${d.rank ? `, rank ${d.rank}` : ''}.`;
+  const label = `${d.title} story card: day ${pad2(n)} done, ${d.phase}, ${d.streakLabel}${d.rank ? `, rank ${d.rank}` : ''}.`;
   return page(`<div class="narrow stack storyview">
     <a class="link back" href="#done/${n}"><span aria-hidden="true">&larr;</span> Result</a>
     <p class="kicker">Day ${n} · Share it or keep it</p>
