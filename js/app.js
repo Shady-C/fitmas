@@ -1,10 +1,13 @@
 // Fitmas app shell: owns state, routing, events and the view context. Exports nothing.
 
 import { PROGRAM } from './program.js';
-import { buildPlan, newSeed } from './plan.js';
-import { KEY, load, save, defaultState, exportJSON, importJSON } from './store.js';
-import { toISODate, dayStatus, completeDay } from './progress.js';
-import { createSession, createCues, wakeLock, planStart } from './player.js';
+import { buildPlan, newSeed, swapKeys, validateProgram } from './plan.js';
+import {
+  KEY, load, save, peek, defaultState, exportJSON, readBackup, reconcile, backupSummary,
+  stashBeforeImport, readBeforeImport, clearBeforeImport, hasBeforeImport, snoozeUntil,
+} from './store.js';
+import { toISODate, dayStatus, completeDay, dateChangeNeedsConfirm } from './progress.js';
+import { createSession, createCues, wakeLock, planStart, freshStartedOn, MAX_TICK_GAP_MS } from './player.js';
 import { drawStory, storyBlob } from './story.js';
 import * as views from './views.js';
 import {
@@ -62,12 +65,47 @@ function currentPlan() {
   return plan;
 }
 
-function persist() {
-  if (!save(state)) toast('Could not save on this device. Export a backup from Settings.');
+// ---------- saving, and staying in step with other tabs ----------
+// Every save first picks up anything another tab (or this page before a back/forward restore)
+// wrote since this tab last read or saved, so a stale copy never overwrites newer progress.
+// Reset, import and undo are deliberate replacements: they skip the merge and set resetAt,
+// which makes every older copy lose (see mergeStates in store.js).
+
+let lastSyncAt = state.updatedAt;
+
+function nextStamp(prev) {
+  const t = Date.now();
+  const p = prev ? Date.parse(prev) : 0;
+  return new Date(t > p ? t : p + 1).toISOString();
+}
+
+// A workout running in this tab owns the saved session slot.
+function keepLiveSession(prev, next) {
+  if (!live || live.practice) return next;
+  if (next.seed !== prev.seed) { dropLive(); return next; }
+  return { ...next, session: prev.session };
+}
+
+// Re-read storage and merge it in. True if anything came in.
+function syncFromStorage() {
+  const theirs = peek(PROGRAM);
+  const r = reconcile(state, theirs, lastSyncAt);
+  if (!r.changed) return false;
+  state = keepLiveSession(state, r.state);
+  lastSyncAt = theirs.updatedAt;
+  return true;
+}
+
+function persist({ replace = false } = {}) {
+  if (!replace) syncFromStorage();
+  state.updatedAt = nextStamp(state.updatedAt);
+  if (replace) state.resetAt = state.updatedAt;
+  if (save(state)) lastSyncAt = state.updatedAt;
+  else toast('Could not save on this device. Export a backup from Settings.');
 }
 
 // One-shot Settings messages: shown after the change that set them, cleared by the next change.
-const MSG_KEYS = ['dateMsg', 'importOk', 'importError'];
+const MSG_KEYS = ['dateMsg', 'importOk', 'importError', 'exportOk'];
 
 function commit(opts = {}) {
   if (!opts.keepMsg) MSG_KEYS.forEach((k) => { delete ui[k]; });
@@ -107,10 +145,16 @@ function render({ focus = false, keepFocus = false } = {}) {
   let extra = null;
   if (name === 'player' && ensureLive()) {
     snapshotToState();
-    extra = { player: { status: live.status, confirmQuit: live.confirmQuit, flash: live.flash, resumed: live.resumed } };
+    const wakeNote = (!live.lock.supported || live.wakeRefused) && !wakeNoteDone;
+    if (wakeNote && live.status !== 'running') live.wakeNoteShown = true;
+    extra = { player: { status: live.status, confirmQuit: live.confirmQuit, flash: live.flash, resumed: live.resumed, wakeNote } };
     live.flash = false;
   }
+  // The player is the whole screen: no site header, nav or footer (it has its own top line).
+  document.body.classList.toggle('is-playing', name === 'player' && !!live);
+  if (name === 'settings') extra = { undoImport: hasBeforeImport() };
   const key = keepFocus ? focusKey() : null;
+  pendingRender = false;
   let html;
   try {
     html = views[name](ctxFor(param, extra, name === 'player' ? playerState() : state));
@@ -214,6 +258,10 @@ function startSession(n, practice, confirmed = false) {
     return;
   }
   ui.replaceAsk = null;
+  if (d.action === 'resume' && d.session !== state.session) {
+    state.session = d.session; // resumed days later: it now counts from today (freshStartedOn)
+    persist();
+  }
   if (d.slot === 'practice') {
     dropLive();
     practiceSession = d.session;
@@ -234,8 +282,10 @@ function startSession(n, practice, confirmed = false) {
 // ticks the clock, updates the timer/progress/time-left text in place, beeps, and saves.
 
 let live = null;
+let wakeNoteDone = false; // the "screen may dim" note is shown once per page load
 const cueSettings = { get sound() { return state.settings.sound; }, get vibrate() { return state.settings.vibrate; } };
-const sessionKey = (s) => `${s.day}|${s.practice}|${s.startedOn}|${JSON.stringify(state.pendingSwaps[s.day] || {})}`;
+// Which workout the live engine is running. Not startedOn: resuming days later moves it to today.
+const sessionKey = (s) => `${state.seed}|${s.day}|${s.practice}|${JSON.stringify(state.pendingSwaps[s.day] || {})}`;
 const onPlayer = () => route().name === 'player';
 
 function ensureLive() {
@@ -247,8 +297,8 @@ function ensureLive() {
   const pos = sessionPosition(timeline, s);
   live = {
     key: sessionKey(s), day: s.day, practice: s.practice, timeline,
-    engine: createSession(timeline, pos),
-    status: 'ready', confirmQuit: false, wasRunning: false, flash: false,
+    engine: createSession(timeline, { ...pos, maxGapMs: MAX_TICK_GAP_MS }),
+    status: 'ready', confirmQuit: false, wasRunning: false, flash: false, wakeRefused: false, wakeNoteShown: false,
     resumed: pos.index > 0 || pos.remaining < timeline[0].seconds,
     cues: createCues(cueSettings), lock: wakeLock(), timer: null, savedAt: 0, els: null, shown: '',
   };
@@ -259,6 +309,7 @@ function dropLive() {
   if (!live) return;
   // The page-wide AudioContext is shared and reused (see createCues), so nothing to close here.
   clearInterval(live.timer);
+  clearTimeout(live.bannerTimer);
   live.lock.release();
   live = null;
 }
@@ -290,9 +341,31 @@ function afterPlayerRender() {
   live.timer = live.status === 'running' ? setInterval(onTick, 200) : null;
 }
 
+// ---------- visual cues: they work with the sound off and on a silent iPhone ----------
+// A full-player flash on every segment change and at the switch-sides point, the timer turned
+// inside out for the last three seconds with a pulse each second, and a big Switch sides banner.
+// With reduced motion the colour changes stay and the animation goes (css).
+
+function restart(el, cls) {
+  if (!el) return;
+  el.classList.remove(cls);
+  void el.offsetWidth; // restart the animation
+  el.classList.add(cls);
+}
+
+function flashPlayer() {
+  const el = main.querySelector('.pl-flash');
+  if (!el) return;
+  restart(el, 'is-on');
+  clearTimeout(flashPlayer.timer);
+  flashPlayer.timer = setTimeout(() => el.classList.remove('is-on'), 800);
+}
+
 function updateClock() {
   if (!live || !live.els || !live.els.timer) return;
   const { engine, timeline, els } = live;
+  const final = live.status === 'running' && engine.remaining > 0 && engine.remaining <= 3;
+  els.timer.classList.toggle('is-final', final);
   const text = mmss(engine.remaining);
   const pm = progressModel(timeline, engine.index, engine.remaining, engine.done);
   if (text !== live.shown) {
@@ -317,20 +390,43 @@ function handleEvents(evs) {
   if (!live) return;
   let changed = false;
   let segAt = null;
+  let pulse = false;
+  let half = false;
   for (const e of evs) {
     if (e.type === 'done') { finishLive(); return; }
-    if (e.type === 'countdown') live.cues.beep('tick');
-    if (e.type === 'half') { live.cues.beep('half'); live.flash = true; changed = true; }
+    if (e.type === 'suspended') { suspendLive(); return; }
+    if (e.type === 'countdown') { live.cues.beep('tick'); pulse = true; }
+    if (e.type === 'half') { live.cues.beep('half'); live.flash = true; changed = true; half = true; }
     if (e.type === 'segment') { segAt = e.index; changed = true; }
   }
   if (segAt !== null && live.status === 'running') live.cues.beep(live.timeline[segAt].kind === 'work' ? 'work' : 'rest');
   if (changed) {
     saveSnapshot();
     renderPlayer();
+    if (live && live.status === 'running') flashPlayer();
+    if (half && live) {
+      // The big banner shrinks back to the side chip after three seconds, without a redraw
+      // (a redraw would announce the live region again).
+      clearTimeout(live.bannerTimer);
+      live.bannerTimer = setTimeout(() => main.querySelector('.pl-side.is-flash')?.classList.remove('is-flash'), 3000);
+    }
   } else {
+    if (pulse && live.els) restart(live.els.timer, 'is-pulse');
     updateClock();
     if (live.status === 'running' && Date.now() - live.savedAt >= 5000) saveSnapshot();
   }
+}
+
+// The page was frozen or asleep (no visibilitychange, e.g. a laptop lid): the engine paused at
+// the last tick instead of spending the gap, so the workout never runs on unwatched.
+function suspendLive() {
+  if (!live) return;
+  live.status = 'paused';
+  clearInterval(live.timer);
+  live.timer = null;
+  live.lock.release();
+  saveSnapshot();
+  renderPlayer();
 }
 
 function pauseLive({ draw = true } = {}) {
@@ -349,10 +445,13 @@ function resumeLive() {
   if (!live) return;
   live.cues.unlock();
   if (live.engine.done) { finishLive(); return; }
+  if (!live.practice && state.session) state.session = freshStartedOn(state.session, todayISO());
   live.engine.resume(Date.now());
   live.status = 'running';
   live.resumed = true;
-  live.lock.request();
+  if (live.wakeNoteShown) wakeNoteDone = true;
+  const mine = live;
+  live.lock.request().then((ok) => { if (!ok && live === mine) live.wakeRefused = true; });
   // Beep only when a segment starts from its beginning, not on every unpause.
   const seg = live.engine.segment;
   if (live.engine.remaining >= seg.seconds) live.cues.beep(seg.kind === 'work' ? 'work' : 'rest');
@@ -446,6 +545,34 @@ function saveNotes(n, text, form) {
   ui.notesOk = notes ? 'Notes saved.' : 'Notes cleared.';
   const msg = (form || main).querySelector('[data-notes-msg]');
   if (msg) msg.textContent = ui.notesOk;
+  const field = form && form.elements.notes;
+  if (field && field.value === text) field.defaultValue = text; // saved: no longer "edited"
+}
+
+// While typing: keep every valid number, leave invalid or half-typed boxes alone (no message,
+// no redraw). The Save button still validates and reports.
+function autosaveBench(n, form) {
+  if (!state.days[n] || !PROGRAM.benchmarkDays.includes(n)) return;
+  const row = { ...(state.benchmarks[n] || {}) };
+  const draft = {};
+  const clean = [];
+  for (const b of PROGRAM.benchmarks) {
+    const input = form.elements[`bench-${b.id}`];
+    if (!input) continue;
+    const raw = input.value.trim();
+    draft[b.id] = raw;
+    if (input.validity && input.validity.badInput) continue;
+    if (raw === '') { delete row[b.id]; clean.push(input); } else if (/^\d{1,3}$/.test(raw)) { row[b.id] = Number(raw); clean.push(input); }
+  }
+  ui.benchDraft = draft;
+  const benchmarks = { ...state.benchmarks };
+  if (Object.keys(row).length) benchmarks[n] = row; else delete benchmarks[n];
+  if (JSON.stringify(benchmarks[n] || null) !== JSON.stringify(state.benchmarks[n] || null)) {
+    state.benchmarks = benchmarks;
+    persist();
+    markFresh();
+  }
+  clean.forEach((input) => { input.defaultValue = input.value; });
 }
 
 function saveBench(n, form) {
@@ -532,7 +659,7 @@ async function shareStory() {
 }
 
 function swap(n, slot) {
-  if (!/^(s[0-4]|h[01])$/.test(slot) || state.days[n]) return;
+  if (!swapKeys(PROGRAM).includes(slot) || state.days[n]) return;
   const st = dayStatus(PROGRAM, state, n, now());
   if ((st !== 'today' && st !== 'missed') || views.swapsLocked(state, n)) return;
   const pending = state.pendingSwaps[n] || {};
@@ -543,6 +670,8 @@ function swap(n, slot) {
 }
 
 function exportBackup() {
+  state.lastExportAt = now().toISOString();
+  persist();
   const blob = new Blob([exportJSON(state)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -551,24 +680,80 @@ function exportBackup() {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  clearBeforeImport(); // the new file is the safety copy now
+  ui = { exportOk: 'Backup exported as fitmas-backup.json.' };
+  render({ keepFocus: true });
+  toast(ui.exportOk);
 }
 
-async function importBackup(file) {
+// Import is two steps: choosing a file shows what it holds next to what is here now;
+// only "Replace my progress" replaces anything, and the old state is kept for Undo.
+let pendingImport = null;
+
+async function importBackup(input) {
+  const file = input.files[0];
   ui = {};
+  pendingImport = null;
   try {
-    const next = importJSON(await file.text(), PROGRAM);
-    state = next;
-    ui.importOk = 'Backup restored.';
-    commit({ keepFocus: true, keepMsg: true });
-    toast(ui.importOk);
+    const b = readBackup(await file.text(), PROGRAM);
+    pendingImport = b;
+    ui.importAsk = {
+      backup: { ...backupSummary(PROGRAM, b.state), exportedAt: b.exportedAt },
+      current: backupSummary(PROGRAM, state),
+    };
   } catch (err) {
     ui.importError = err && err.message ? err.message : 'Not a Fitmas backup';
-    render({ keepFocus: true });
   }
+  input.value = ''; // choosing the same file again still fires change
+  render({ keepFocus: true });
+  main.querySelector('[data-act="import-confirm"]')?.focus();
 }
 
-function setStartDate(value) {
+function replaceState(next) {
+  dropLive();
+  practiceSession = null;
+  playerSlot = 'real';
+  state = next;
+  persist({ replace: true });
+}
+
+function confirmImport() {
+  if (!pendingImport) return;
+  if (!stashBeforeImport(state)) {
+    ui = { importError: 'Could not keep a copy of your current progress on this device' };
+    pendingImport = null;
+    render({ keepFocus: true });
+    return;
+  }
+  replaceState(pendingImport.state);
+  pendingImport = null;
+  ui = { importOk: 'Backup restored. Undo import puts your previous progress back.' };
+  render({ keepFocus: true });
+  main.querySelector('[data-act="import-undo"]')?.focus();
+  toast('Backup restored.');
+}
+
+function undoImport() {
+  const prev = readBeforeImport(PROGRAM);
+  if (!prev) { ui = { importError: 'There is no import to undo' }; render({ keepFocus: true }); return; }
+  replaceState(prev);
+  clearBeforeImport();
+  ui = { importOk: 'Import undone. Your previous progress is back.' };
+  render({ keepFocus: true });
+  toast(ui.importOk);
+}
+
+// Moving Day 1 asks first once a day is finished or a workout is under way (inline confirm).
+function setStartDate(value, confirmed = false) {
+  if (!confirmed && dateChangeNeedsConfirm(PROGRAM, state)) {
+    ui = { dateAsk: { value } };
+    render({ keepFocus: true });
+    main.querySelector('[data-act="date-confirm"]')?.focus();
+    return;
+  }
+  if (state.session && !state.session.practice) dropLive();
   state.startDate = value;
+  state.session = null; // a saved spot belongs to the old day-to-date mapping
   ui = { dateMsg: value ? `Day 1 is now ${views.shortDate(value)}.` : 'Back to the program default.' };
   commit({ keepFocus: true, keepMsg: true });
   toast(ui.dateMsg);
@@ -579,8 +764,10 @@ function setStartDate(value) {
 function submitStartDate(form) {
   const input = form.elements.startDate;
   const v = input ? input.value : '';
-  if (ISO.test(v) && v >= views.DATE_MIN && v <= views.DATE_MAX) { setStartDate(v); return; }
-  ui = { dateMsg: `Enter a date between ${views.DATE_MIN} and ${views.DATE_MAX}.` };
+  const min = views.dateMin(PROGRAM);
+  const max = views.dateMax(PROGRAM);
+  if (ISO.test(v) && v >= min && v <= max) { setStartDate(v); return; }
+  ui = { dateMsg: `Enter a date between ${min} and ${max}.` };
   render({ keepFocus: true });
   toast(ui.dateMsg);
 }
@@ -599,31 +786,50 @@ const ACTIONS = {
   practice: () => startSession(1, true),
   'start-today': () => setStartDate(todayISO()),
   'start-default': () => setStartDate(null),
+  'date-confirm': () => { if (ui.dateAsk) setStartDate(ui.dateAsk.value, true); },
+  'date-cancel': () => {
+    ui = {};
+    render({ keepFocus: true });
+    main.querySelector('[data-act="start-today"]')?.focus();
+  },
   swap: (el) => { if (el.getAttribute('aria-disabled') !== 'true') swap(Number(el.dataset.day), el.dataset.slot); },
   export: exportBackup,
+  'backup-snooze': () => {
+    state.backupSnoozeUntil = snoozeUntil(now());
+    commit({ keepFocus: true });
+    main.focus({ preventScroll: true });
+  },
+  'import-confirm': confirmImport,
+  'import-cancel': () => {
+    pendingImport = null;
+    ui = {};
+    render();
+    main.querySelector('input[name="import"]')?.focus();
+  },
+  'import-undo': undoImport,
   'reset-arm': () => { ui = { resetArmed: true }; render({ keepFocus: true }); main.querySelector('[data-act="reset-cancel"]')?.focus(); },
   'reset-cancel': () => { ui = {}; render(); main.querySelector('[data-act="reset-arm"]')?.focus(); },
   'reset-confirm': () => {
-    dropLive();
-    practiceSession = null;
-    playerSlot = 'real';
-    state = defaultState(PROGRAM, newSeed());
+    replaceState(defaultState(PROGRAM, newSeed()));
+    clearBeforeImport();
     ui = {};
-    persist();
     toast('Progress erased. A new plan is ready.');
     go('today');
   },
 };
 
+// Every user action starts from the freshest saved copy (another tab may have written).
 main.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
   if (!el || !main.contains(el) || !ACTIONS[el.dataset.act]) return;
   e.preventDefault();
+  syncFromStorage();
   ACTIONS[el.dataset.act](el);
 });
 
 main.addEventListener('change', (e) => {
   const el = e.target;
+  syncFromStorage();
   if (el.name === 'voice' && el.checked) {
     state.settings = { ...state.settings, voice: el.value };
     commit({ keepFocus: true });
@@ -631,7 +837,7 @@ main.addEventListener('change', (e) => {
     state.settings = { ...state.settings, [el.name]: el.checked };
     commit({ keepFocus: true });
   } else if (el.name === 'import' && el.files && el.files[0]) {
-    importBackup(el.files[0]);
+    importBackup(el);
   } else if (el.name === 'notes' && el.form && el.form.dataset.form === 'notes') {
     saveNotes(Number(el.form.dataset.day), el.value, el.form);
   }
@@ -641,6 +847,8 @@ main.addEventListener('submit', (e) => {
   const f = e.target;
   if (!f.dataset || !f.dataset.form) return;
   e.preventDefault();
+  syncFromStorage();
+  flushForm(f);
   if (f.dataset.form === 'startdate') { submitStartDate(f); return; }
   const n = Number(f.dataset.day);
   if (f.dataset.form === 'notes') saveNotes(n, f.elements.notes.value, f);
@@ -661,29 +869,82 @@ document.querySelector('.skip').addEventListener('click', (e) => {
 });
 
 window.addEventListener('hashchange', () => {
+  flushAllForms();
   if (!onPlayer()) pauseLive({ draw: false });
   ui = {};
+  pendingImport = null;
+  syncFromStorage();
   render({ focus: true });
 });
 
-// Hidden tab: pause the workout (the wake lock is re-requested by Resume).
-// Visible again: re-check the date, which may have rolled over in the background.
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { pauseLive(); return; }
+// ---------- forms on the result screen: save as you type, never wipe what is typed ----------
+
+let pendingRender = false;
+const formTimers = new Map();
+const TEXT_FIELD = (f) => f.matches('input, textarea') && !['file', 'radio', 'checkbox', 'submit', 'button'].includes(f.type);
+
+// A screen with a focused or edited text field is not redrawn from saved state.
+function formBusy() {
+  const el = document.activeElement;
+  if (el && main.contains(el) && TEXT_FIELD(el)) return true;
+  return [...main.querySelectorAll('input, textarea')].some((f) => TEXT_FIELD(f) && f.value !== f.defaultValue);
+}
+
+// Re-render after something outside this tab changed, unless the user is typing.
+function refreshQuietly() {
+  if (formBusy()) { pendingRender = true; return; }
   render({ keepFocus: true });
+}
+
+main.addEventListener('input', (e) => {
+  const form = e.target.form;
+  if (!form || !form.dataset || (form.dataset.form !== 'notes' && form.dataset.form !== 'bench')) return;
+  clearTimeout(formTimers.get(form));
+  formTimers.set(form, setTimeout(() => flushForm(form), 600));
+});
+
+function flushForm(form) {
+  if (!formTimers.has(form)) return;
+  clearTimeout(formTimers.get(form));
+  formTimers.delete(form);
+  if (!form.isConnected) return;
+  syncFromStorage();
+  const n = Number(form.dataset.day);
+  if (form.dataset.form === 'notes') saveNotes(n, form.elements.notes.value, form);
+  else if (form.dataset.form === 'bench') autosaveBench(n, form);
+}
+
+function flushAllForms() { [...formTimers.keys()].forEach(flushForm); }
+
+main.addEventListener('focusout', () => {
+  setTimeout(() => { if (pendingRender && !formBusy()) render({ keepFocus: true }); }, 0);
+});
+
+// Hidden tab: pause the workout (the wake lock is re-requested by Resume) and save typed text.
+// Visible again: pick up other tabs' saves and re-check the date, which may have rolled over.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { flushAllForms(); pauseLive(); return; }
+  syncFromStorage();
+  refreshQuietly();
+});
+
+// Back/forward restores a frozen copy of the page that missed every storage event.
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted && syncFromStorage()) refreshQuietly();
 });
 
 // Leaving or reloading mid-workout: save the exact spot (the loop only saves every 5 s).
 // If the final tick ran past the end, the workout is complete: record it.
 window.addEventListener('pagehide', () => {
+  flushAllForms();
   if (!live || live.status !== 'running') return;
   if (live.engine.tick(Date.now()).some((e) => e.type === 'done')) { finishLive(); return; }
   saveSnapshot();
 });
 
-// Another tab changed the data: pick it up instead of overwriting it later.
+// Another tab saved: merge it in instead of overwriting it later.
 window.addEventListener('storage', (e) => {
-  if (e.key === KEY) { state = load(PROGRAM); render({ keepFocus: true }); }
+  if (e.key === KEY && syncFromStorage()) refreshQuietly();
 });
 
 if (debug) {
@@ -697,7 +958,15 @@ if (debug) {
   };
 }
 
-// Practice runs are never saved any more; drop one left in storage by an older version.
-if (state.session && state.session.practice) state.session = null;
-persist();
-render();
+// A fork whose program.js cannot build a plan gets a readable list instead of a blank page.
+const programProblems = validateProgram(PROGRAM);
+if (programProblems.length) {
+  main.innerHTML = `<section class="wrap page"><div class="narrow stack"><p class="kicker">js/program.js</p>
+    <h1>The program needs fixing.</h1><ul>${programProblems.map((m) => `<li>${views.esc(m)}</li>`).join('')}</ul>
+    <p>Saved progress on this device is untouched.</p></div></section>`;
+} else {
+  // Practice runs are never saved any more; drop one left in storage by an older version.
+  if (state.session && state.session.practice) state.session = null;
+  persist();
+  render();
+}

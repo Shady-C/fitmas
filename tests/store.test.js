@@ -18,6 +18,7 @@ test('defaultState shape', () => {
     version: 1, seed: 42, startDate: null,
     settings: { voice: P.defaultVoice, sound: true, vibrate: true },
     days: {}, pendingSwaps: {}, benchmarks: {}, session: null, badgesSeen: [],
+    updatedAt: null, resetAt: null, lastExportAt: null, backupSnoozeUntil: null,
   });
 });
 
