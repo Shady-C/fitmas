@@ -11,7 +11,7 @@ const TOKEN_FALLBACK = {
   '--pine': '#123d32',
   '--cream': '#fff7e8',
   '--lime': '#d9f564',
-  '--display': 'Impact,Haettenschweiler,"Arial Narrow","Avenir Next Condensed",sans-serif',
+  '--display': 'Impact,Haettenschweiler,"Arial Narrow Bold","Roboto Condensed","HelveticaNeue-CondensedBlack","Helvetica Neue Condensed Black","AvenirNextCondensed-Heavy","Avenir Next Condensed","Franklin Gothic Demi Cond","Arial Narrow",sans-serif',
 };
 
 function tokens(el) {
@@ -29,7 +29,7 @@ function loadImage(src) {
   });
 }
 
-export async function drawStory(canvas, { day, phase, streak, rank, title = 'Fitmas', subtitle = 'The Final Push', dateLabel = '' }) {
+export async function drawStory(canvas, { day, phase, streak, streakLabel, rank, title = 'Fitmas', subtitle = 'The Final Push', dateLabel = '' }) {
   if (!canvas || !canvas.getContext) return false;
   canvas.width = W;
   canvas.height = H;
@@ -87,7 +87,7 @@ export async function drawStory(canvas, { day, phase, streak, rank, title = 'Fit
   ctx.restore();
 
   letter(phase, 1450, 112, t.cream);
-  letter(`${streak}-day streak`, 1590, 116, t.lime);
+  letter(streakLabel || `${streak}-day streak`, 1590, 116, t.lime);
   if (rank) letter(`Rank: ${rank}`, 1700, 72, t.cream);
   letter(`${subtitle}${dateLabel ? `  /  ${dateLabel}` : ''}`, 1830, 48, t.cream);
   return true;

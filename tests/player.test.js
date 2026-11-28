@@ -229,3 +229,89 @@ test('sessionStarted means Go was pressed or the position moved', () => {
   assert.equal(sessionStarted(real(8, 2, null)), true);
   assert.equal(sessionStarted({ ...real(8, 2, 3), practice: true }), false);
 });
+
+// ---------- suspended page: a late tick never fast-forwards ----------
+
+test('a tick more than the max gap after the last one pauses at the last position instead of spending it', async () => {
+  const { MAX_TICK_GAP_MS } = await import('../js/player.js');
+  assert.equal(MAX_TICK_GAP_MS, 3000);
+  const s = createSession(TL, { maxGapMs: MAX_TICK_GAP_MS });
+  s.resume(0);
+  s.tick(1000);
+  assert.equal(s.remaining, 9);
+  const evs = s.tick(1000 + 3 * 60 * 60 * 1000); // three hours later, e.g. a laptop lid closed
+  assert.deepEqual(types(evs), ['suspended']);
+  assert.equal(s.paused, true);
+  assert.equal(s.done, false);
+  assert.equal(s.index, 0);
+  assert.equal(s.remaining, 9, 'nothing of the gap was spent');
+  assert.deepEqual(s.tick(20000000), [], 'paused: later ticks do nothing');
+  s.resume(50000);
+  s.tick(51000);
+  assert.equal(s.remaining, 8, 'resume carries on from the saved spot');
+});
+
+test('a gap up to the max is spent normally; pause after a long gap does not advance', () => {
+  const s = createSession(TL, { maxGapMs: 3000 });
+  s.resume(0);
+  s.tick(3000);
+  assert.equal(s.remaining, 7);
+  s.tick(6000);
+  assert.equal(s.remaining, 4);
+  const evs = s.pause(60000);
+  assert.deepEqual(types(evs), ['suspended']);
+  assert.equal(s.remaining, 4);
+  assert.equal(s.paused, true);
+  const step = createSession(TL, { maxGapMs: 3000 });
+  step.resume(0);
+  const nx = step.next(10000);
+  assert.ok(has(nx, 'suspended'));
+  assert.equal(step.index, 1, 'skip still moves on, without spending the gap');
+  assert.equal(step.paused, true);
+});
+
+test('without maxGapMs the engine keeps spending the whole gap (tests and replays)', () => {
+  const s = createSession(TL);
+  s.resume(0);
+  s.tick(18000);
+  assert.equal(s.index, 2);
+});
+
+// ---------- a saved workout resumed days later ----------
+
+test('freshStartedOn keeps the start date for a next-day finish, moves it to today after that', async () => {
+  const { freshStartedOn } = await import('../js/player.js');
+  const s = real(8, 5, 12); // startedOn 2026-12-08
+  assert.equal(freshStartedOn(s, '2026-12-08'), s);
+  assert.equal(freshStartedOn(s, '2026-12-09'), s, 'finishing the next morning still counts for the day');
+  assert.deepEqual(freshStartedOn(s, '2026-12-10'), { ...s, startedOn: '2026-12-10' });
+  assert.deepEqual(freshStartedOn(s, '2027-01-02'), { ...s, startedOn: '2027-01-02' });
+  assert.equal(freshStartedOn(null, '2026-12-10'), null);
+  const p = { ...s, practice: true };
+  assert.equal(freshStartedOn(p, '2026-12-20'), p);
+});
+
+test('planStart resumes a stale session with today as its start date', () => {
+  const d = planStart(real(8, 5, 12), 8, { startedOn: '2026-12-11' });
+  assert.equal(d.action, 'resume');
+  assert.equal(d.session.startedOn, '2026-12-11');
+  assert.equal(d.session.index, 5, 'the spot is kept');
+  assert.equal(planStart(real(8, 5, 12), 8, { startedOn: '2026-12-09' }).session.startedOn, '2026-12-08');
+});
+
+test('wakeLock.request reports whether the screen is kept awake', async () => {
+  assert.equal(wakeLock().supported, false);
+  assert.equal(await wakeLock().request(), false, 'no API in Node');
+  const nav = globalThis.navigator;
+  const set = (v) => Object.defineProperty(nav, 'wakeLock', { value: v, configurable: true, writable: true });
+  try {
+    set({ request: async () => { throw new Error('NotAllowedError'); } });
+    const refused = wakeLock();
+    assert.equal(refused.supported, true);
+    assert.equal(await refused.request(), false);
+    set({ request: async () => ({ released: false, release: async () => {} }) });
+    assert.equal(await wakeLock().request(), true);
+  } finally {
+    delete nav.wakeLock;
+  }
+});

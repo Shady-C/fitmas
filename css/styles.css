@@ -9,7 +9,9 @@ main{flex:1}
 main:focus{outline:none}
 [hidden]{display:none!important}
 h1,h2,h3,p,dl,dd,figure,blockquote{margin:0}
-h1,h2,h3,.number,.timer,.brand{font-family:var(--display);font-weight:900;line-height:1;letter-spacing:-.025em}
+h1,h2,h3,.number,.timer,.brand{font-family:var(--display);font-weight:900;font-stretch:condensed;line-height:1;letter-spacing:-.025em}
+/* Display type must survive a wider fallback face: let it wrap instead of overflowing. */
+h1,h2,h3{overflow-wrap:break-word;min-width:0}
 h1,h2,.brand,.number{text-transform:uppercase}
 h1{font-size:clamp(3.1rem,8vw,7rem);color:var(--pine);font-style:italic}
 h2{font-size:clamp(1.7rem,3.6vw,3rem)}
@@ -83,11 +85,14 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .band{padding:1.6rem 0}
 
 /* ---------- ticket ---------- */
-.ticket{position:relative;background:var(--pine);color:var(--cream);padding:clamp(1.3rem,4vw,2.4rem);border-radius:.6rem;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:clamp(1rem,3vw,2rem);mask:radial-gradient(circle at left center,transparent .65rem,black .7rem) left/51% 100% no-repeat,radial-gradient(circle at right center,transparent .65rem,black .7rem) right/51% 100% no-repeat;-webkit-mask:radial-gradient(circle at left center,transparent .65rem,black .7rem) left/51% 100% no-repeat,radial-gradient(circle at right center,transparent .65rem,black .7rem) right/51% 100% no-repeat}
-.ticket .number{border-right:2px dashed var(--cream);padding-right:1.1rem;font-size:clamp(4.2rem,19vw,8rem);font-style:italic;font-variant-numeric:tabular-nums}
+.ticket{position:relative;background:var(--pine);color:var(--cream);padding:clamp(1.3rem,4vw,2.4rem);border-radius:.6rem;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:clamp(1rem,3vw,2rem);mask:radial-gradient(circle at left center,transparent .65rem,black .7rem) left/51% 100% no-repeat,radial-gradient(circle at right center,transparent .65rem,black .7rem) right/51% 100% no-repeat;-webkit-mask:radial-gradient(circle at left center,transparent .65rem,black .7rem) left/51% 100% no-repeat,radial-gradient(circle at right center,transparent .65rem,black .7rem) right/51% 100% no-repeat}
+.ticket .number{border-right:2px dashed var(--cream);padding-right:clamp(.6rem,3vw,1.1rem);font-size:clamp(3.4rem,17vw,8rem);font-style:italic;font-variant-numeric:tabular-nums}
+.ticket-body{min-width:0;container-type:inline-size}
 .ticket h2,.ticket h3{margin:.3rem 0}
-.ticket-phase{font-size:clamp(1.7rem,7vw,2.8rem);font-style:italic;text-transform:uppercase;color:var(--lime)}
-.intervals{font-size:.95rem;white-space:nowrap}
+/* --chars is the phase name's longest word: the size is capped so that word fits on one line even
+   in a wide fallback face (about .85em a capital); where container units are missing it wraps. */
+.ticket-phase{font-size:clamp(1.35rem,6.4vw,2.8rem);font-size:min(clamp(1.35rem,6.4vw,2.8rem),calc(100cqi / (var(--chars,8) * .85)));font-style:italic;text-transform:uppercase;color:var(--lime);overflow-wrap:break-word;-webkit-hyphens:auto;hyphens:auto}
+.intervals{font-size:.95rem;overflow-wrap:anywhere}
 .intervals b{font:italic 900 1.25rem/1 var(--display);letter-spacing:0}
 .tags{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.6rem}
 .tag{font-size:.68rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;padding:.25rem .45rem;border-radius:.2rem}
@@ -117,6 +122,10 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .statline .statline-rank{font-size:1.35rem;line-height:1.15;text-transform:uppercase}
 .notice{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem 1rem;border:2px dashed var(--cranberry);background:var(--cranberry-tint);padding:.85rem 1rem;border-radius:var(--radius)}
 .notice b{color:var(--cranberry-deep)}
+.backup-card{border:2px dashed var(--pine);border-radius:var(--radius);background:var(--paper);padding:.9rem 1rem}
+.backup-card>*+*{margin-top:.6rem}
+.backup-card-title{font-size:1.45rem;font-style:italic;color:var(--pine)}
+.progress .backup-card{margin-bottom:1.5rem}
 .nextdoor{display:block;text-decoration:none;background:var(--cream-deep);border:2px solid var(--pine);border-radius:.45rem;padding:1.1rem 1.25rem;outline:1px dashed var(--line);outline-offset:-8px;position:relative}
 .nextdoor h3{font-style:italic;text-transform:uppercase;color:var(--pine);margin:.35rem 0}
 .nextdoor .btn{margin-top:.6rem}
@@ -201,10 +210,10 @@ a.nextdoor:hover{background:var(--pine-tint)}
 .bignum small{font-size:.45em;margin-left:.04em}
 .hours .bignum{color:var(--lime);margin-top:.5rem}
 .hours-goal{font-weight:700;margin:.5rem 0 1rem}
-.segbar{display:grid;grid-template-columns:repeat(30,1fr);gap:3px;height:2.1rem}
+.segbar{display:grid;grid-template-columns:repeat(var(--days,30),minmax(0,1fr));gap:3px;height:2.1rem}
 .segbar i{border:1.5px solid var(--cream);border-radius:2px;opacity:.55}
 .segbar i.on{background:var(--lime);border-color:var(--lime);opacity:1}
-.segbar i:nth-child(5n){margin-right:3px}
+.segbar i.gap{margin-right:3px}
 .split3{display:grid;grid-template-columns:repeat(3,1fr);margin-top:1.1rem;border-top:1px dashed var(--cream)}
 .split3>div{padding-top:.6rem}
 .split3 dt{font-size:.68rem;font-weight:800;letter-spacing:.13em;text-transform:uppercase;opacity:.8}
@@ -307,63 +316,105 @@ legend{padding:0;margin-bottom:.75rem;font-weight:700}
 .bigstats small{font-size:.5em;color:var(--cream)}
 
 /* ---------- player ---------- */
-/* Work: pine card, lime timer. Rest: cream card, pine timer. Paused: dashed edge, dimmed timer. */
-.playerpage{padding:.75rem 0 2rem}
-.player{max-width:46rem;margin:auto;border-radius:1rem;padding:1rem clamp(.9rem,4vw,2rem) 1.1rem;text-align:center;display:flex;flex-direction:column;gap:.85rem;min-height:calc(100svh - 8.5rem);border:3px solid var(--pine)}
+/* Work: pine card, lime timer. Rest: cream card, pine timer. Paused: dashed edge, dimmed timer.
+   One screen, never scrolls: on #player the site header, nav and footer are hidden (body.is-playing),
+   the card is exactly the viewport tall, the controls sit at the bottom above the safe area, and the
+   clock takes whatever height is left. Short screens drop the coach line, then the cue. */
+body.is-playing .top,body.is-playing footer{display:none}
+body.is-playing .toast{bottom:auto;top:calc(.5rem + env(safe-area-inset-top))}
+.playerpage{padding:.35rem 0}
+.player{position:relative;max-width:46rem;margin:auto;border-radius:1rem;text-align:center;display:flex;flex-direction:column;gap:clamp(.3rem,1.4vh,.85rem);border:3px solid var(--pine);overflow:hidden;
+  height:calc(100vh - .7rem);height:calc(100dvh - .7rem);
+  padding:max(.55rem,env(safe-area-inset-top)) clamp(.7rem,4vw,2rem) max(.65rem,env(safe-area-inset-bottom))}
+.player>*{flex:none;min-width:0}
 .player.is-work{background:var(--pine);color:var(--cream)}
 .player.is-rest{background:var(--cream);color:var(--pine)}
 .player.is-paused{border-style:dashed;border-color:var(--cranberry)}
 .player.is-work :focus-visible{outline-color:var(--lime)}
-.pl-who{font-size:.72rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;opacity:.85;margin-bottom:.5rem}
-.pbar{display:flex;gap:4px;height:.85rem}
+.pl-flash{position:absolute;inset:0;pointer-events:none;opacity:0;z-index:2;border-radius:inherit}
+.is-work .pl-flash{background:var(--lime);box-shadow:inset 0 0 0 .8rem var(--lime)}
+.is-rest .pl-flash{background:var(--cranberry);box-shadow:inset 0 0 0 .8rem var(--cranberry)}
+.pl-whorow{display:flex;align-items:center;justify-content:space-between;gap:.5rem;min-width:0}
+.pl-who{font-size:.72rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;opacity:.9;text-align:left;min-width:0;overflow-wrap:anywhere}
+.pbar{display:flex;gap:4px;height:.8rem}
 .pbar-block{flex:1 1 0;min-width:.6rem;position:relative;overflow:hidden;border:2px solid currentColor;border-radius:3px;opacity:.5}
 .pbar-block.is-current{opacity:1}
 .pbar-fill{position:absolute;inset:0 auto 0 0;background:currentColor}
 .is-work .pbar-block.is-current{border-color:var(--lime)}
 .is-work .pbar-block.is-current .pbar-fill{background:var(--lime)}
-.pl-meta{display:flex;justify-content:space-between;gap:1rem;margin-top:.45rem;font-size:.78rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+.pl-meta{display:flex;justify-content:space-between;gap:1rem;margin-top:.4rem;font-size:.75rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
 .pl-meta b{font-variant-numeric:tabular-nums;letter-spacing:.04em}
-.pl-live{display:flex;flex-direction:column;align-items:center;gap:.45rem}
-.pl-label{font-size:.8rem;font-weight:800;letter-spacing:.13em;text-transform:uppercase}
+.pl-live{display:flex;flex-direction:column;align-items:center;gap:.35rem}
+.pl-label{font-size:.78rem;font-weight:800;letter-spacing:.13em;text-transform:uppercase}
 .is-work .pl-label{color:var(--lime)}
 .is-rest .pl-label{color:var(--cranberry-deep)}
-.pl-name{font-size:clamp(2.5rem,11vw,5rem);line-height:.92;font-style:italic;text-transform:uppercase;text-wrap:balance;overflow-wrap:anywhere}
+.pl-name{font-size:clamp(1.9rem,10vw,5rem);font-size:clamp(1.9rem,min(10vw,6.6vh),5rem);line-height:.92;font-style:italic;text-transform:uppercase;text-wrap:balance;overflow-wrap:anywhere;max-width:100%}
 .is-work .pl-name{color:var(--cream)}
 .is-rest .pl-name{color:var(--pine)}
 .pl-upnext{display:flex;flex-direction:column;align-items:center;gap:.2rem}
 .pl-upnext-k{font-size:.72rem;font-weight:800;letter-spacing:.16em;text-transform:uppercase;background:var(--pine);color:var(--cream);padding:.28rem .5rem;border-radius:.2rem}
-.pl-upnext-name{font:italic 900 clamp(2rem,9vw,3.8rem)/.95 var(--display);text-transform:uppercase;color:var(--cranberry-deep);text-wrap:balance}
+.pl-upnext-name{font:italic 900 clamp(1.6rem,8vw,3.8rem)/.95 var(--display);font-stretch:condensed;text-transform:uppercase;color:var(--cranberry-deep);text-wrap:balance;overflow-wrap:anywhere}
 .pl-side{display:inline-block;font-size:.85rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;padding:.35rem .65rem;border-radius:.25rem;background:var(--pine-soft);color:var(--cream)}
 .pl-side.is-second{background:var(--lime);color:var(--pine);font-size:1.05rem}
+.pl-side.is-flash{display:block;width:100%;font:italic 900 clamp(2rem,11vw,3.6rem)/1 var(--display);font-stretch:condensed;letter-spacing:0;padding:.3em .4em;background:var(--cranberry);color:var(--cream);border-radius:.4rem}
+.pl-side.is-flash .pl-side-sub{display:none}
 .pl-side-sub{font-weight:700;letter-spacing:.06em;opacity:.85}
-.pl-cue{font-size:1.02rem;line-height:1.4;max-width:38ch;margin:0 auto;font-weight:600}
+.pl-cue{font-size:1rem;line-height:1.35;max-width:38ch;margin:0 auto;font-weight:600}
 .is-work .pl-cue{color:var(--cream)}
-.pl-clock{position:relative;display:flex;flex-direction:column;align-items:center}
-.timer{font-family:var(--display);font-weight:900;font-size:clamp(6rem,33vw,15rem);line-height:.86;letter-spacing:0;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pl-note{font-size:.9rem;font-weight:700;line-height:1.3;max-width:34ch;margin:0 auto;padding:.4rem .6rem;border:2px dashed currentColor;border-radius:var(--radius)}
+.pl-clock{flex:1 1 0;min-height:0;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;container-type:inline-size}
+.timer{font-family:var(--display);font-weight:900;font-stretch:condensed;font-size:clamp(3.4rem,27vw,15rem);font-size:clamp(3.4rem,min(27vw,21vh),15rem);font-size:clamp(3.4rem,min(27vw,21dvh),15rem);font-size:min(clamp(3.4rem,min(27vw,21dvh),15rem),calc(100cqi / 3.35));line-height:.86;letter-spacing:0;font-variant-numeric:tabular-nums;white-space:nowrap;padding:.04em .12em;border-radius:.6rem}
 .is-work .timer{color:var(--lime)}
 .is-rest .timer{color:var(--pine)}
 .is-paused .timer,.is-ready .timer{opacity:.45}
-.pl-paused{font:italic 900 1.6rem/1 var(--display);text-transform:uppercase;background:var(--cranberry);color:var(--cream);padding:.3rem .8rem;transform:rotate(-4deg);margin-bottom:.35rem}
-.pl-next{font-weight:700;font-size:1rem}
+/* Last three seconds: the timer turns inside out (cranberry on cream at work, cream on cranberry at rest). */
+.is-work .timer.is-final{background:var(--cream);color:var(--cranberry)}
+.is-rest .timer.is-final{background:var(--cranberry);color:var(--cream)}
+.pl-paused{font:italic 900 1.5rem/1 var(--display);text-transform:uppercase;background:var(--cranberry);color:var(--cream);padding:.3rem .8rem;transform:rotate(-4deg);margin-bottom:.3rem}
+.pl-next{font-weight:700;font-size:.95rem}
 .pl-next-k{font-size:.7rem;font-weight:800;letter-spacing:.15em;text-transform:uppercase;margin-right:.35rem;padding:.2rem .4rem;border:2px solid currentColor;border-radius:.2rem}
 .pl-coach{display:flex;justify-content:center;text-align:left}
-.pl-coach .coach p{font-size:clamp(1.15rem,4.6vw,1.5rem)}
+.pl-coach .coach p{font-size:clamp(1.05rem,4.4vw,1.5rem)}
 .is-work .coach{border-left-color:var(--lime)}
 .is-work .coach p{color:var(--cream)}
 .pl-controls{display:grid;grid-template-columns:1fr 1.7fr 1fr;gap:.55rem;margin-top:auto}
-.pl-btn{min-height:4.25rem;border-radius:var(--radius);border:3px solid currentColor;background:transparent;font:italic 900 clamp(1.1rem,5.2vw,1.45rem)/1 var(--display);text-transform:uppercase;letter-spacing:-.005em;padding:0 .3rem;white-space:nowrap}
+.pl-btn{min-height:4rem;border-radius:var(--radius);border:3px solid currentColor;background:transparent;font:italic 900 clamp(1.1rem,5.2vw,1.45rem)/1 var(--display);font-stretch:condensed;text-transform:uppercase;letter-spacing:-.005em;padding:0 .3rem;white-space:nowrap;min-width:0;container-type:inline-size;overflow:hidden}
+/* About .8em per capital covers the widest fallback faces (Arial Black). */
+.pl-btn-t{display:block;font-size:min(1em,calc(100cqi / (var(--len,6) * .8)))}
+.pl-side-btn .pl-btn-t{--len:6}
+@media (max-width:419px){
+  .pl-chev{display:none}
+  .pl-side-btn .pl-btn-t{--len:4}
+}
 .pl-btn[aria-disabled=true]{opacity:.4;cursor:default}
-.pl-main{min-height:5.25rem;font-size:clamp(2rem,9vw,2.8rem)}
+.pl-main{min-height:4.75rem;font-size:clamp(1.8rem,9vw,2.8rem)}
 .is-work .pl-main{background:var(--lime);color:var(--pine);border-color:var(--lime)}
 .is-rest .pl-main{background:var(--pine);color:var(--cream);border-color:var(--pine)}
 .is-work .pl-side-btn{color:var(--cream)}
 .is-rest .pl-side-btn{color:var(--pine)}
-.pl-quitbox{display:flex;justify-content:center}
-.pl-quit{min-height:48px;min-width:8rem;border:0;background:transparent;font-weight:750;font-size:.92rem;text-decoration:underline;text-underline-offset:.3em;opacity:.85}
-.pl-confirm{width:100%;background:var(--cranberry-tint);color:var(--ink);border:2px solid var(--cranberry);border-radius:var(--radius);padding:1rem;text-align:left}
-.pl-confirm>*+*{margin-top:.75rem}
+.pl-quitbox:empty{display:none}
+.pl-quit{flex:none;min-height:48px;min-width:4.5rem;border:2px solid currentColor;border-radius:var(--radius);background:transparent;font-weight:800;font-size:.8rem;letter-spacing:.1em;text-transform:uppercase;padding:0 .7rem;opacity:.9}
+.pl-confirm{width:100%;background:var(--cranberry-tint);color:var(--ink);border:2px solid var(--cranberry);border-radius:var(--radius);padding:.75rem;text-align:left}
+.pl-confirm>*+*{margin-top:.6rem}
 .pl-confirm .coach p{color:var(--pine)}
 .pl-confirm .btn.outline{color:var(--pine)}
+/* While asking to quit, the confirm takes the space of the cue, next line and coach line. */
+.player.is-confirm .pl-cuebox,.player.is-confirm .pl-nextbox,.player.is-confirm .pl-coach{display:none}
+@media (max-height:740px){
+  .pl-coach{display:none}
+  .pl-confirm .coach{display:none}
+}
+@media (max-height:700px){
+  .pl-btn{min-height:3.5rem}
+  .pl-main{min-height:4rem}
+  .pbar{height:.65rem}
+}
+@media (max-height:620px){
+  .pl-cue{display:none}
+}
+@media (max-height:560px){
+  .pl-nextbox,.pl-meta,.pl-label{display:none}
+}
 
 /* ---------- result (done) ---------- */
 .recapview h1{font-size:clamp(3rem,13vw,6.5rem);line-height:.9}
@@ -410,10 +461,16 @@ textarea{font:inherit;color:var(--ink);width:100%;min-height:7rem;border:2px sol
   .toast{animation:toast-in .2s ease-out}
   @keyframes toast-in{from{opacity:0;transform:translate(-50%,.5rem)}to{opacity:1;transform:translate(-50%,0)}}
   .pl-side.is-flash{animation:side-flash .45s ease-out 3}
-  @keyframes side-flash{0%{transform:scale(1.25);background:var(--cranberry);color:var(--cream)}100%{transform:scale(1)}}
+  @keyframes side-flash{0%{transform:scale(1.12)}100%{transform:scale(1)}}
+  .pl-flash.is-on{animation:seg-flash .75s ease-out}
+  @keyframes seg-flash{0%{opacity:.9}100%{opacity:0}}
+  .timer.is-pulse{animation:timer-pulse .5s ease-out}
+  @keyframes timer-pulse{0%{transform:scale(1.12)}100%{transform:scale(1)}}
 }
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+  /* No motion: the segment change is a short, still colour frame round the player instead. */
+  .pl-flash.is-on{opacity:1;background:transparent}
 }
 
 /* ---------- tablet ---------- */
