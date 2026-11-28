@@ -18,7 +18,7 @@ test('defaultState shape', () => {
     version: 1, seed: 42, startDate: null,
     settings: { voice: P.defaultVoice, sound: true, vibrate: true },
     days: {}, pendingSwaps: {}, benchmarks: {}, session: null, badgesSeen: [],
-    updatedAt: null, resetAt: null, lastExportAt: null, backupSnoozeUntil: null,
+    updatedAt: null, resetAt: null, lastExportAt: null, backupSnoozeUntil: null, rev: null,
   });
 });
 
@@ -115,4 +115,129 @@ test('importJSON rejects non-backups', () => {
   for (const bad of ['nope', '{}', '{"app":"other"}', '{"app":"fitmas"}', '{"app":"fitmas","state":5}', 'null', '[]']) {
     assert.throws(() => importJSON(bad, P), { message: 'Not a Fitmas backup' });
   }
+});
+
+// ---------- two tabs sharing one storage (re-review scenarios) ----------
+// Each Tab runs the same sequence app.js does: syncTab before acting, saveTab to save,
+// saveTab({ replace: true }) for reset, import and undo. The clock is injected.
+
+import {
+  syncTab, saveTab, readBackup, stashBeforeImport, readBeforeImport, clearBeforeImport,
+  undoImportAvailable, setBenchmarks, mergeStates, syncToken,
+} from '../js/store.js';
+
+function world(start = '2026-12-05T10:00:00Z') {
+  const storage = mem();
+  storage.removeItem = (k) => storage.data.delete(k);
+  const w = { storage, now: Date.parse(start) };
+  w.tab = () => {
+    const t = { state: load(P, storage) };
+    t.lastSync = syncToken(t.state);
+    t.sync = () => syncTab(t, P, storage);
+    t.save = (opts = {}) => saveTab(t, P, storage, { now: w.now, ...opts });
+    t.replace = (next) => t.save({ replace: true, next });
+    return t;
+  };
+  w.stored = () => JSON.parse(storage.getItem(KEY));
+  return w;
+}
+const dayRec = (iso) => ({ completedAt: iso, late: false, swaps: {}, notes: '' });
+
+test('two tabs: Undo of a future-stamped import is not reverted by the other tab', () => {
+  const w = world();
+  const A = w.tab(); A.save();
+  A.state.days = { 1: dayRec('2026-12-01T08:00:00.000Z'), 2: dayRec('2026-12-02T08:00:00.000Z') }; A.save();
+  const B = w.tab(); B.save(); A.sync();
+  // backup from a device whose clock ran two hours fast
+  const backup = { ...A.state, days: { ...A.state.days, 3: dayRec('2026-12-03T08:00:00.000Z') }, updatedAt: '2026-12-05T12:00:00.000Z', resetAt: '2026-12-05T12:00:00.000Z' };
+  const imported = readBackup(JSON.stringify({ app: 'fitmas', version: 1, exportedAt: '2026-12-05T12:00:00.000Z', state: backup }), P).state;
+  assert.equal(imported.updatedAt, null, 'imported stamps are dropped');
+  assert.equal(imported.resetAt, null);
+  stashBeforeImport(A.state, w.storage, imported);
+  w.now += 1000; A.replace(imported);
+  B.sync();
+  assert.deepEqual(Object.keys(B.state.days).sort(), ['1', '2', '3']);
+  w.now += 1000;
+  A.replace(readBeforeImport(P, w.storage).state); clearBeforeImport(w.storage);
+  B.sync();
+  assert.deepEqual(Object.keys(B.state.days).sort(), ['1', '2'], 'B takes the undo');
+  w.now += 1000; B.save(); A.sync();
+  assert.deepEqual(Object.keys(w.stored().days).sort(), ['1', '2'], 'undo sticks after B saves');
+  assert.deepEqual(Object.keys(A.state.days).sort(), ['1', '2']);
+});
+
+test('two tabs: Reset sticks after the device clock goes back', () => {
+  const w = world('2026-12-10T10:00:00Z');
+  const A = w.tab(); A.save();
+  A.state.days = { 1: dayRec('2026-12-10T08:00:00.000Z') }; A.save();
+  const B = w.tab(); B.save(); A.sync();
+  w.now = Date.parse('2026-11-28T10:00:00Z'); // clock corrected
+  A.replace(defaultState(P, 7));
+  B.sync();
+  assert.deepEqual(B.state.days, {});
+  w.now += 1000; B.save();
+  assert.deepEqual(w.stored().days, {});
+  assert.equal(w.stored().seed, 7);
+  // and a stale save from B without syncing first still loses
+  const C = w.tab(); C.state = { ...C.state, seed: 1, days: { 9: dayRec('2026-11-01T00:00:00.000Z') }, updatedAt: '2026-12-01T00:00:00.000Z', resetAt: null };
+  assert.equal(mergeStates(C.state, w.stored()).seed, 7);
+});
+
+test('two tabs: a cleared benchmark stays cleared after the other tab saves', () => {
+  const w = world();
+  const A = w.tab(); A.save();
+  A.state.days = { 1: dayRec('2026-12-01T08:00:00.000Z') };
+  A.state = setBenchmarks(A.state, 1, { pushups: 30 }); A.save();
+  const B = w.tab(); B.save(); A.sync();
+  w.now += 1000; A.sync(); A.state = setBenchmarks(A.state, 1, { pushups: null }); A.save();
+  B.sync();
+  assert.notEqual(typeof B.state.benchmarks[1]?.pushups, 'number');
+  w.now += 1000; B.sync(); B.state.settings = { ...B.state.settings, sound: false }; B.save(); A.sync();
+  assert.notEqual(typeof w.stored().benchmarks[1]?.pushups, 'number', 'clear sticks');
+  assert.notEqual(typeof A.state.benchmarks[1]?.pushups, 'number');
+  // and setting it again works
+  A.state = setBenchmarks(A.state, 1, { pushups: 31 }); w.now += 1000; A.save(); B.sync();
+  assert.equal(B.state.benchmarks[1].pushups, 31);
+});
+
+test('setBenchmarks records clears as null, ignores undefined, and migrate keeps nulls', () => {
+  let s = setBenchmarks(defaultState(P, 1), 15, { pushups: 10, plank: 40 });
+  s = setBenchmarks(s, 15, { pushups: null, squats: undefined });
+  assert.deepEqual(s.benchmarks[15], { pushups: null, plank: 40 });
+  assert.deepEqual(migrate(JSON.parse(JSON.stringify(s)), P, 1).benchmarks[15], { pushups: null, plank: 40 });
+});
+
+test('an old-version tab (no updatedAt) still gets its new day merged after a reset here', () => {
+  const w = world();
+  const A = w.tab(); A.replace(defaultState(P, 9));
+  const old = w.stored(); delete old.updatedAt; delete old.resetAt; delete old.rev;
+  old.days = { 1: dayRec(new Date(w.now + 5000).toISOString()), 2: dayRec('2026-11-01T08:00:00.000Z') };
+  w.storage.setItem(KEY, JSON.stringify(old));
+  w.now += 10000; A.save();
+  assert.deepEqual(Object.keys(w.stored().days), ['1'], 'the day finished after the reset is kept, the pre-reset one is not');
+});
+
+test('two tabs saving in the same millisecond from the same base both get merged', () => {
+  const w = world();
+  const A = w.tab(); A.save(); const B = w.tab(); B.save(); A.sync(); w.now += 5;
+  A.sync(); B.sync();
+  A.state.days = { 4: dayRec('2026-12-04T08:00:00.000Z') };
+  B.state.days = { 5: dayRec('2026-12-05T08:00:00.000Z') };
+  // both read before either writes, then both write at the same ms
+  saveTab(A, P, w.storage, { now: w.now, skipSync: true });
+  saveTab(B, P, w.storage, { now: w.now, skipSync: true });
+  A.sync(); B.sync(); w.now += 10; A.save(); B.save(); A.save();
+  assert.deepEqual(Object.keys(w.stored().days).sort(), ['4', '5']);
+});
+
+test('undoImportAvailable: only until a day is completed after the import', () => {
+  const m = mem(); m.removeItem = (k) => m.data.delete(k);
+  const before = { ...defaultState(P, 1), days: { 1: dayRec('2026-12-01T08:00:00.000Z') } };
+  const imported = { ...defaultState(P, 2), days: { 1: dayRec('2026-12-01T09:00:00.000Z'), 2: dayRec('2026-12-02T09:00:00.000Z') } };
+  stashBeforeImport(before, m, imported);
+  const stash = readBeforeImport(P, m);
+  assert.deepEqual(stash.state.days, before.days);
+  assert.equal(undoImportAvailable(stash, imported), true);
+  assert.equal(undoImportAvailable(stash, { ...imported, days: { ...imported.days, 3: dayRec('2026-12-03T09:00:00.000Z') } }), false);
+  assert.equal(undoImportAvailable(null, imported), false);
 });

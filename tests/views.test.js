@@ -503,3 +503,24 @@ test('progress hides benchmarks when the program has none, and names the real te
   assert.match(full, /days 1, 15 and 30/);
   assert.match(full, /max push-ups/i);
 });
+
+test('cleared benchmark boxes (null) render as empty, and Undo import asks first', () => {
+  const s = defaultState(P, 3);
+  s.days[1] = { completedAt: new Date(2026, 11, 1, 9).toISOString(), late: false, swaps: {}, notes: '' };
+  s.benchmarks = { 1: { pushups: null, squats: 30 } };
+  for (const [name, param] of [['done', '1'], ['day', '1'], ['progress'], ['story', '1']]) {
+    const html = views[name](views.makeCtx({ program: P, state: s, now: at('2026-12-02'), param: param ?? null }));
+    assert.doesNotMatch(html, /null|undefined|NaN/, name);
+  }
+  const done = views.done(views.makeCtx({ program: P, state: s, now: at('2026-12-02'), param: '1' }));
+  assert.match(done, /name="bench-pushups"[^>]*value=""/);
+  const restore = { completed: 3, lastDay: 3, startDate: '2026-12-01' };
+  const plain = views.settings(views.makeCtx({ program: P, state: s, now: at('2026-12-02'), ui: { undoImport: { restore, asking: false } } }));
+  assert.match(plain, /data-act="import-undo"/);
+  assert.doesNotMatch(plain, /import-undo-confirm/);
+  const ask = views.settings(views.makeCtx({ program: P, state: s, now: at('2026-12-02'), ui: { undoImport: { restore, asking: true } } }));
+  assert.match(ask, /Undo the import\?/);
+  assert.match(ask, /3 workouts done \(last: Day 3\)/);
+  assert.match(ask, /data-act="import-undo-confirm"/);
+  assert.doesNotMatch(views.settings(views.makeCtx({ program: P, state: s, now: at('2026-12-02'), ui: {} })), /import-undo/);
+});

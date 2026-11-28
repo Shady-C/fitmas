@@ -4,7 +4,7 @@ import { PROGRAM } from '../js/program.js';
 import {
   KEY, BEFORE_IMPORT_KEY, defaultState, migrate, mergeStates, reconcile, peek, save,
   readBackup, exportJSON, backupSummary, stashBeforeImport, readBeforeImport, clearBeforeImport,
-  hasBeforeImport, backupDue, snoozeUntil,
+  hasBeforeImport, backupDue, snoozeUntil, syncToken,
 } from '../js/store.js';
 
 const P = PROGRAM;
@@ -125,10 +125,11 @@ test('mergeStates tolerates a missing other side', () => {
 test('reconcile merges only when storage changed since the last sync', () => {
   const mine = st({ updatedAt: T(2), days: { 1: rec(T(1)) } });
   const same = st({ updatedAt: T(2) });
-  assert.deepEqual(reconcile(mine, same, T(2)), { state: mine, changed: false });
-  assert.deepEqual(reconcile(mine, null, T(2)), { state: mine, changed: false });
+  assert.deepEqual(reconcile(mine, same, syncToken(same)), { state: mine, changed: false });
+  assert.deepEqual(reconcile(mine, null, syncToken(same)), { state: mine, changed: false });
+  assert.equal(reconcile(mine, { ...same, rev: 'other' }, syncToken(same)).changed, true, 'same stamp, different save');
   const theirs = st({ updatedAt: T(3), days: { 2: rec(T(3)) } });
-  const r = reconcile(mine, theirs, T(2));
+  const r = reconcile(mine, theirs, syncToken(same));
   assert.equal(r.changed, true);
   assert.deepEqual(Object.keys(r.state.days).sort(), ['1', '2']);
 });
@@ -163,7 +164,7 @@ test('before-import copy: stash, read, clear', () => {
   assert.ok(m.data.has(BEFORE_IMPORT_KEY));
   assert.equal(BEFORE_IMPORT_KEY, 'fitmas.v1.before-import');
   assert.equal(hasBeforeImport(m), true);
-  assert.deepEqual(readBeforeImport(P, m).days, s.days);
+  assert.deepEqual(readBeforeImport(P, m).state.days, s.days);
   clearBeforeImport(m);
   assert.equal(hasBeforeImport(m), false);
   assert.equal(hasBeforeImport(null), false);

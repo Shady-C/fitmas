@@ -591,7 +591,7 @@ function importAsk(ask) {
       <div class="facts-wide"><dt>In the backup${when ? `, exported ${esc(when)}` : ''}</dt><dd>${esc(summaryLine(ask.backup))}</dd></div>
       <div class="facts-wide"><dt>On this device now</dt><dd>${esc(summaryLine(ask.current))}</dd></div>
     </dl>
-    <p>Your current progress is kept on this device until your next export, so you can undo this.</p>
+    <p>Your current progress is kept on this device so you can undo this, until you finish another workout or export a backup.</p>
     <div class="controls"><button type="button" class="btn danger" data-act="import-confirm">Replace my progress</button>
     <button type="button" class="btn outline" data-act="import-cancel">Cancel</button></div></div>`;
 }
@@ -638,8 +638,14 @@ export function settings(ctx) {
   const msg = ui.importError
     ? `<p class="form-msg is-error" role="alert">${esc(String(ui.importError).replace(/\.+$/, ''))}. Nothing was changed.</p>`
     : ui.importOk || ui.exportOk ? `<p class="form-msg is-ok" role="status">${esc(ui.importOk || ui.exportOk)}</p>` : '';
+  // ui.undoImport (from app.js): { restore: summary of the pre-import progress, asking } or null.
   const undo = ui.undoImport
     ? '<button type="button" class="btn outline" data-act="import-undo">Undo import</button>' : '';
+  const undoAsk = ui.undoImport && ui.undoImport.asking
+    ? `<div class="confirm" role="alert"><p><b>Undo the import?</b> This puts back your progress from before it:
+       ${esc(summaryLine(ui.undoImport.restore))}. Everything from the imported backup is replaced.</p>
+       <div class="controls"><button type="button" class="btn danger" data-act="import-undo-confirm">Put it back</button>
+       <button type="button" class="btn outline" data-act="import-undo-cancel">Keep the import</button></div></div>` : '';
   const lastExport = st.lastExportAt ? `Last export: ${esc(stampDate(st.lastExportAt))}.` : 'No backup exported yet.';
   const dateMsg = ui.dateMsg ? `<p class="form-msg is-ok" role="status">${esc(ui.dateMsg)}</p>` : '';
   return page(`<div class="pagehead"><div><p class="kicker">This device only</p><h1>Settings.</h1></div></div>
@@ -667,6 +673,7 @@ export function settings(ctx) {
           <div class="controls"><button type="button" class="btn" data-act="export">Export backup</button>
             <label class="btn outline file">Import backup<input type="file" name="import" accept="application/json,.json"></label>${undo}</div>
           ${ui.importAsk ? importAsk(ui.importAsk) : ''}
+          ${undoAsk}
           ${msg}
           <p class="fine">${lastExport}</p></section>
         <section class="setting" aria-labelledby="safe-h"><h2 id="safe-h">Keep your progress safe</h2>

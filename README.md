@@ -77,8 +77,8 @@ that one device only. Use **Settings → Export backup** to download
 `fitmas-backup.json` and **Import backup** to restore it, for example on a new
 phone. Import first shows what the file holds next to what is on the device and only
 replaces your progress after **Replace my progress**; the previous progress is kept
-(under `fitmas.v1.before-import`) so **Undo import** can put it back until your next
-export. A file that is not a Fitmas backup is rejected and your current data is kept.
+(under `fitmas.v1.before-import`) so **Undo import** can put it back, after a second
+confirmation, until you finish another workout or export a backup. A file that is not a Fitmas backup is rejected and your current data is kept.
 **Reset progress** erases everything after a second confirmation.
 
 Two tabs, or a page restored with the Back button, never overwrite each other: before

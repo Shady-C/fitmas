@@ -29,6 +29,7 @@ export function defaultState(program, seed = randomSeed()) {
     resetAt: null, // ISO time of the last reset, import or undo: older copies are ignored
     lastExportAt: null, // ISO time of the last backup export
     backupSnoozeUntil: null, // ISO time until which the backup reminder stays hidden
+    rev: null, // random per save: tells two saves with the same updatedAt apart
   };
 }
 
@@ -100,7 +101,8 @@ export function migrate(raw, program, seed) {
       if (n === null || !isObj(raw.benchmarks[k])) continue;
       const row = {};
       for (const [id, v] of Object.entries(raw.benchmarks[k])) {
-        if (typeof v === 'number' && Number.isFinite(v)) row[id] = v;
+        // null is a cleared box: kept so the clear wins over an older copy when tabs merge
+        if ((typeof v === 'number' && Number.isFinite(v)) || v === null) row[id] = v;
       }
       out.benchmarks[n] = row;
     }
@@ -114,6 +116,7 @@ export function migrate(raw, program, seed) {
   }
   if (Array.isArray(raw.badgesSeen)) out.badgesSeen = raw.badgesSeen.filter((x) => typeof x === 'string');
   for (const k of ['updatedAt', 'resetAt', 'lastExportAt', 'backupSnoozeUntil']) out[k] = stampOrNull(raw[k]);
+  out.rev = typeof raw.rev === 'string' && raw.rev.length <= 40 ? raw.rev : null;
   return out;
 }
 
@@ -156,7 +159,8 @@ export function readBackup(text, program) {
   let data;
   try { data = JSON.parse(text); } catch { throw new Error('Not a Fitmas backup'); }
   if (!isObj(data) || data.app !== 'fitmas' || !isObj(data.state)) throw new Error('Not a Fitmas backup');
-  return { state: migrate(data.state, program), exportedAt: stampOrNull(data.exportedAt) };
+  // The file's save stamps belong to another device's clock: drop them, the import stamps anew.
+  return { state: withoutStamps(migrate(data.state, program)), exportedAt: stampOrNull(data.exportedAt) };
 }
 
 export function importJSON(text, program) {
@@ -173,27 +177,43 @@ export function backupSummary(program, state) {
   };
 }
 
-// ---------- before-import copy ----------
+const withoutStamps = (s) => ({ ...s, updatedAt: null, resetAt: null, rev: null });
 
-export function stashBeforeImport(state, storage = defaultStorage()) {
+// ---------- before-import copy ----------
+// Stored as { state, importedDays }: the progress before the import, and which days the import
+// brought, so Undo can be withdrawn as soon as a day is finished after the import.
+
+export function stashBeforeImport(state, storage = defaultStorage(), imported = null) {
   try {
     if (!storage) return false;
-    storage.setItem(BEFORE_IMPORT_KEY, JSON.stringify(state));
+    const importedDays = imported ? Object.keys(imported.days || {}) : null;
+    storage.setItem(BEFORE_IMPORT_KEY, JSON.stringify({ kind: 'before-import', state, importedDays }));
     return true;
   } catch {
     return false;
   }
 }
 
+// { state, importedDays } or null. The state's save stamps are dropped (Undo stamps anew).
 export function readBeforeImport(program, storage = defaultStorage()) {
   try {
     const text = storage ? storage.getItem(BEFORE_IMPORT_KEY) : null;
     if (!text) return null;
     const raw = JSON.parse(text);
-    return isObj(raw) ? migrate(raw, program) : null;
+    if (!isObj(raw)) return null;
+    const wrapped = raw.kind === 'before-import' && isObj(raw.state);
+    const importedDays = wrapped && Array.isArray(raw.importedDays) ? raw.importedDays.map(String) : null;
+    return { state: withoutStamps(migrate(wrapped ? raw.state : raw, program)), importedDays };
   } catch {
     return null;
   }
+}
+
+// Undo import is offered only while every finished day came with the import: once a day is
+// finished afterwards, undoing would silently throw that work away.
+export function undoImportAvailable(stash, state) {
+  if (!stash || !Array.isArray(stash.importedDays)) return false;
+  return Object.keys((state && state.days) || {}).every((k) => stash.importedDays.includes(k));
 }
 
 export function hasBeforeImport(storage = defaultStorage()) {
@@ -216,8 +236,10 @@ export function mergeStates(mine, theirs) {
   if (!isObj(mine)) return theirs;
   const mineAt = at(mine);
   const theirsAt = at(theirs);
-  if (mine.resetAt && theirsAt < mine.resetAt) return mine;
-  if (theirs.resetAt && mineAt < theirs.resetAt) return theirs;
+  // A copy saved before the other side's reset/import loses. A copy without any stamp comes from
+  // an older version of the app: it still contributes days finished after that reset.
+  if (mine.resetAt && theirsAt < mine.resetAt) return theirsAt ? mine : withLaterDays(mine, theirs, mine.resetAt);
+  if (theirs.resetAt && mineAt < theirs.resetAt) return mineAt ? theirs : withLaterDays(theirs, mine, theirs.resetAt);
   const newer = theirsAt > mineAt ? theirs : mine;
   const theirsKnownNewer = mineAt !== '' && theirsAt !== '' && theirsAt > mineAt;
 
@@ -259,11 +281,70 @@ export function mergeStates(mine, theirs) {
   };
 }
 
+function withLaterDays(base, other, since) {
+  const days = { ...base.days };
+  for (const [k, r] of Object.entries(other.days || {})) {
+    if (!days[k] && r && r.completedAt > since) days[k] = { ...r };
+  }
+  const session = base.session && days[base.session.day] ? null : base.session;
+  return { ...base, days, session };
+}
+
+// Identifies one saved copy: its stamp plus its random rev (two saves in the same ms differ).
+export const syncToken = (s) => (isObj(s) ? `${s.updatedAt || ''}|${s.rev || ''}` : null);
+
 // Before a save or after the page comes back: merge only if storage changed since this tab
-// last read or wrote it (`lastSyncAt` is that copy's updatedAt).
-export function reconcile(mine, theirs, lastSyncAt) {
-  if (!isObj(theirs) || (theirs.updatedAt ?? null) === (lastSyncAt ?? null)) return { state: mine, changed: false };
+// last read or wrote it (`lastSync` is that copy's syncToken).
+export function reconcile(mine, theirs, lastSync) {
+  if (!isObj(theirs) || syncToken(theirs) === lastSync) return { state: mine, changed: false };
   return { state: mergeStates(mine, theirs), changed: true };
+}
+
+// ---------- one tab's save cycle (app.js uses these; tests run two tabs on one storage) ----------
+// tab = { state, lastSync }. `keep(prev, next)` lets the app keep a running workout's session.
+
+export function syncTab(tab, program, storage = defaultStorage(), keep = (prev, next) => next) {
+  const theirs = peek(program, storage);
+  const r = reconcile(tab.state, theirs, tab.lastSync);
+  if (!r.changed) return false;
+  tab.state = keep(tab.state, r.state);
+  tab.lastSync = syncToken(theirs);
+  return true;
+}
+
+const stampAfter = (now, marks) => {
+  const max = Math.max(0, ...marks.filter(Boolean).map((m) => Date.parse(m)).filter((t) => !Number.isNaN(t)));
+  return new Date(now > max ? now : max + 1).toISOString();
+};
+const newRev = () => Math.random().toString(36).slice(2, 12);
+
+// Save this tab's state. Normal saves merge in what other tabs wrote first. `replace` (reset,
+// import, undo) saves `next` as is, stamped after every stamp this tab or storage has seen, so
+// a fast clock earlier on, or a clock set back since, can never make an older copy look newer.
+export function saveTab(tab, program, storage = defaultStorage(), {
+  now = Date.now(), replace = false, next = null, keep, skipSync = false,
+} = {}) {
+  const prev = tab.state;
+  if (replace) tab.state = withoutStamps(next || prev);
+  else if (!skipSync) syncTab(tab, program, storage, keep);
+  const stored = peek(program, storage);
+  const at = stampAfter(now, [prev.updatedAt, prev.resetAt, tab.state.updatedAt, tab.state.resetAt,
+    stored && stored.updatedAt, stored && stored.resetAt]);
+  tab.state = { ...tab.state, updatedAt: at, rev: newRev(), ...(replace ? { resetAt: at } : {}) };
+  const ok = save(tab.state, storage);
+  if (ok) tab.lastSync = syncToken(tab.state);
+  return ok;
+}
+
+// Benchmark entries for day n: a number sets a box, null clears it (kept as null so the clear
+// survives a merge with an older copy), undefined leaves it alone. Pure.
+export function setBenchmarks(state, n, values) {
+  const row = { ...((state.benchmarks || {})[n] || {}) };
+  for (const [id, v] of Object.entries(values)) {
+    if (v === undefined) continue;
+    row[id] = v === null ? null : v;
+  }
+  return { ...state, benchmarks: { ...(state.benchmarks || {}), [n]: row } };
 }
 
 // ---------- backup reminder ----------

@@ -3,8 +3,8 @@
 import { PROGRAM } from './program.js';
 import { buildPlan, newSeed, swapKeys, validateProgram } from './plan.js';
 import {
-  KEY, load, save, peek, defaultState, exportJSON, readBackup, reconcile, backupSummary,
-  stashBeforeImport, readBeforeImport, clearBeforeImport, hasBeforeImport, snoozeUntil,
+  KEY, load, defaultState, exportJSON, readBackup, backupSummary, syncToken, syncTab, saveTab,
+  stashBeforeImport, readBeforeImport, clearBeforeImport, undoImportAvailable, snoozeUntil, setBenchmarks,
 } from './store.js';
 import { toISODate, dayStatus, completeDay, dateChangeNeedsConfirm } from './progress.js';
 import { createSession, createCues, wakeLock, planStart, freshStartedOn, MAX_TICK_GAP_MS } from './player.js';
@@ -71,13 +71,9 @@ function currentPlan() {
 // Reset, import and undo are deliberate replacements: they skip the merge and set resetAt,
 // which makes every older copy lose (see mergeStates in store.js).
 
-let lastSyncAt = state.updatedAt;
-
-function nextStamp(prev) {
-  const t = Date.now();
-  const p = prev ? Date.parse(prev) : 0;
-  return new Date(t > p ? t : p + 1).toISOString();
-}
+// The save cycle itself (sync, stamp, merge, replace) lives in store.js as syncTab/saveTab, so
+// the tests run it with two simulated tabs; this file only keeps the tab's place.
+let lastSync = syncToken(state);
 
 // A workout running in this tab owns the saved session slot.
 function keepLiveSession(prev, next) {
@@ -88,20 +84,19 @@ function keepLiveSession(prev, next) {
 
 // Re-read storage and merge it in. True if anything came in.
 function syncFromStorage() {
-  const theirs = peek(PROGRAM);
-  const r = reconcile(state, theirs, lastSyncAt);
-  if (!r.changed) return false;
-  state = keepLiveSession(state, r.state);
-  lastSyncAt = theirs.updatedAt;
-  return true;
+  const tab = { state, lastSync };
+  const changed = syncTab(tab, PROGRAM, undefined, keepLiveSession);
+  state = tab.state;
+  lastSync = tab.lastSync;
+  return changed;
 }
 
-function persist({ replace = false } = {}) {
-  if (!replace) syncFromStorage();
-  state.updatedAt = nextStamp(state.updatedAt);
-  if (replace) state.resetAt = state.updatedAt;
-  if (save(state)) lastSyncAt = state.updatedAt;
-  else toast('Could not save on this device. Export a backup from Settings.');
+function persist({ replace = false, next = null } = {}) {
+  const tab = { state, lastSync };
+  const ok = saveTab(tab, PROGRAM, undefined, { replace, next, keep: keepLiveSession });
+  state = tab.state;
+  lastSync = tab.lastSync;
+  if (!ok) toast('Could not save on this device. Export a backup from Settings.');
 }
 
 // One-shot Settings messages: shown after the change that set them, cleared by the next change.
@@ -152,7 +147,7 @@ function render({ focus = false, keepFocus = false } = {}) {
   }
   // The player is the whole screen: no site header, nav or footer (it has its own top line).
   document.body.classList.toggle('is-playing', name === 'player' && !!live);
-  if (name === 'settings') extra = { undoImport: hasBeforeImport() };
+  if (name === 'settings') extra = { undoImport: undoState() };
   const key = keepFocus ? focusKey() : null;
   pendingRender = false;
   let html;
@@ -553,7 +548,7 @@ function saveNotes(n, text, form) {
 // no redraw). The Save button still validates and reports.
 function autosaveBench(n, form) {
   if (!state.days[n] || !PROGRAM.benchmarkDays.includes(n)) return;
-  const row = { ...(state.benchmarks[n] || {}) };
+  const values = {};
   const draft = {};
   const clean = [];
   for (const b of PROGRAM.benchmarks) {
@@ -562,13 +557,13 @@ function autosaveBench(n, form) {
     const raw = input.value.trim();
     draft[b.id] = raw;
     if (input.validity && input.validity.badInput) continue;
-    if (raw === '') { delete row[b.id]; clean.push(input); } else if (/^\d{1,3}$/.test(raw)) { row[b.id] = Number(raw); clean.push(input); }
+    const had = typeof (state.benchmarks[n] || {})[b.id] === 'number';
+    if (raw === '') { if (had) values[b.id] = null; clean.push(input); } else if (/^\d{1,3}$/.test(raw)) { values[b.id] = Number(raw); clean.push(input); }
   }
   ui.benchDraft = draft;
-  const benchmarks = { ...state.benchmarks };
-  if (Object.keys(row).length) benchmarks[n] = row; else delete benchmarks[n];
-  if (JSON.stringify(benchmarks[n] || null) !== JSON.stringify(state.benchmarks[n] || null)) {
-    state.benchmarks = benchmarks;
+  const next = setBenchmarks(state, n, values);
+  if (JSON.stringify(next.benchmarks[n]) !== JSON.stringify(state.benchmarks[n] || {})) {
+    state.benchmarks = next.benchmarks;
     persist();
     markFresh();
   }
@@ -586,15 +581,14 @@ function saveBench(n, form) {
     const raw = input.value.trim();
     draft[b.id] = raw;
     if ((input.validity && input.validity.badInput) || (raw !== '' && !/^\d{1,3}$/.test(raw))) bad = bad || b;
-    else if (raw !== '') row[b.id] = Number(raw);
+    else row[b.id] = raw === '' ? null : Number(raw); // empty clears (null, so the clear merges)
   }
   if (bad) { benchError(bad, draft); return; }
   ui.benchDraft = null;
-  const benchmarks = { ...state.benchmarks };
-  if (Object.keys(row).length) benchmarks[n] = row; else delete benchmarks[n];
-  state.benchmarks = benchmarks;
+  state.benchmarks = setBenchmarks(state, n, row).benchmarks;
+  const kept = Object.values(row).filter((v) => typeof v === 'number').length;
   ui.benchError = null;
-  ui.benchOk = Object.keys(row).length ? `Saved ${Object.keys(row).length} of ${PROGRAM.benchmarks.length} results.` : 'Results cleared.';
+  ui.benchOk = kept ? `Saved ${kept} of ${PROGRAM.benchmarks.length} results.` : 'Results cleared.';
   persist();
   markFresh();
   render({ keepFocus: true });
@@ -713,13 +707,22 @@ function replaceState(next) {
   dropLive();
   practiceSession = null;
   playerSlot = 'real';
-  state = next;
-  persist({ replace: true });
+  persist({ replace: true, next });
+}
+
+// Undo import: offered while no day has been finished since the import (store.undoImportAvailable).
+// Once one has, the safety copy is dropped so it can never wipe that work. Returns the summary
+// of what Undo would restore, or null.
+function undoState() {
+  const stash = readBeforeImport(PROGRAM);
+  if (!stash) return null;
+  if (!undoImportAvailable(stash, state)) { clearBeforeImport(); return null; }
+  return { restore: backupSummary(PROGRAM, stash.state), asking: !!ui.undoAsk };
 }
 
 function confirmImport() {
   if (!pendingImport) return;
-  if (!stashBeforeImport(state)) {
+  if (!stashBeforeImport(state, undefined, pendingImport.state)) {
     ui = { importError: 'Could not keep a copy of your current progress on this device' };
     pendingImport = null;
     render({ keepFocus: true });
@@ -734,9 +737,14 @@ function confirmImport() {
 }
 
 function undoImport() {
-  const prev = readBeforeImport(PROGRAM);
-  if (!prev) { ui = { importError: 'There is no import to undo' }; render({ keepFocus: true }); return; }
-  replaceState(prev);
+  const stash = readBeforeImport(PROGRAM);
+  if (!stash || !undoImportAvailable(stash, state)) {
+    clearBeforeImport();
+    ui = { importError: 'There is no import to undo' };
+    render({ keepFocus: true });
+    return;
+  }
+  replaceState(stash.state);
   clearBeforeImport();
   ui = { importOk: 'Import undone. Your previous progress is back.' };
   render({ keepFocus: true });
@@ -806,7 +814,17 @@ const ACTIONS = {
     render();
     main.querySelector('input[name="import"]')?.focus();
   },
-  'import-undo': undoImport,
+  'import-undo': () => {
+    ui = { undoAsk: true };
+    render({ keepFocus: true });
+    main.querySelector('[data-act="import-undo-confirm"]')?.focus();
+  },
+  'import-undo-confirm': undoImport,
+  'import-undo-cancel': () => {
+    ui = {};
+    render({ keepFocus: true });
+    main.querySelector('[data-act="import-undo"]')?.focus();
+  },
   'reset-arm': () => { ui = { resetArmed: true }; render({ keepFocus: true }); main.querySelector('[data-act="reset-cancel"]')?.focus(); },
   'reset-cancel': () => { ui = {}; render(); main.querySelector('[data-act="reset-arm"]')?.focus(); },
   'reset-confirm': () => {
