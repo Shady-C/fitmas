@@ -1,0 +1,343 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { PROGRAM } from '../js/program.js';
+import { buildPlan, exerciseById } from '../js/plan.js';
+import { defaultState } from '../js/store.js';
+import * as views from '../js/views.js';
+
+const P = PROGRAM;
+const DATES = ['2026-11-28', '2026-12-01', '2026-12-08', '2026-12-30', '2027-01-02'];
+const at = (iso, h = 9) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d, h, 30); };
+
+function busyState() {
+  const s = defaultState(P, 12345);
+  const rec = (iso, late = false, swaps = {}, notes = '') => ({ completedAt: new Date(`${iso}T07:15:00`).toISOString(), late, swaps, notes });
+  s.days[1] = rec('2026-12-01');
+  s.days[2] = rec('2026-12-02', false, { s0: 1 });
+  s.days[3] = rec('2026-12-05', true);
+  s.days[4] = rec('2026-12-04', false, {}, '<script>alert(1)</script> & "quotes"');
+  s.days[5] = rec('2026-12-05', false, { h1: 1, s3: 1 });
+  s.days[6] = rec('2026-12-06');
+  s.pendingSwaps = { 8: { s1: 1, h0: 1 } };
+  s.benchmarks = { 1: { pushups: 10, squats: 30, plank: 45, deepSquat: 30 }, 15: { pushups: 14, squats: 28, plank: 60 } };
+  s.session = { day: 8, index: 3, remaining: 12, startedOn: '2026-12-08', practice: false };
+  s.settings.voice = 'clean';
+  return s;
+}
+
+const ROUTES = [
+  ['today'], ['calendar'], ['progress'], ['settings'], ['player'], ['done'], ['story'], ['day', 'x'], ['day', '31'],
+  ...Array.from({ length: 30 }, (_, i) => ['day', String(i + 1)]),
+];
+const BAD = /undefined|NaN|\[object Object\]/;
+
+for (const [label, make] of [['fresh', () => defaultState(P, 777)], ['busy', busyState]]) {
+  for (const iso of DATES) {
+    test(`every view renders cleanly: ${label} state on ${iso}`, () => {
+      const state = make();
+      const plan = buildPlan(P, state.seed);
+      for (const [name, param] of ROUTES) {
+        for (const ui of [{}, { resetArmed: true, importError: 'Not a Fitmas backup', dateMsg: 'Saved' }]) {
+          const ctx = views.makeCtx({ program: P, state, now: at(iso), param: param ?? null, plan, ui });
+          const html = views[name](ctx);
+          assert.equal(typeof html, 'string', `${name}/${param}`);
+          assert.ok(html.length > 100, `${name}/${param} is too short`);
+          const m = html.match(BAD);
+          assert.equal(m, null, `${name}/${param} on ${iso} contains ${m && m[0]}`);
+          assert.ok(!html.includes('<script'), `${name}/${param} leaked unescaped notes`);
+        }
+      }
+    });
+  }
+}
+
+test('locked days never reveal their exercises', () => {
+  const state = defaultState(P, 4242);
+  const plan = buildPlan(P, state.seed);
+  const ctx = views.makeCtx({ program: P, state, now: at('2026-12-08'), param: '20', plan });
+  const html = views.day(ctx);
+  assert.match(html, /locked/i);
+  for (const id of [...plan[19].strength, ...plan[19].hiit]) {
+    assert.ok(!html.includes(exerciseById(P, id).name), `day 20 leaked ${id}`);
+  }
+});
+
+test('today shows the date-appropriate state', () => {
+  const state = busyState();
+  const plan = buildPlan(P, state.seed);
+  const render = (iso) => views.today(views.makeCtx({ program: P, state, now: at(iso), plan }));
+  assert.match(render('2026-11-28'), /Starts in/);
+  assert.match(render('2026-11-28'), /Practice run/);
+  assert.match(render('2026-12-08'), /Resume workout/);
+  assert.match(render('2026-12-08'), /Day 7 is missed/);
+  assert.match(render('2026-12-06'), /Door 6 open/);
+  assert.match(render('2027-01-02'), /Challenge complete/);
+});
+
+test('pending swaps show as used on the run sheet', () => {
+  const state = busyState();
+  state.session = { ...state.session, index: 0, remaining: null }; // created, Go not pressed yet
+  const plan = buildPlan(P, state.seed);
+  const html = views.today(views.makeCtx({ program: P, state, now: at('2026-12-08'), plan }));
+  assert.equal((html.match(/aria-disabled="true"/g) || []).length, 2);
+  assert.equal((html.match(/data-act="swap"/g) || []).length, 7);
+});
+
+test('swaps lock once a session for that day is past its first segment', () => {
+  const state = busyState(); // session for day 8 at index 3
+  const plan = buildPlan(P, state.seed);
+  const html = views.today(views.makeCtx({ program: P, state, now: at('2026-12-08'), plan }));
+  assert.equal((html.match(/aria-disabled="true"/g) || []).length, 7);
+  assert.equal((html.match(/>Locked</g) || []).length, 5);
+  assert.ok(views.swapsLocked(state, 8));
+  assert.ok(!views.swapsLocked(state, 7));
+  // Started but still in the first segment (Go pressed, then paused) is locked too.
+  assert.ok(views.swapsLocked({ ...state, session: { ...state.session, index: 0, remaining: 21.5 } }, 8));
+  assert.ok(!views.swapsLocked({ ...state, session: { ...state.session, index: 0, remaining: null } }, 8));
+  assert.ok(!views.swapsLocked({ ...state, session: { ...state.session, practice: true } }, 8));
+});
+
+test('starting another day while one is in progress asks first, inline', () => {
+  const state = busyState(); // day 8 session in progress
+  const plan = buildPlan(P, state.seed);
+  const html = views.day(views.makeCtx({ program: P, state, now: at('2026-12-08'), param: '7', plan, ui: { replaceAsk: { day: 7, other: 8 } } }));
+  assert.match(html, /Day 8 is in progress/);
+  assert.match(html, /data-act="start-replace" data-day="7"/);
+  assert.match(html, /data-act="start-cancel"/);
+  const plain = views.day(views.makeCtx({ program: P, state, now: at('2026-12-08'), param: '7', plan }));
+  assert.doesNotMatch(plain, /start-replace/);
+});
+
+test('locked doors say their visible date in the aria-label', () => {
+  const state = busyState();
+  const html = views.calendar(views.makeCtx({ program: P, state, now: at('2026-12-08') }));
+  for (const m of html.matchAll(/aria-label="([^"]+)"[^>]*>\s*<b>\d+<\/b><span class="door-info">(?:<i[^<]*<\/i>)?<small>(Dec \d+)<\/small>/g)) {
+    assert.ok(m[1].includes(m[2]), `${m[1]} lacks ${m[2]}`);
+  }
+  assert.match(html, /aria-label="Day 9, Wed Dec 9: locked"/);
+});
+
+test('settings sets the start date with an explicit form and a bounded input', () => {
+  const html = views.settings(views.makeCtx({ program: P, state: busyState(), now: at('2026-12-08') }));
+  assert.match(html, /<form class="controls" data-form="startdate">/);
+  assert.match(html, /min="2026-01-01" max="2030-12-31"/);
+  assert.match(html, /type="submit"[^>]*>Set date</);
+});
+
+test('calendar has 30 labelled doors with visible status text', () => {
+  const state = busyState();
+  const html = views.calendar(views.makeCtx({ program: P, state, now: at('2026-12-08') }));
+  assert.equal((html.match(/class="door-tile /g) || []).length, 30);
+  assert.equal((html.match(/aria-label="Day \d+,/g) || []).length, 30);
+  assert.match(html, /<small>Late<\/small>/);
+  assert.match(html, /<small>Missed<\/small>/);
+  assert.match(html, /<small>Today<\/small>/);
+  assert.match(html, /<small>Dec 9<\/small>/);
+});
+
+test('coach lines are deterministic per day and context, and fill placeholders', () => {
+  const state = busyState();
+  const a = views.makeCtx({ program: P, state, now: at('2026-12-08') });
+  const b = views.makeCtx({ program: P, state, now: at('2026-12-08', 20) });
+  for (const k of Object.keys(P.coach.clean)) {
+    assert.equal(a.coach(k), b.coach(k));
+    assert.doesNotMatch(a.coach(k), /\{\w+\}/);
+  }
+  const filled = P.coach.clean.locked.map((l) => l.replace('{day}', '8'));
+  assert.ok(filled.includes(a.coach('locked')), 'uses the selected (clean) voice');
+});
+
+// ---------- player, done, story (Task 4) ----------
+
+import { sessionTimeline, progressModel, freshAwards, mmss } from '../js/views-session.js';
+
+const sessionCtx = (state, iso, param = null, ui = {}) => views.makeCtx({ program: P, state, now: at(iso), param, plan: buildPlan(P, state.seed), ui });
+const clean = (html, label) => {
+  const m = html.match(BAD);
+  assert.equal(m, null, `${label} contains ${m && m[0]}`);
+  assert.ok(!html.includes('<script'), `${label} leaked unescaped notes`);
+};
+
+function scenarios() {
+  const active = defaultState(P, 31337);
+  active.session = { day: 8, index: 0, remaining: null, startedOn: '2026-12-08', practice: false };
+
+  const paused = busyState();
+  paused.session = { day: 8, index: 9, remaining: 7.3, startedOn: '2026-12-08', practice: false };
+
+  const practice = defaultState(P, 99);
+  practice.session = { day: 1, index: 2, remaining: 11, startedOn: '2026-11-28', practice: true };
+
+  const makeup = busyState();
+  makeup.session = { day: 7, index: 0, remaining: null, startedOn: '2026-12-08', practice: false };
+
+  const bench = busyState();
+  bench.days[15] = { completedAt: new Date('2026-12-15T18:00:00').toISOString(), late: false, swaps: { s2: 1, h0: 1 }, notes: '' };
+  bench.session = null;
+
+  return [
+    ['active session', active, '2026-12-08'],
+    ['paused snapshot', paused, '2026-12-08'],
+    ['practice session', practice, '2026-11-28'],
+    ['make-up session', makeup, '2026-12-08'],
+    ['benchmark day done', bench, '2026-12-15'],
+  ];
+}
+
+const PLAYER_UI = [{}, { player: { status: 'running' } }, { player: { status: 'paused' } },
+  { player: { status: 'running', confirmQuit: true } }, { player: { status: 'running', flash: true } }];
+
+test('player renders every segment of a session in every state without junk', () => {
+  for (const [label, state, iso] of scenarios()) {
+    if (!state.session) continue;
+    const tl = sessionTimeline(sessionCtx(state, iso), state.session.day);
+    assert.equal(tl.reduce((a, s) => a + s.seconds, 0), 1200);
+    for (let index = 0; index < tl.length; index++) {
+      for (const remaining of [null, tl[index].seconds / 2, 0.4]) {
+        const st = { ...state, session: { ...state.session, index, remaining } };
+        for (const ui of PLAYER_UI) {
+          const html = views.player(sessionCtx(st, iso, null, ui));
+          clean(html, `player ${label} #${index}`);
+          assert.equal((html.match(/aria-live=/g) || []).length, 1, 'one live region');
+          assert.match(html, /<div class="pl-live" data-part="live" aria-live="polite">/);
+          assert.doesNotMatch(html, /class="timer"[^>]*aria-live/, 'the timer is not a live region');
+          assert.match(html, /data-act="pl-toggle"/);
+          assert.match(html, /data-act="pl-back"/);
+          assert.match(html, /data-act="pl-skip"/);
+        }
+      }
+    }
+  }
+});
+
+test('player states read clearly: ready, running, paused, quit confirm, rest, practice, make-up', () => {
+  const [[, active], [, paused], [, practice], [, makeup]] = scenarios();
+  const ready = views.player(sessionCtx(active, '2026-12-08'));
+  assert.match(ready, />Go<span/);
+  assert.match(ready, /Ready · Warm-up/);
+  assert.match(ready, /is-work/);
+  assert.match(ready, /Day 8 of 30/);
+
+  const resume = views.player(sessionCtx(paused, '2026-12-08'));
+  assert.match(resume, />Resume<span/, 'a saved snapshot offers Resume');
+
+  const p = views.player(sessionCtx(paused, '2026-12-08', null, { player: { status: 'paused' } }));
+  assert.match(p, /Paused · /);
+  assert.match(p, /class="pl-paused"/);
+  assert.match(p, /is-paused/);
+  const pauseLines = P.coach.clean.pause;
+  assert.ok(pauseLines.some((l) => p.includes(views.esc(l))), 'uses a pause coach line');
+
+  const run = views.player(sessionCtx(paused, '2026-12-08', null, { player: { status: 'running' } }));
+  assert.match(run, />Pause<span/);
+  const tl = sessionTimeline(sessionCtx(paused, '2026-12-08'), 8);
+  const restAt = tl.findIndex((s) => s.kind === 'rest');
+  const rest = views.player(sessionCtx({ ...paused, session: { ...paused.session, index: restAt, remaining: null } }, '2026-12-08', null, { player: { status: 'running' } }));
+  assert.match(rest, /is-rest/);
+  assert.match(rest, /<h1 class="pl-name">Rest<\/h1>/);
+  assert.ok(rest.includes(views.esc(tl[restAt + 1].name)), 'rest shows the next exercise');
+
+  const q = views.player(sessionCtx(paused, '2026-12-08', null, { player: { status: 'paused', confirmQuit: true } }));
+  assert.match(q, /data-act="pl-keep"/);
+  assert.match(q, /data-act="pl-quit-confirm"/);
+  assert.ok(P.coach.clean.quit.some((l) => q.includes(views.esc(l))), 'uses a quit coach line');
+
+  const pr = views.player(sessionCtx(practice, '2026-11-28'));
+  assert.match(pr, /Practice run · Day 1 · not recorded/);
+
+  const mk = views.player(sessionCtx(makeup, '2026-12-08'));
+  assert.match(mk, /make-up/);
+  assert.ok(P.coach.clean.makeup.some((l) => mk.includes(views.esc(l.replace('{day}', '7')))), 'make-up coach line');
+
+  const none = views.player(sessionCtx(defaultState(P, 5), '2026-12-08'));
+  assert.match(none, /No workout running/);
+});
+
+test('player coach line is stable per segment and changes between segments', () => {
+  const [, [, paused]] = scenarios();
+  const ui = { player: { status: 'running' } };
+  const line = (index) => {
+    const html = views.player(sessionCtx({ ...paused, session: { ...paused.session, index } }, '2026-12-08', null, ui));
+    return html.match(/<blockquote><p>(.*?)<\/p>/)[1];
+  };
+  assert.equal(line(5), line(5));
+  const seen = new Set([4, 6, 8, 10, 12, 14, 16, 18].map(line));
+  assert.ok(seen.size > 1, 'lines vary across segments');
+});
+
+test('progress model covers the whole workout and the four blocks', () => {
+  const [[, active]] = scenarios();
+  const tl = sessionTimeline(sessionCtx(active, '2026-12-08'), 8);
+  const start = progressModel(tl, 0, tl[0].seconds);
+  assert.equal(start.total, 1200);
+  assert.equal(start.left, 1200);
+  assert.deepEqual(start.blocks.map((b) => [b.id, b.seconds]), [['warmup', 120], ['strength', 600], ['hiit', 240], ['mobility', 240]]);
+  const mid = progressModel(tl, 4, tl[4].seconds);
+  assert.equal(mid.left, 1080);
+  assert.equal(mid.blocks[0].fill, 1);
+  assert.equal(mid.blocks[1].fill, 0);
+  assert.equal(progressModel(tl, tl.length - 1, 0, true).left, 0);
+  assert.equal(mmss(1200), '20:00');
+  assert.equal(mmss(24.2), '00:25');
+  assert.equal(mmss(0), '00:00');
+});
+
+test('done and story render for finished, late and benchmark days, and refuse unfinished ones', () => {
+  const [, , , , [, bench]] = scenarios();
+  for (const [n, iso] of [[1, '2026-12-08'], [3, '2026-12-08'], [4, '2026-12-08'], [15, '2026-12-15'], [8, '2026-12-08'], [30, '2027-01-02']]) {
+    for (const ui of [{}, { benchError: 'Bad', notesOk: 'Notes saved.', benchDraft: { pushups: '1234', squats: '"><script>x</script>' } }, { benchOk: 'Saved' }]) {
+      for (const name of ['done', 'story']) {
+        const html = views[name](sessionCtx(bench, iso, String(n), ui));
+        clean(html, `${name}/${n}`);
+        assert.ok(html.length > 100);
+      }
+    }
+  }
+  const unfinished = views.done(sessionCtx(bench, '2026-12-08', '8'));
+  assert.match(unfinished, /Day 8 isn't finished/);
+  assert.match(unfinished, /href="#day\/8"/);
+
+  const late = views.done(sessionCtx(bench, '2026-12-08', '3'));
+  assert.match(late, /Day 3, made up\./);
+  assert.ok(P.coach.clean.makeup.some((l) => late.includes(views.esc(l.replace('{day}', '3')))), 'late days use the make-up line');
+  assert.doesNotMatch(late, /data-form="bench"/, 'no benchmark form on a normal day');
+  assert.match(late, /href="#story\/3"/);
+
+  const notes = views.done(sessionCtx(bench, '2026-12-08', '4'));
+  assert.match(notes, /&lt;script&gt;alert\(1\)&lt;\/script&gt; &amp; &quot;quotes&quot;<\/textarea>/);
+
+  const b15 = views.done(sessionCtx(bench, '2026-12-15', '15'));
+  assert.match(b15, /data-form="bench"/);
+  for (const b of P.benchmarks) assert.ok(b15.includes(views.esc(b.how)), `shows how-to for ${b.id}`);
+  assert.match(b15, /name="bench-pushups"[^>]*value="14"/, 'pre-filled from saved results');
+  assert.match(b15, /name="bench-deepSquat"[^>]*value=""/);
+  assert.match(b15, /min="0" max="999" step="1"/);
+  assert.match(b15, /2 swaps: Push, Interval A/);
+
+  const draft = views.done(sessionCtx(bench, '2026-12-15', '15', { benchError: 'Bad', benchDraft: { pushups: '1234', squats: '' } }));
+  assert.match(draft, /name="bench-pushups"[^>]*value="1234"/, 'a rejected entry keeps what was typed');
+  assert.match(draft, /name="bench-squats"[^>]*value=""/);
+
+  const story = views.story(sessionCtx(bench, '2026-12-15', '15'));
+  assert.match(story, /<canvas class="story" width="1080" height="1920"/);
+  assert.match(story, /data-act="story-download"/);
+  assert.match(story, /data-act="story-share" hidden/);
+  assert.match(story, /fitmas-day-15\.png/);
+});
+
+test('done calls out newly earned badges and ranks until they are marked seen', () => {
+  const state = busyState();
+  const fresh = freshAwards(P, state, at('2026-12-08'));
+  const ids = fresh.map((a) => a.id);
+  assert.ok(ids.includes('first-door'));
+  assert.ok(ids.includes('rank-0'), 'Foundation rank (days 1-5 done)');
+  const html = views.done(sessionCtx(state, '2026-12-08', '6'));
+  assert.match(html, /Just earned/);
+  assert.match(html, /New rank/);
+  assert.match(html, /New badge/);
+  const seen = { ...state, badgesSeen: ids };
+  assert.equal(freshAwards(P, seen, at('2026-12-08')).length, 0);
+  assert.doesNotMatch(views.done(sessionCtx(seen, '2026-12-08', '6')), /Just earned/);
+  const pinned = views.done(sessionCtx(seen, '2026-12-08', '6', { fresh: { day: 6, list: fresh } }));
+  assert.match(pinned, /Just earned/, 'app-captured list survives re-renders after marking seen');
+});
