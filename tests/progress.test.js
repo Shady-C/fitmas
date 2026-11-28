@@ -97,7 +97,7 @@ test('completeDay on an already completed day still clears the session', () => {
 });
 
 test('light-discipline is false with no light days', () => {
-  assert.equal(badge(withDays([6]), 'light-discipline'), true);
+  assert.equal(badge(withDays([6, 12, 18, 24]), 'light-discipline'), true);
   assert.equal(badges({ ...P, lightDays: [] }, withDays([6]), at(12, 31)).find((b) => b.id === 'light-discipline').earned, false);
 });
 
