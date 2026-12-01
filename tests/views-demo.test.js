@@ -163,6 +163,8 @@ test('How to sheet: no data at all shows the name, the cue and a plain line', ()
     if (data === null) assert.match(html, /No demo for this move yet\./);
     else assert.match(html, /Loading the demo/);
     assert.doesNotMatch(html, /<video|<ol|undefined|null/);
+    // The status line comes before the cue, so the cue does not jump when the data lands.
+    assert.ok(html.indexOf('role="status"') > 0 && html.indexOf('role="status"') < html.indexOf('Fitmas cue'), 'status before the cue');
   }
   assert.match(howToSheet(moveByRef(P, 'ex:shadowboxing'), null, {}), /No demo for this move yet\./);
 });
@@ -199,6 +201,7 @@ test('How to sheet: body order, one boxed note, cue in a coach block', () => {
     assert.doesNotMatch(sec[1], /\bcard\b/);
   }
   assert.match(html, /<figure class="coach[^"]*">(?:(?!<\/figure>).)*Fitmas cue(?:(?!<\/figure>).)*<\/figure>/s);
+  assert.match(html, /<h3 class="sr-only">Fitmas cue<\/h3><span class="chip chip-solid" aria-hidden="true">Fitmas cue<\/span>/);
 });
 
 test('How to sheet: the clip has controls in every mode, autoplay only in normal mode', () => {

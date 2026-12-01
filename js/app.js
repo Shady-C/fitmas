@@ -187,6 +187,7 @@ function scheduleRunSheetRefresh() {
   runSheetTimer = setTimeout(refreshRunSheet, 120);
 }
 function refreshRunSheet() {
+  if (pendingRender || formBusy()) return; // a full render is owed and will draw the chips
   const { name, param } = route();
   if (name !== 'today' && name !== 'day') return;
   const old = main.querySelectorAll('.runsheet .move-main');
@@ -241,17 +242,21 @@ function drawHowto() {
   howto.html = html;
   const scroll = dialog.firstElementChild ? dialog.firstElementChild.scrollTop : 0;
   // Decide where focus goes BEFORE the old content is thrown away: if it was inside the sheet, put it
-  // back on the equivalent control (same position among the focusable ones, else Close).
+  // back on the same control by identity (credit link, video), else at the same position among the
+  // focusable ones, else Close.
   const focusables = () => [...dialog.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),video[controls],[tabindex]:not([tabindex="-1"])')];
   const active = document.activeElement;
   const inside = dialog.contains(active);
   const wasClose = inside && active.matches('[data-howto-close]');
+  const kind = !inside ? '' : active.matches('.howto-credit a') ? '.howto-credit a' : active.matches('video') ? 'video' : '';
   const index = inside ? focusables().indexOf(active) : -1;
   dialog.innerHTML = html;
   dialog.firstElementChild.scrollTop = scroll;
   if (inside || dialog.open) {
     const close = dialog.querySelector('[data-howto-close]');
-    const target = inside && !wasClose && index >= 0 ? focusables()[index] || close : close;
+    const target = (kind && dialog.querySelector(kind))
+      || (inside && !wasClose && index >= 0 ? focusables()[index] : null)
+      || close;
     target?.focus({ preventScroll: true });
   }
 }

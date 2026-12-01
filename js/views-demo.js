@@ -43,11 +43,11 @@ const plain = (title, items) => `<section class="howto-list"><h3>${title}</h3>${
 // move's name, then the body. data: object, null (no demo), or undefined (still loading).
 export function howToSheet(move, data, { still = false, loading = false } = {}) {
   const frame = (bodyHtml) => sheet({ kicker: 'How to', title: move.name, titleId: 'howto-title', closeAttr: 'data-howto-close', bodyHtml });
-  const cue = `<figure class="coach coach-compact howto-cue"><figcaption>${chip('Fitmas cue', 'solid')}</figcaption><blockquote><p>${esc(move.cue)}</p></blockquote></figure>`;
+  const cue = `<figure class="coach coach-compact howto-cue"><figcaption><h3 class="sr-only">Fitmas cue</h3><span class="chip chip-solid" aria-hidden="true">Fitmas cue</span></figcaption><blockquote><p>${esc(move.cue)}</p></blockquote></figure>`;
   const credit = '<p class="howto-credit">Exercise info and clips: <a href="https://exerciseapi.dev" rel="noopener" target="_blank">exerciseapi.dev</a></p>';
   if (!data) {
     const msg = loading && data === undefined ? 'Loading the demo…' : 'No demo for this move yet.';
-    return frame(`<div class="howto-body">${cue}<p class="howto-none" role="status">${msg}</p></div>`);
+    return frame(`<div class="howto-body"><p class="howto-none" role="status">${msg}</p>${cue}</div>`);
   }
   const v = demoView(data);
   const out = [];

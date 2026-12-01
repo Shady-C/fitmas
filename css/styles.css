@@ -159,7 +159,11 @@ a.nextdoor:hover{background:var(--pine-tint)}
 .move-name{display:block;font-weight:700;font-size:var(--t-title);line-height:1.25}
 /* With exercise demos on, the name opens its "How to" sheet. */
 .move-howto{display:inline-flex;align-items:center;vertical-align:middle;min-height:var(--tap);margin-block:calc(-1 * var(--space-1));padding:0;border:0;background:none;text-align:left;text-decoration:none;color:inherit;touch-action:manipulation;-webkit-user-select:none;user-select:none}
-.move-howto+.chip{margin-left:var(--space-2);vertical-align:middle}
+.move-main{min-width:0;display:flex;flex-wrap:wrap;align-items:center;column-gap:var(--space-2)}
+.move-main>.move-pattern,.move-main>.move-meta{flex-basis:100%}
+.move-howto{flex:0 1 auto;min-width:0}
+.move-howto:has(+.chip){max-width:calc(100% - 4.25rem)}
+.move-howto+.chip{flex-shrink:0;white-space:nowrap}
 .move-howto:active{color:var(--cranberry-deep)}
 @media (hover:hover) and (pointer:fine){.move-howto:hover{color:var(--cranberry-deep)}}
 .move-meta{display:block;font-size:var(--t-small);color:var(--muted)}
@@ -475,12 +479,18 @@ html:has(dialog[open]){overflow:hidden}
 .howto-body>*+*{margin-top:var(--space-6)}
 .howto-clip{margin:0;width:100%;aspect-ratio:var(--ar,1.7778);border-radius:var(--radius);overflow:hidden;background:var(--pine-soft)}
 .howto-clip video{display:block;width:100%;height:100%;object-fit:cover}
+/* Landscape phone: the clip with its controls must fit the visible body, so it is sized by height. */
+@media (max-height:500px){
+  .howto-clip{width:min(100%,calc((100vh - 11rem) * var(--ar,1.7778)));width:min(100%,calc((100dvh - 11rem) * var(--ar,1.7778)));margin-inline:auto}
+}
 .howto-body>.howto-shows{margin-top:var(--space-2)}
 .howto-shows,.howto-muscles{font-size:var(--t-small)}
 .howto-shows{color:var(--muted)}
 .howto-muscles b,.howto-note b{margin-right:var(--space-1)}
 .howto-body h3{margin-bottom:var(--space-2);font-size:var(--t-title);color:var(--pine)}
 .howto-body :is(p,li){text-wrap:pretty}
+/* Prose stays readable on the wide desk card. */
+.howto-body>:is(p,section){max-width:68ch}
 .howto-steps ol,.howto-list ul{margin:0;padding-left:var(--space-5)}
 .howto-steps li+li,.howto-list li+li{margin-top:var(--space-1)}
 .howto-safety p{margin:0}

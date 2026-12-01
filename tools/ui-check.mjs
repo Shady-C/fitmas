@@ -653,6 +653,56 @@ check('sheet-close-reach', { viewports: ['phone'], state: 'busy', demos: true, r
     assert.ok(c.w >= 44 && c.h >= 44, `Close is ${c.w}x${c.h}`);
   });
 
+// The Demo chip sits beside the name's first line, never on a line of its own, and no row grows tall.
+check('demo-chip-beside-name', { viewports: ['phone', [320, 568]], state: 'busy', demos: true, route: 'today' },
+  async (page) => {
+    await page.waitForSelector('.runsheet .move-howto + .chip-line');
+    const rows = await page.evaluate(() => [...document.querySelectorAll('.runsheet .move')].map((li) => {
+      const b = li.querySelector('button.move-howto');
+      const c = li.querySelector('.chip-line');
+      const rb = b?.getBoundingClientRect();
+      const rc = c?.getBoundingClientRect();
+      return { name: b?.textContent.replace(': how to', '').trim(), h: li.getBoundingClientRect().height, bt: rb?.top, bb: rb?.bottom, br: rb?.right, bl: rb?.left, ct: rc?.top, cl: rc?.left, cb: rc?.bottom, rem: parseFloat(getComputedStyle(document.documentElement).fontSize) };
+    }));
+    const withChip = rows.filter((r) => r.ct !== undefined);
+    assert.ok(withChip.length >= 10, `only ${withChip.length} rows carry a chip`);
+    for (const r of withChip) {
+      assert.ok(r.ct >= r.bt - 1 && r.ct < r.bb - 1, `${r.name}: chip top ${r.ct} is outside the name's box ${r.bt}..${r.bb}`);
+      assert.ok(r.cl >= r.br - 1, `${r.name}: chip left ${r.cl} is inside the name (right edge ${r.br})`);
+    }
+    for (const r of rows) assert.ok(r.h <= 6 * r.rem, `${r.name}: row is ${r.h}px tall`);
+    const lefts = new Set(rows.filter((r) => r.bl !== undefined).map((r) => Math.round(r.bl)));
+    assert.equal(lefts.size, 1, `names do not share a left edge: ${[...lefts]}`);
+  });
+
+// Landscape phone: the clip with its controls fits in the sheet's visible body.
+check('sheet-clip-fits-landscape', { viewports: [[844, 390]], state: 'busy', demos: true, route: 'today' },
+  async (page) => {
+    await openHowto(page, false);
+    const r = await page.evaluate(() => {
+      const d = document.querySelector('dialog.howto[open]').getBoundingClientRect();
+      const v = document.querySelector('dialog.howto[open] video').getBoundingClientRect();
+      return { vb: v.bottom, db: d.bottom, vt: v.top, dt: d.top };
+    });
+    assert.ok(r.vt >= r.dt && r.vb <= r.db + 0.5, `video ${r.vt}..${r.vb} is not inside the dialog ${r.dt}..${r.db}`);
+  });
+
+// A stale cached answer is shown at once and redrawn when fresh data lands: focus on the credit link stays there.
+check('howto-keeps-focus-loaded', { viewports: ['desk'], state: 'busy', demos: true, route: 'today' }, async (page) => {
+  const cache = JSON.parse(await page.evaluate(() => localStorage.getItem('fitmas.demos.v1')));
+  cache.Jumping_Jacks = { at: 0, data: { ...cache.Jumping_Jacks.data, overview: 'Stale overview.' } };
+  await page.evaluate((c) => localStorage.setItem('fitmas.demos.v1', JSON.stringify(c)), cache);
+  await page.route(`${FAKE_ENDPOINT}/exercises/*`, async (r) => { await new Promise((ok) => setTimeout(ok, 2500)); await r.fallback(); });
+  await page.reload(); await page.waitForSelector('[data-nav][aria-current="page"]', { state: 'attached' });
+  await page.locator('[data-act="howto"]').first().click();
+  await page.locator('dialog.howto[open] .howto-overview').waitFor();
+  assert.match(await page.locator('.howto-overview').textContent(), /Stale/);
+  for (let i = 0; i < 6 && !(await page.evaluate(() => document.activeElement?.matches('.howto-credit a'))); i++) await page.keyboard.press('Tab');
+  assert.ok(await page.evaluate(() => document.activeElement?.matches('.howto-credit a')), 'could not tab to the credit');
+  await page.waitForFunction(() => !/Stale/.test(document.querySelector('.howto-overview')?.textContent || 'Stale'), null, { timeout: 8000 });
+  assert.ok(await page.evaluate(() => document.activeElement?.matches('.howto-credit a')), 'focus moved when fresh data redrew the sheet');
+});
+
 // ---------- Task 3: display font and type scale ----------
 
 // No rendered text is smaller than 11px: every element with its own visible text, and every ::before
