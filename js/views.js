@@ -625,14 +625,15 @@ function codeForm(c) {
 }
 
 // Email link (then the 6-digit code), and Google. Also on the Done screen for invited visitors.
-export function signInForms(ctx) {
+// keepCode: also show the code form once an email was sent (a reload after checking mail).
+export function signInForms(ctx, { keepCode = false } = {}) {
   const c = ctx.ui.cloud;
   const sent = ctx.ui.cloudSent ? '<p class="form-msg is-ok" role="status">Check your email for a sign-in link.</p>' : '';
   const elsewhere = c.linkElsewhere
     ? '<p class="form-msg is-error" role="alert">That link was opened in a different browser. Open it in the browser where you asked for it, or enter the code from the email.</p>' : '';
   return `<form class="controls" data-act="cloud-email"><label class="field grow"><span>Email</span><input type="email" name="email" autocomplete="email" value="${esc(c.lastEmail || '')}" required></label>
         <button type="submit" class="btn">Email me a link</button></form>
-      ${sent}${elsewhere}${ctx.ui.cloudSent || c.linkElsewhere ? codeForm(c) : ''}
+      ${sent}${elsewhere}${ctx.ui.cloudSent || c.linkElsewhere || (keepCode && c.lastEmail) ? codeForm(c) : ''}
       <div class="controls"><button type="button" class="btn outline" data-act="cloud-google">Continue with Google</button></div>`;
 }
 
@@ -818,12 +819,19 @@ export function join(ctx) {
     body = `<p class="kicker">${t} · Invite</p><h1>${name} invited you to ${t}.</h1>
       <p class="join-streak"><b>${line}</b>${done ? ` <span class="muted">${plural(done, 'day')} done.</span>` : ''}</p>
       ${pitch}<div class="controls">${btn('I’m in')}</div>
-      <p class="fine">Today is your Day 1, unless you already started. Sign in later to show up on ${name}’s board.</p>`;
+      <p class="fine">${ctx.ui.cloud && ctx.ui.cloud.user ? `Tap I’m in to join ${name}’s board.`
+    : `Today is your Day 1, unless you already started. Sign in later to show up on ${name}’s board.`}</p>`;
   } else {
     const loading = !inv;
     body = `<p class="kicker">${t} · Invite</p><h1>You’re invited to ${t}.</h1>
       <p${loading ? ' role="status"' : ''}>${loading ? 'Opening your invite…' : 'The invite details could not load right now. You can still join.'}</p>
       ${pitch}<div class="controls">${btn('I’m in')}</div>`;
+  }
+  // The sign-in link came back in a browser that did not ask for it: finish with the emailed code.
+  const c = ctx.ui.cloud;
+  if (c && !c.user && c.linkElsewhere && !(inv && inv.unknown)) {
+    body += `<p class="form-msg is-error" role="alert">That sign-in link was opened in a different browser. Enter the code from the email to sign in here.</p>
+      ${codeForm(c)}${ctx.ui.cloudMsg && ctx.ui.cloudMsg.error ? `<p class="form-msg is-error" role="alert">${esc(ctx.ui.cloudMsg.text)}</p>` : ''}`;
   }
   return page(`<div class="narrow stack joinview"${!inv ? ' aria-busy="true"' : ''}>${body}</div>`, 'joinpage');
 }

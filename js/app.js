@@ -7,7 +7,7 @@ import {
   stashBeforeImport, readBeforeImport, clearBeforeImport, undoImportAvailable, snoozeUntil, setBenchmarks,
   resetState, mergeStates,
 } from './store.js';
-import { createCloud, joinStart } from './cloud.js';
+import { createCloud, joinStart, validInvite } from './cloud.js';
 import { toISODate, dayStatus, completeDay, dateChangeNeedsConfirm } from './progress.js';
 import { createSession, createCues, wakeLock, planStart, freshStartedOn, MAX_TICK_GAP_MS } from './player.js';
 import { drawStory, storyBlob } from './story.js';
@@ -844,51 +844,59 @@ function copyInvite() {
 
 // ---------- invites (#join/<code>) ----------
 
-const INVITE_CODE = /^[A-Za-z0-9_-]{10,32}$/;
 let invite = null; // the #join page's invite: { code, loading } then { code, name, streak, daysDone } | { code, unknown } | { code, offline }
 
-// The code is remembered at once (before any sign-in completes), so a magic link that comes back
-// to #join/<code>, even in another browser, still gets the invite accepted. Malformed: no network.
+// Opening the page only previews (cloud.loadInvite); nothing is remembered until "I'm in".
 function inviteFor(code) {
-  if (!INVITE_CODE.test(code || '')) return { code: '', unknown: true };
+  if (!validInvite(code)) return { code: '', unknown: true };
   if (invite && invite.code === code) return invite.loading ? null : invite;
   invite = { code, loading: true };
-  cloud.rememberInvite(code);
-  cloud.invitePreview(code).then((row) => {
-    invite = row ? { code, name: row.display_name, streak: row.current_streak, daysDone: row.days_done } : { code, unknown: true };
-    if (row) cloud.rememberInvite(code, row.display_name); else cloud.forgetInvite(code);
-  }, () => { invite = { code, offline: true }; }).finally(() => {
+  cloud.loadInvite(code).then((inv) => {
+    invite = inv;
     const r = route();
     if (r.name === 'join' && r.param === code) refreshQuietly();
   });
   return null;
 }
 
-// "I'm in": a device with no progress starts today (joinStart). Signed in: accept now, in the
-// background (a failure leaves the code for the next sync). Your own code: accept_invite says false.
-function joinIn() {
+// An offline preview is tried again on coming back online, to the tab, or to the page.
+function retryInvite() {
+  if (!invite || !invite.offline) return;
+  invite = null;
+  if (route().name === 'join') refreshQuietly();
+}
+
+// The invite the #join page is showing, if the visitor can join it ("I'm in", or a sign-in code
+// typed on that page): { code, name } or null.
+function joinable() {
   const { name, param } = route();
-  if (name !== 'join') return;
+  if (name !== 'join' || !validInvite(param)) return null;
   const inv = invite && invite.code === param && !invite.loading ? invite : null;
+  return inv && inv.unknown ? null : { code: param, name: inv ? inv.name : null };
+}
+
+// "I'm in": a device with no progress starts today (joinStart). cloud.joinIn remembers the code
+// and, signed in, accepts it in the background. Your own code: accept_invite says false, no toast.
+function joinIn() {
+  if (route().name !== 'join') return;
+  const j = joinable();
   const next = joinStart(PROGRAM, state, now());
   if (next !== state) {
     state = next;
     persist();
   }
-  if (INVITE_CODE.test(param || '') && !(inv && inv.unknown)) {
-    const who = inv && inv.name;
-    cloud.rememberInvite(param, who);
-    if (cloud.status().user) {
-      cloud.acceptInvite(param).then((ok) => { if (ok) toast(`You’re on ${who || 'your friend'}’s board.`); }, () => {});
-    }
-  }
+  if (j) cloud.joinIn(j.code, j.name).then((ok) => { if (ok) toast(`You’re on ${j.name || 'your friend'}’s board.`); }, () => {});
   go('today');
 }
 
 const CLOUD_FORMS = {
   'cloud-email': (f) => cloudRun(() => cloud.signInEmail(f.elements.email.value), '', { cloudSent: true },
     { form: f, then: 'input[name="token"]' }),
-  'cloud-code': (f) => cloudRun(() => cloud.verifyEmailCode(f.elements.codeEmail.value, f.elements.token.value), 'Signed in.',
+  'cloud-code': (f) => cloudRun(() => {
+    const j = joinable(); // a code typed on the invite page counts as "I'm in"
+    if (j) cloud.rememberInvite(j.code, j.name);
+    return cloud.verifyEmailCode(f.elements.codeEmail.value, f.elements.token.value);
+  }, 'Signed in.',
     { cloudSent: false }, { form: f }),
   'cloud-name': (f) => cloudRun(() => cloud.setDisplayName(f.elements.displayName.value.trim().slice(0, 30)), 'Name saved.', {}, { form: f }),
 };
@@ -1051,6 +1059,7 @@ window.addEventListener('hashchange', () => {
   ui = {};
   pendingImport = null;
   syncFromStorage();
+  if (invite && invite.offline) invite = null;
   render({ focus: true });
 });
 
@@ -1188,8 +1197,8 @@ function leaveOldProgress() {
 }
 
 cloud.onChange(() => { if (!onPlayer()) refreshQuietly(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) cloud.syncNow(); });
-window.addEventListener('online', () => cloud.syncNow());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { cloud.syncNow(); retryInvite(); } });
+window.addEventListener('online', () => { cloud.syncNow(); retryInvite(); });
 
 if (debug) {
   window.__fitmas = {

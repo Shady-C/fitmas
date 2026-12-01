@@ -239,7 +239,7 @@ function invitePrompt(ctx) {
   const msg = ctx.ui.cloudMsg && ctx.ui.cloudMsg.error ? `<p class="form-msg is-error" role="alert">${esc(ctx.ui.cloudMsg.text)}</p>` : '';
   const body = `<h2 class="sr-only" id="cloud-h">Sign in</h2>
     ${coachLine(`Sign in to show up on ${c.pendingInviteName || 'your friend'}’s board.`, 'coach-compact')}
-    ${signInForms(ctx)}${msg}`;
+    ${signInForms(ctx, { keepCode: true })}${msg}`;
   return `<section class="invite-prompt stack" aria-labelledby="cloud-h"${ctx.ui.cloudBusy ? ' aria-busy="true"' : ''}>${
     ctx.ui.cloudBusy ? body.replace(/<button /g, '<button aria-disabled="true" ') : body}</section>`;
 }

@@ -61,12 +61,15 @@ export function statusText(status, now = new Date()) {
 }
 
 // "I'm in" on an invite: a device with no progress (no finished day, no started workout, no Day 1
-// picked) starts today, so today is the visitor's own Day 1. Stamped like a Day 1 move so it wins
-// merges. Anything else keeps its start date. Returns the same object when nothing changes.
+// picked, not an account's copy) starts today, so today is the visitor's own Day 1. Stamped like a
+// Day 1 move so it wins merges. Anything else keeps its start date. Same object when unchanged.
 export function joinStart(program, state, now) {
-  if (state.startDate || dateChangeNeedsConfirm(program, state)) return state;
+  if (state.startDate || state.cloudOwner || dateChangeNeedsConfirm(program, state)) return state;
   return { ...state, startDate: toISODate(now), planAt: now.toISOString(), session: null };
 }
+
+// Checked before any network call: a malformed code is an unknown invite.
+export const validInvite = (code) => typeof code === 'string' && /^[A-Za-z0-9_-]{10,32}$/.test(code);
 
 const cleanName = (name) => String(name ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, NAME_MAX).trim();
 
@@ -421,6 +424,26 @@ export function createCloud({
     emit();
   }
 
+  // The #join page's preview. Opening a link never remembers its code (only "I'm in" does); a
+  // preview only refreshes the stored name, or drops the stored code when it turns out unknown.
+  async function loadInvite(code) {
+    let row;
+    try { row = await invitePreview(code); } catch { return { code, offline: true }; }
+    if (!row) { forgetInvite(code); return { code, unknown: true }; }
+    if (readMeta().pendingInvite === code) rememberInvite(code, row.display_name);
+    return { code, name: row.display_name, streak: row.current_streak, daysDone: row.days_done };
+  }
+
+  // "I'm in": remember the code (accepted on sign-in); signed in, accept it now. Resolves to the
+  // accept result (false for your own code), or null when not signed in. A failed accept rejects
+  // and keeps the code for the next sync.
+  async function joinIn(code, name) {
+    if (!on || !validInvite(code)) return null;
+    rememberInvite(code, name);
+    if (!user) return null;
+    return acceptInvite(code);
+  }
+
   function forgetInvite(code) {
     if (!on || readMeta().pendingInvite !== code) return;
     setMeta({ pendingInvite: null, inviteName: null });
@@ -474,6 +497,8 @@ export function createCloud({
     acceptInvite,
     rememberInvite,
     forgetInvite,
+    loadInvite,
+    joinIn,
     pendingInvite: () => (on ? readMeta().pendingInvite : null),
     pendingInviteName: () => (on ? readMeta().inviteName : null),
     board,

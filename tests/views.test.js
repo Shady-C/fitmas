@@ -739,3 +739,22 @@ test('done screen asks to sign in to show up on the inviter\'s board only when s
     assert.ok(!h.includes('show up on') && !h.includes('cloud-email'), JSON.stringify(c));
   }
 });
+
+test('join page: signed in says tap I\'m in; a link opened in another browser offers the code form', () => {
+  const inv = { code: 'inviteAnn01', name: 'Ann', streak: 3, daysDone: 4 };
+  const inHtml = joinWith(inv, cloudUi());
+  assert.match(inHtml, /Tap I’m in to join Ann’s board/);
+  assert.ok(!inHtml.includes('Sign in later'));
+  assert.match(joinWith(inv), /Sign in later/);
+  const elsewhere = joinWith(inv, cloudUi({ mode: 'signed-out', user: null, inviteLink: '', linkElsewhere: true }));
+  assert.match(elsewhere, /opened in a different browser/);
+  assert.match(elsewhere, /<form[^>]*data-act="cloud-code"/);
+  assert.ok(!joinWith(inv).includes('cloud-code'));
+});
+
+test('done screen keeps the code form once an email was sent (a reload after checking mail)', () => {
+  const state = busyState();
+  const out = cloudUi({ mode: 'signed-out', user: null, at: null, inviteLink: '', pendingInvite: 'inviteBob01', pendingInviteName: 'Bob', lastEmail: 'a@x.test' });
+  const html = views.done(views.makeCtx({ program: P, state, now: at('2026-12-06'), param: '6', ui: { cloud: out } }));
+  assert.match(html, /<form[^>]*data-act="cloud-code"/);
+});

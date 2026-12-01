@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PROGRAM } from '../js/program.js';
 import { KEY, defaultState, mergeStates, save, peek } from '../js/store.js';
-import { createCloud, statusText, CLOUD_KEY, joinStart } from '../js/cloud.js';
+import { createCloud, statusText, CLOUD_KEY, joinStart, validInvite } from '../js/cloud.js';
 
 const CFG = { ...PROGRAM, cloud: { url: 'https://proj.supabase.test', anonKey: 'anon-key' } };
 const NOW = new Date('2026-12-05T12:00:00.000Z');
@@ -620,4 +620,65 @@ test('accepting your own invite returns false without throwing and clears it', a
   assert.equal(await h.cloud.acceptInvite('inviteAnn01'), false);
   assert.equal(h.cloud.pendingInvite(), null);
   assert.equal(h.cloud.pendingInviteName(), null);
+});
+
+test('an owned copy never gets its Day 1 moved by an invite', () => {
+  const owned = { ...defaultState(PROGRAM, 5), cloudOwner: 'u1' };
+  assert.equal(joinStart(PROGRAM, owned, new Date(2026, 11, 9, 10)), owned);
+});
+
+test('opening an invite page without I\'m in accepts nothing and remembers nothing', async () => {
+  const client = signedIn({ progress: null });
+  const h = harness({ client });
+  await h.cloud.syncNow();
+  assert.deepEqual(await h.cloud.loadInvite('inviteBob01'), { code: 'inviteBob01', name: 'Ann', streak: 3, daysDone: 4 });
+  await h.cloud.syncNow();
+  assert.equal(rpcCalls(h, 'accept_invite').length, 0);
+  assert.equal(h.cloud.pendingInvite(), null);
+  assert.equal(meta(h).pendingInvite, null);
+});
+
+test('opening a second link keeps the first confirmed code; previews update or drop only that code', async () => {
+  const client = stubClient({ session: null });
+  const rpc = client.rpc.bind(client);
+  client.rpc = async (name, args) => (name === 'invite_preview' && args.code.startsWith('gone')
+    ? { data: [], error: null } : rpc(name, args));
+  const h = harness({ client });
+  assert.equal(await h.cloud.joinIn('inviteBob01', 'Bob'), null); // signed out: remembered only
+  assert.equal(rpcCalls(h, 'accept_invite').length, 0);
+  await h.cloud.loadInvite('inviteCy001');
+  assert.equal(h.cloud.pendingInvite(), 'inviteBob01');
+  assert.equal(h.cloud.pendingInviteName(), 'Bob');
+  assert.deepEqual(await h.cloud.loadInvite('goneCode001'), { code: 'goneCode001', unknown: true });
+  assert.equal(h.cloud.pendingInvite(), 'inviteBob01');
+  await h.cloud.loadInvite('inviteBob01'); // the preview's current name replaces the stored one
+  assert.equal(h.cloud.pendingInviteName(), 'Ann');
+  await h.cloud.joinIn('goneBob0001', null);
+  await h.cloud.loadInvite('goneBob0001'); // the confirmed code turned out dead: dropped
+  assert.equal(h.cloud.pendingInvite(), null);
+  client.offline = true;
+  await h.cloud.joinIn('inviteBob01', 'Bob');
+  assert.deepEqual(await h.cloud.loadInvite('inviteBob01'), { code: 'inviteBob01', offline: true });
+  assert.equal(h.cloud.pendingInvite(), 'inviteBob01');
+});
+
+test('signed-in join-in calls acceptInvite directly', async () => {
+  const client = signedIn({ progress: null });
+  const h = harness({ client });
+  await h.cloud.syncNow();
+  assert.equal(await h.cloud.joinIn('inviteBob01', 'Bob'), true);
+  assert.deepEqual(rpcCalls(h, 'accept_invite').map((c) => c[2].code), ['inviteBob01']);
+  assert.equal(h.cloud.pendingInvite(), null);
+  // A failed accept keeps the code for the next sync.
+  client.offline = true;
+  await assert.rejects(h.cloud.joinIn('inviteCy001', 'Cy'));
+  assert.equal(h.cloud.pendingInvite(), 'inviteCy001');
+  const off = harness({ program: PROGRAM });
+  assert.equal(await off.cloud.joinIn('inviteBob01', 'Bob'), null);
+  assert.equal(off.loads, 0);
+});
+
+test('invite codes are checked before any network call', () => {
+  for (const ok of ['inviteBob01', 'a_b-C'.repeat(2), 'x'.repeat(32)]) assert.ok(validInvite(ok), ok);
+  for (const bad of ['abc', 'x'.repeat(33), 'has space00', 'emoji😀0000', '', null, undefined]) assert.ok(!validInvite(bad), String(bad));
 });
