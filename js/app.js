@@ -762,6 +762,7 @@ function setStartDate(value, confirmed = false) {
   }
   if (state.session && !state.session.practice) dropLive();
   state.startDate = value;
+  state.planAt = now().toISOString(); // a deliberate Day 1 move wins merges (see mergeStates)
   state.session = null; // a saved spot belongs to the old day-to-date mapping
   ui = { dateMsg: value ? `Day 1 is now ${views.shortDate(value)}.` : 'Back to the program default.' };
   commit({ keepFocus: true, keepMsg: true });
