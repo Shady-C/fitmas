@@ -383,10 +383,9 @@ function todayDone(ctx, n, st) {
 
 // After the last day: the finale line only if every day was done; with doors still shut, the
 // honest overShort line (not a "done" line, which would praise a day that was not finished).
-// Nothing at all if no day was done.
 function endLine(ctx, salt) {
   if (allDone(ctx)) return ctx.coach('finale', { day: total(ctx) }, salt);
-  return completedDays(ctx.program, ctx.state).length ? ctx.coach('overShort', { day: total(ctx), streak: 0 }, salt) : '';
+  return ctx.coach('overShort', { day: total(ctx), streak: 0 }, salt);
 }
 
 function over(ctx) {
@@ -394,10 +393,11 @@ function over(ctx) {
   const s = streak(ctx.program, ctx.state, ctx.now);
   const earned = ranks(ctx.program, ctx.state).filter((r) => r.earned).length;
   const shut = total(ctx) - t.workouts;
+  const every = allDone(ctx);
   return `<div class="wrap hero over">
     <div class="heroCopy">
-      <p class="kicker">${esc(ctx.program.title)} · ${esc(ctx.program.subtitle)} · Complete</p>
-      <h1>Challenge complete.</h1>
+      <p class="kicker">${esc(ctx.program.title)} · ${esc(ctx.program.subtitle)} · ${every ? 'Complete' : 'Over'}</p>
+      <h1>${every ? 'Challenge complete.' : "Time's up."}</h1>
       <p>${t.workouts === total(ctx) ? `All ${total(ctx)} workouts done.` : `${plural(t.workouts, 'door')} opened. ${plural(shut, 'door')} stayed shut.`}</p>
       <div class="controls"><a class="btn" href="#progress">Full progress</a><a class="btn outline" href="#calendar">Calendar</a></div>
     </div>

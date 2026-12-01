@@ -86,13 +86,13 @@ body{padding-bottom:var(--tabbar-h)}
   footer{padding-bottom:var(--space-6)}
 }
 .link{font-size:var(--t-body);font-weight:800;text-decoration:none;display:inline-flex;align-items:center;gap:var(--space-1);min-height:var(--tap)}
-.link:hover{color:var(--cranberry-deep);text-decoration:underline;text-underline-offset:.3em}
+@media (hover:hover) and (pointer:fine){.link:hover{color:var(--cranberry-deep);text-decoration:underline;text-underline-offset:.3em}}
 footer{padding:var(--space-6) 0 calc(var(--space-6) + env(safe-area-inset-bottom));border-top:var(--bw-hair) solid var(--line);color:var(--muted);font-size:var(--t-small)}
 footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:center;min-height:var(--tap)}
 
 /* ---------- buttons ---------- */
 .btn{border:var(--bw) solid transparent;border-radius:var(--radius);background:var(--pine);color:var(--cream);font-size:var(--t-title);font-weight:800;display:inline-flex;align-items:center;justify-content:center;gap:var(--space-3);padding:var(--space-3) var(--space-5);text-decoration:none;min-height:48px;line-height:1.2;text-align:center}
-.btn:hover{filter:brightness(.92)}
+@media (hover:hover) and (pointer:fine){.btn:hover{filter:brightness(.92)}}
 .btn.lime{background:var(--lime);color:var(--pine);border-color:var(--pine)}
 .btn.light{background:var(--cream);color:var(--pine)}
 .btn.outline{background:transparent;border-color:currentColor;color:var(--pine)}
@@ -128,7 +128,7 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .stamp{position:absolute;top:var(--space-2);right:var(--space-6);bottom:auto;font-size:var(--t-d2);line-height:1;padding:var(--space-1) var(--space-2);border:var(--bw-strong) solid currentColor;transform:rotate(-7deg)}
 .ticket:has(.stamp) .ticket-body{padding-top:var(--space-8)}
 .stamp-done{color:var(--lime)}
-.stamp-late{color:var(--cream);background:var(--cranberry)}
+.stamp-late{color:var(--pine);background:var(--pine-tint)} /* made up late: a pale pine wash, as on the calendar; border follows currentColor */
 
 /* ---------- coach ---------- */
 .coach{border-left:var(--stripe) solid var(--cranberry);padding:var(--space-1) 0 var(--space-1) var(--space-4)}
@@ -156,7 +156,7 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .nextdoor{display:block;text-decoration:none;background:var(--cream-deep);border-radius:var(--radius-card);padding:var(--space-5)}
 .nextdoor h3{color:var(--pine);margin:var(--space-1) 0}
 .nextdoor .btn{margin-top:var(--space-2)}
-a.nextdoor:hover{background:var(--pine-tint)}
+@media (hover:hover) and (pointer:fine){a.nextdoor:hover{background:var(--pine-tint)}}
 
 /* run sheet */
 .runsheet{border-top:var(--bw-hair) solid var(--pine)}
@@ -166,11 +166,11 @@ a.nextdoor:hover{background:var(--pine-tint)}
 .block-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--space-1) var(--space-3);margin-bottom:var(--space-1)}
 .block-head h3{color:var(--pine)}
 .block-note{color:var(--muted)}
-.block-time{margin-left:auto;font-size:var(--t-d2);color:var(--cranberry-deep)}
+.block-time{margin-left:auto;font-size:var(--t-d2);color:var(--pine)}
 .moves{list-style:none;margin:0;padding:0}
 .move{display:grid;grid-template-columns:1.9rem 1fr auto;align-items:center;gap:var(--space-1) var(--space-3);padding:var(--space-2) 0;border-top:var(--bw-hair) solid var(--line);min-height:3.4rem}
 .move:first-child{border-top:0}
-.move-idx{font-size:var(--t-title);color:var(--cranberry)}
+.move-idx{font-size:var(--t-title);color:var(--muted)}
 .move-pattern{display:block;color:var(--muted)}
 .move-name{display:block;font-weight:700;font-size:var(--t-title);line-height:1.25}
 /* With exercise demos on, the name opens its "How to" sheet. */
@@ -186,7 +186,7 @@ a.nextdoor:hover{background:var(--pine-tint)}
 .move-meta{display:block;font-size:var(--t-small);color:var(--muted)}
 .move-secs{font-weight:700;color:var(--muted)}
 .swap{min-height:var(--tap);min-width:5rem;border:var(--bw) solid var(--pine);background:transparent;color:var(--pine);border-radius:var(--radius);padding:0 var(--space-3)}
-.swap:hover{background:var(--pine);color:var(--cream)}
+@media (hover:hover) and (pointer:fine){.swap:hover{background:var(--pine);color:var(--cream)}}
 .swap[aria-disabled=true]{border-color:var(--line);color:var(--muted);background:transparent;cursor:default}
 .swap-note{color:var(--muted);background:var(--cream-deep);padding:var(--space-1) var(--space-2);border-radius:var(--radius-chip)}
 .runsheet-foot{font-size:var(--t-small);color:var(--muted);padding-top:var(--space-4);margin-top:var(--space-2);border-top:var(--bw-hair) solid var(--line)}
@@ -219,7 +219,7 @@ a.nextdoor:hover{background:var(--pine-tint)}
 .door-tile.is-locked{background:var(--cream-deep);border-width:var(--bw-hair);border-color:var(--line);color:var(--muted)}
 .door-tile.is-locked .chip{background:var(--muted);color:var(--cream)}
 .door-tile.is-locked:focus-visible{outline:var(--focus-w) solid var(--focus);outline-offset:3px}
-@media (hover:hover) and (pointer:fine){.door-tile:hover{border-color:var(--cranberry)}}
+@media (hover:hover) and (pointer:fine){.door-tile:hover{border-color:var(--pine)}}
 
 /* ---------- day view ---------- */
 .back{margin-bottom:var(--space-2)}
@@ -531,6 +531,7 @@ html:has(dialog[open]){overflow:hidden}
 .awards>.awardlist .award h3{font-size:var(--t-d1);line-height:1;text-wrap:balance;overflow-wrap:anywhere}
 /* "N more": a full-width 44px bar, a chevron drawn from two borders (no glyph), turned when open. */
 /* The closed-by-default summary bar shared by "N more" awards and "N locked" badges. */
+.awards{margin-bottom:var(--space-8)} /* the award is its own moment, clear of the pine stats slab below */
 .awards-more,.badges-locked{margin-top:var(--space-2)}
 .badges+.badges-locked{margin-top:var(--space-4)}
 .awards-more summary,.badges-locked summary{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);min-height:var(--tap);padding:0 var(--space-4);border:var(--bw) solid var(--pine);border-radius:var(--radius);background:var(--paper);color:var(--pine);font-weight:800;list-style:none;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
@@ -567,13 +568,16 @@ textarea{font:inherit;color:var(--ink);width:100%;min-height:7rem;border:var(--b
 
 /* ---------- motion ---------- */
 /* Press feedback for every tappable (the browser's tap flash is off on html): colour, so reduced motion keeps it. */
-.btn:active,.swap:active,.door-tile:active,.nextdoor:active,.sheet-close:active,.pl-btn:active,.pl-howto:active,.pl-clip-play:active{filter:brightness(.92)}
+.btn:active,.swap:active,.door-tile:active,.nextdoor:active,.pl-main:active,.pl-howto:active,.pl-clip-play:active{filter:brightness(.92)}
+/* Transparent outline buttons: a brightness change is invisible on them, so they press in (reduced motion: the border changes colour). */
+.pl-btn:not(.pl-main),.sheet-close{transition:transform .12s ease-out,border-color .12s ease-out}
+.pl-btn:not(.pl-main):active,.sheet-close:active{transform:scale(.97)}
 .link:active{color:var(--cranberry-deep)}
 .lrow:active{background:var(--pine-tint)}
 @media (prefers-reduced-motion:no-preference){
   .btn,.swap,.door-tile,.nextdoor{transition:transform .12s ease,filter .12s ease,background-color .12s ease}
   .btn:active,.swap:active{transform:translateY(1px)}
-  .door-tile:hover{transform:translateY(-2px)}
+  @media (hover:hover) and (pointer:fine){.door-tile:hover{transform:translateY(-2px)}}
   .toast{animation:toast-in .2s ease-out}
   @keyframes toast-in{from{opacity:0;transform:translate(-50%,.5rem)}to{opacity:1;transform:translate(-50%,0)}}
   .pl-side.is-flash{animation:side-flash .45s ease-out 3}
@@ -584,6 +588,9 @@ textarea{font:inherit;color:var(--ink);width:100%;min-height:7rem;border:var(--b
   @keyframes timer-pulse{0%{transform:scale(1.12)}100%{transform:scale(1)}}
 }
 @media (prefers-reduced-motion:reduce){
+  .pl-btn:not(.pl-main):active,.sheet-close:active{transform:none}
+  .pl-btn:not(.pl-main):active{border-color:var(--lime)}
+  .sheet-close:active{border-color:var(--muted)}
   *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
   /* No motion: the segment change is a short, still colour frame round the player instead. */
   .pl-flash.is-on{opacity:1;background:transparent}

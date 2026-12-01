@@ -71,7 +71,8 @@ test('today shows the date-appropriate state', () => {
   assert.match(render('2026-12-08'), /Resume workout/);
   assert.match(render('2026-12-08'), /Day 7 is missed/);
   assert.match(render('2026-12-06'), /Door 6 open/);
-  assert.match(render('2027-01-02'), /Challenge complete/);
+  assert.match(render('2027-01-02'), /Time's up\./);
+  assert.doesNotMatch(render('2027-01-02'), /Challenge complete/);
 });
 
 test('pending swaps show as used on the run sheet', () => {
@@ -470,6 +471,7 @@ test('finale only when every day is done; otherwise the over-short line', () => 
   assert.equal(finale(all, 'today'), true);
   assert.equal(finale(some, 'done', '30'), false);
   assert.equal(finale(some, 'today'), false);
+  const total = String(P.totalDays);
   const after = (s) => views.today(views.makeCtx({ program: P, state: s, now: at('2027-01-02'), plan: buildPlan(P, 77) }));
   assert.ok(P.coach.savage.finale.some((l) => after(all).includes(views.esc(l))));
   assert.ok(!P.coach.savage.finale.some((l) => after(some).includes(views.esc(l))));
@@ -478,7 +480,11 @@ test('finale only when every day is done; otherwise the over-short line', () => 
     const s = { ...some, settings: { ...some.settings, voice } };
     const html = after(s);
     assert.ok(P.coach[voice].overShort.some((l) => html.includes(views.esc(l))), `${voice}: no overShort line`);
-    assert.ok(!P.coach[voice].done.some((l) => html.includes(views.esc(l.replace(/\{\w+\}/g, '')))), `${voice}: a done line on a challenge that ended short`);
+    // The coach quote is exactly one of the voice's overShort lines (rendered as the app renders them: placeholders filled).
+    const quote = html.match(/<blockquote><p>([^<]*)<\/p><\/blockquote>/);
+    assert.ok(quote, `${voice}: no coach quote`);
+    const want = P.coach[voice].overShort.map((l) => views.esc(l.replace(/\{day\}/g, total).replace(/\{streak\}/g, '0')));
+    assert.ok(want.includes(quote[1]), `${voice}: the coach quote is not an overShort line: ${quote[1]}`);
     const cal = views.calendar(views.makeCtx({ program: P, state: s, now: at('2027-01-02'), plan: buildPlan(P, 77) }));
     assert.ok(P.coach[voice].overShort.some((l) => cal.includes(views.esc(l))), `${voice}: no overShort line on the calendar`);
   }
@@ -506,7 +512,7 @@ test('done: one coach line, one award then "N more", stats, notes, in that order
   const iMore = html.indexOf('<details class="awards-more">');
   assert.ok(iMore > iAward, 'the details follow the first award');
   assert.equal((html.slice(0, iMore).match(/class="award /g) || []).length, 1, 'exactly one award before the details');
-  assert.match(html, new RegExp(`<summary>${fresh.length - 1} more</summary>`));
+  assert.match(html, new RegExp(`<summary>${fresh.length - 1} more awards</summary>`));
   assert.equal((html.slice(iMore, html.indexOf('</details>', iMore)).match(/class="award /g) || []).length, fresh.length - 1);
   assert.ok(!/data-slot/.test(html), 'no sync slot');
   const one = views.done(sessionCtx(state, '2026-12-08', '6', { fresh: { day: 6, list: fresh.slice(0, 1) } }));
@@ -769,4 +775,48 @@ test('progress: earned ranks are marked, and the empty states are one plain note
   assert.equal(notes.length, 2, 'benchmarks and history');
   for (const n of notes) { assert.match(n, /class="coach coach-compact"/); assert.doesNotMatch(n, /card-note-row/); }
   assert.doesNotMatch(fresh, /<div class="empty"/);
+});
+
+test('over: "Complete" only when every day is done; otherwise "Over" and "Time\'s up."', () => {
+  const full = (prog, seed) => {
+    const st = defaultState(prog, seed);
+    for (let n = 1; n <= prog.totalDays; n++) st.days[n] = { completedAt: new Date(2026, 11, 1 + (n % 28), 9).toISOString(), late: false, swaps: {}, notes: '' };
+    return st;
+  };
+  const end = (prog, st) => views.today(views.makeCtx({ program: prog, state: st, now: at('2027-03-01'), plan: buildPlan(prog, st.seed) }));
+  const progs = [['default', P], ...stubPrograms().filter(([l]) => /10 days|40 days/.test(l))];
+  for (const [label, prog] of progs) {
+    const all = full(prog, 5);
+    const part = defaultState(prog, 5);
+    part.days[1] = { ...all.days[1] };
+    const a = end(prog, all), b = end(prog, part), none = end(prog, defaultState(prog, 5));
+    assert.match(a, /· Complete<\/p>/, label);
+    assert.match(a, /<h1>Challenge complete\.<\/h1>/, label);
+    for (const html of [b, none]) {
+      assert.match(html, /· Over<\/p>/, label);
+      assert.match(html, /<h1>Time's up\.<\/h1>/, label);
+      assert.doesNotMatch(html, /Challenge complete|· Complete/, label);
+    }
+    // Zero days done: the Over screen still has its coach line, and it is an overShort one.
+    const q = none.match(/<blockquote><p>([^<]*)<\/p><\/blockquote>/);
+    assert.ok(q, `${label}: no coach line when no day was done`);
+  }
+});
+
+test('done: the lead award is the highest new rank, even when badges and lower ranks come first in the list', () => {
+  const state = busyState();
+  const mk = (id, kind, name) => ({ id, kind, name, desc: `${name} desc`, mark: '01', earned: true });
+  const list = [mk('rank-0', 'rank', 'LowRank'), mk('rank-1', 'rank', 'HighRank'), mk('b1', 'badge', 'BadgeOne'), mk('b2', 'badge', 'BadgeTwo')];
+  const html = views.done(sessionCtx(state, '2026-12-08', '6', { fresh: { day: 6, list } }));
+  const iMore = html.indexOf('<details class="awards-more">');
+  const lead = html.slice(0, iMore);
+  assert.ok(lead.includes('HighRank') && !lead.includes('LowRank') && !lead.includes('BadgeOne'), 'the highest rank leads');
+  const rest = html.slice(iMore);
+  assert.ok(rest.indexOf('LowRank') < rest.indexOf('BadgeOne') && rest.indexOf('BadgeOne') < rest.indexOf('BadgeTwo'), 'the rest keep their order');
+  assert.match(html, /<summary>3 more awards<\/summary>/);
+  // Badges only: the first leads. One extra: singular.
+  const bd = [mk('b1', 'badge', 'BadgeOne'), mk('b2', 'badge', 'BadgeTwo')];
+  const h2 = views.done(sessionCtx(state, '2026-12-08', '6', { fresh: { day: 6, list: bd } }));
+  assert.ok(h2.slice(0, h2.indexOf('<details')).includes('BadgeOne'));
+  assert.match(h2, /<summary>1 more award<\/summary>/);
 });

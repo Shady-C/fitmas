@@ -107,6 +107,8 @@ const STATES = {
   },
   // 'before': the day before Day 1. 'over': after Day 30, with Days 1-11 done.
   before: { date: '2026-11-28', storage: null },
+  // 'over-none': after Day 30 with no day done at all.
+  'over-none': { date: '2027-01-05', storage: { version: 1, seed: 20261201, days: {} } },
   over: {
     date: '2027-01-05',
     storage: { version: 1, seed: 20261201, days: Object.fromEntries(Array.from({ length: 11 }, (_, i) => [i + 1, record(i + 1)])) },
@@ -865,7 +867,7 @@ check('done-order-and-more', { viewports: ['phone', [320, 568], 'desk'], state: 
     assert.equal(r.coaches, 1, `the done screen shows ${r.coaches} coach blocks`);
     assert.ok(r.coach < r.award && r.award < r.more && r.more < r.stats && r.stats < r.notes, `order: ${JSON.stringify(r)}`);
     assert.equal(r.shown, 1, 'only the first award shows while "more" is closed');
-    assert.match(r.label, /^\d+ more$/);
+    assert.match(r.label, /^\d+ more awards?$/);
     assert.ok(r.h >= 44 && r.w >= 44, `the summary is ${r.w}x${r.h}`);
     assert.notEqual(r.chevron, 'none', 'no chevron on the summary');
     assert.equal(r.marker, 'none', 'the native marker is still showing next to the drawn chevron');
@@ -923,7 +925,7 @@ check('calendar-late-not-error', { viewports: ['phone', 'desk'], state: 'busy', 
         late: { bg: css(late, 'background-color'), bc: css(late, 'border-top-color'), c: css(late, 'color'), bw: css(late, 'border-top-width'), label: late.querySelector('small').textContent },
         key: { bg: css(key, 'background-color'), bc: css(key, 'border-top-color') },
         done: css(tile('done'), 'background-color'), today: { bg: css(tile('today'), 'background-color'), bw: css(tile('today'), 'border-top-width') },
-        lockedAfter: css(tile('locked'), 'content', '::after'), nextAfter: document.querySelector('a.nextdoor') ? css(document.querySelector('a.nextdoor'), 'content', '::after') : 'none',
+        lockedAfter: css(tile('locked'), 'content', '::after'),
         missed: css(tile('missed').querySelector('b'), 'text-decoration-line'),
         pine: tok('--pine'), tint: tok('--pine-tint'), bwv: parseFloat(root.getPropertyValue('--bw')),
       };
@@ -937,9 +939,48 @@ check('calendar-late-not-error', { viewports: ['phone', 'desk'], state: 'busy', 
     assert.notEqual(r.late.bg, r.done, 'late looks like done');
     assert.notEqual(r.late.bg, r.today.bg, 'late looks like today');
     assert.ok(['none', 'normal', ''].includes(r.lockedAfter), `the locked tile still has an ::after (${r.lockedAfter})`);
-    assert.ok(['none', 'normal', ''].includes(r.nextAfter), `the next-door card still has an ::after (${r.nextAfter})`);
     assert.equal(r.missed, 'none', 'missed numbers are struck through');
     await shot(page, 'calendar');
+  });
+
+// The next-door card on a finished Today has no ::after arrow (it only exists on Today, not the calendar).
+check('nextdoor-no-after', { viewports: ['phone', 'desk'], state: 'busy-done', route: 'today' },
+  async (page) => {
+    const r = await page.evaluate(() => {
+      const el = document.querySelector('a.nextdoor');
+      return el ? getComputedStyle(el, '::after').getPropertyValue('content') : null;
+    });
+    assert.notEqual(r, null, 'no a.nextdoor on a finished Today');
+    assert.ok(['none', 'normal', ''].includes(r), `the next-door card still has an ::after (${r})`);
+  });
+
+// A late day's page stamps it LATE in the same pale pine as the calendar tile, never the error colour.
+check('day-late-stamp-not-error', { viewports: ['phone', 'desk'], state: 'busy', route: 'day/5', shots: 'own' },
+  async (page) => {
+    const r = await page.evaluate(() => {
+      const tok = (n) => { const d = document.createElement('i'); d.style.color = `var(${n})`; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; };
+      const st = document.querySelector('.stamp-late');
+      if (!st) return { none: true };
+      const cs = getComputedStyle(st);
+      return { text: st.textContent, bg: cs.backgroundColor, color: cs.color, border: cs.borderTopColor, pine: tok('--pine'), tint: tok('--pine-tint'), cran: tok('--cranberry') };
+    });
+    assert.ok(!r.none, 'no .stamp-late on day/5');
+    assert.equal(r.text, 'Late');
+    assert.notEqual(r.bg, r.cran, 'the late stamp is cranberry');
+    assert.equal(r.bg, r.tint, 'late stamp fill is not --pine-tint');
+    assert.equal(r.color, r.pine, 'late stamp text is not pine');
+    assert.equal(r.border, r.pine, 'late stamp border is not pine');
+    await shot(page, 'day-late');
+  });
+
+// A challenge that ended with days undone says so ("Over", "Time's up.") and still has an honest coach line.
+check('over-not-complete', { viewports: ['phone', 'desk'], state: ['over', 'over-none'], route: 'today', shots: 'own' },
+  async (page) => {
+    const r = await page.evaluate(() => ({ kicker: document.querySelector('.over .kicker').textContent, h1: document.querySelector('.over h1').textContent, coach: !!document.querySelector('.over ~ * .coach blockquote p, .coach blockquote p') }));
+    assert.match(r.kicker, /· Over$/);
+    assert.equal(r.h1, "Time's up.");
+    assert.ok(r.coach, 'no coach line on the Over screen');
+    await shot(page, 'over');
   });
 
 // ---------- Task 3: display font and type scale ----------

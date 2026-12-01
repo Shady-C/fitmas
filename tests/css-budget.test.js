@@ -169,3 +169,44 @@ test('no literal colours in ui.css or styles.css (tokens live in tokens.css)', (
   }
   assert.deepEqual(bad, []);
 });
+
+// ---------- Task 10 review: every :hover sits inside (hover:hover) and (pointer:fine) ----------
+
+// Selectors of every rule containing `:hover`, with the at-rule preludes it is nested in. A small
+// brace-depth scanner: each `{` opens either a rule (prelude is a selector) or an at-rule (starts with @).
+export function ungatedHovers(css) {
+  const out = [];
+  const stack = [];
+  let start = 0;
+  for (let i = 0; i < css.length; i++) {
+    const ch = css[i];
+    if (ch === '{') {
+      stack.push(css.slice(start, i).trim());
+      start = i + 1;
+    } else if (ch === '}' || ch === ';') {
+      if (ch === '}') stack.pop();
+      start = i + 1;
+    }
+    if (ch === '{') {
+      const sel = stack[stack.length - 1];
+      if (!sel.startsWith('@') && /:hover/.test(sel)) {
+        const gated = stack.some((s) => /^@media\b/.test(s) && /\(\s*hover\s*:\s*hover\s*\)/.test(s) && /\(\s*pointer\s*:\s*fine\s*\)/.test(s));
+        if (!gated) out.push(sel);
+      }
+    }
+  }
+  return out;
+}
+
+test('the scanner finds a planted ungated :hover and accepts gated ones, nested or not', () => {
+  assert.deepEqual(ungatedHovers('.a{color:red}.b:hover{color:blue}'), ['.b:hover']);
+  assert.deepEqual(ungatedHovers('@media (prefers-reduced-motion:no-preference){.c:hover{x:y}}'), ['.c:hover']);
+  assert.deepEqual(ungatedHovers('@media (hover:hover) and (pointer:fine){.d:hover{x:y}}'), []);
+  assert.deepEqual(ungatedHovers('@media (prefers-reduced-motion:no-preference){@media (hover:hover) and (pointer:fine){.e:hover{x:y}}}'), []);
+});
+
+test('every :hover rule is gated by (hover:hover) and (pointer:fine)', () => {
+  const bad = [];
+  for (const file of CSS) for (const sel of ungatedHovers(read(file))) bad.push(`${file}: ${sel}`);
+  assert.deepEqual(bad, []);
+});
