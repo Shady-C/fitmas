@@ -20,7 +20,7 @@
 - All user-supplied text (display names) goes through `esc()`; display names are trimmed and capped at 30 characters (client and SQL `check`).
 - The challenge is live: `fitmas.v1` keeps loading for every existing user. New state fields get defaults in `migrate()`.
 - Start from the latest `main`. The exercise-demos feature is being built in parallel on `claude/exercise-demos`; if it has merged, rebase onto it. Expect overlap in `js/program.js`, `js/views.js`, `js/app.js`, `css/styles.css`; keep both features.
-- Commits end with the session's attribution lines. Work on branch `claude/sync-and-crew`.
+- Commits end with the session's attribution lines. Work on branch `claude/keen-babbage-u3x5t0` (where this plan lives); push with `git push -u origin claude/keen-babbage-u3x5t0`. Do not push to main or open a pull request.
 
 ## Review Focus
 
