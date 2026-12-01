@@ -6,6 +6,7 @@
 import { buildTimeline } from './plan.js';
 import { streak, ranks, totals, badges } from './progress.js';
 import { demoBand } from './views-demo.js';
+import { chip } from './views-ui.js';
 import {
   esc, pad2, clock, plural, total, inRange, clampDay, dateOf, dayPlanFor, isTest,
   rankTitle, page, coachLine, shortDate, allDone,
@@ -157,7 +158,7 @@ export function player(ctx) {
   } else if (tl[index + 2]) {
     upNext = `After that: ${tl[index + 2].kind === 'rest' ? `rest ${clock(tl[index + 2].seconds)}` : tl[index + 2].name}`;
   }
-  const nextHtml = upNext ? `<p class="pl-next"><span class="pl-next-k">Next up</span> ${esc(upNext)}</p>` : '';
+  const nextHtml = upNext ? `<p class="pl-next">${chip('Next up', 'line')} ${esc(upNext)}</p>` : '';
 
   let line;
   if (status === 'paused') line = ctx.coach('pause', vars, `pause-${index}`);

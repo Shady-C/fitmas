@@ -9,11 +9,11 @@ import {
   completedDays, countWord,
 } from './progress.js';
 import { backupDue } from './store.js';
+import { esc, chip, lrow } from './views-ui.js';
 
 // ---------- helpers ----------
 
-const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
+export { esc };
 export const pad2 = (n) => String(n).padStart(2, '0');
 // Calendar dates ('YYYY-MM-DD') are formatted in UTC so the device's zone never shifts them;
 // timestamps (completedAt, exportedAt) are shown in local time.
@@ -121,7 +121,7 @@ export const page = (html, cls = '') => `<section class="wrap page ${cls}">${htm
 
 export function coachLine(text, cls = '') {
   if (!text) return '';
-  return `<figure class="coach ${cls}"><figcaption class="coach-tag">Coach</figcaption>`
+  return `<figure class="coach ${cls}"><figcaption>${chip('Coach', 'solid')}</figcaption>`
     + `<blockquote><p>${esc(text)}</p></blockquote></figure>`;
 }
 
@@ -129,8 +129,8 @@ const STATUS_LABEL = { done: 'Done', late: 'Late', missed: 'Missed', today: 'Tod
 
 function tags(ctx, n) {
   const out = [];
-  if (ctx.plan[n - 1].light) out.push('<span class="tag tag-light">Light day</span>');
-  if (isTest(ctx, n)) out.push('<span class="tag tag-test">Test day</span>');
+  if (ctx.plan[n - 1].light) out.push(chip('Light day', 'lime'));
+  if (isTest(ctx, n)) out.push(chip('Test day'));
   return out.length ? `<p class="tags">${out.join('')}</p>` : '';
 }
 
@@ -224,12 +224,12 @@ function runSheet(ctx, n, mode = 'plain') {
     name: m.name, meta: m.perSide ? 'Switch sides halfway' : '', right: secs(m.seconds), ref: ref(`mobility:${k}`),
   })).join('');
   const hiitRounds = p.hiitSlots / dp.hiit.length;
-  return `<div class="sheet">
+  return `<div class="runsheet">
     <section class="block">${head('Warm-up', sec.warmup, 'No rest')}<ol class="moves">${warm}</ol></section>
     <section class="block">${head('Strength', sec.strength, `${p.rounds} rounds · ${dp.work}/${dp.rest}`)}<ol class="moves" start="${p.warmup.length + 1}">${strength}</ol></section>
     <section class="block">${head(dp.light ? 'Gentle cardio' : 'HIIT', sec.hiit, `A/B ×${hiitRounds} · ${dp.work}/${dp.rest}`)}<ol class="moves">${hiit}</ol></section>
     <section class="block">${head('Mobility', sec.mobility, 'Slow and deep')}<ol class="moves">${mob}</ol></section>
-    ${mode === 'swap' ? `<p class="sheet-foot">${swapsLocked(ctx.state, n) ? 'Swaps are locked: this workout is already under way.' : 'One swap per slot per day. Each swap gives a fixed replacement.'}</p>` : ''}
+    ${mode === 'swap' ? `<p class="runsheet-foot">${swapsLocked(ctx.state, n) ? 'Swaps are locked: this workout is already under way.' : 'One swap per slot per day. Each swap gives a fixed replacement.'}</p>` : ''}
   </div>`;
 }
 
@@ -407,7 +407,7 @@ function doorTile(ctx, n) {
   const tag = dp.light ? 'Light' : isTest(ctx, n) ? 'Test' : '';
   const aria = `Day ${n}, ${dayDate(iso)}: ${STATUS_LABEL[st].toLowerCase()}${dp.light ? ', light day' : ''}${isTest(ctx, n) ? ', test day' : ''}`;
   return `<li><a class="door-tile is-${st}" href="#day/${n}" aria-label="${esc(aria)}"${st === 'today' ? ' aria-current="date"' : ''}>
-    <b>${pad2(n)}</b><span class="door-info">${tag ? `<i class="door-tag">${tag}</i>` : ''}<small>${esc(label)}</small></span></a></li>`;
+    <b>${pad2(n)}</b><span class="door-info">${tag ? chip(tag, 'solid') : ''}<small>${esc(label)}</small></span></a></li>`;
 }
 
 export function calendar(ctx) {
@@ -452,7 +452,7 @@ export function day(ctx) {
   const iso = dateOf(ctx, n);
   const dp = ctx.plan[n - 1];
   const back = '<a class="link back" href="#calendar"><span aria-hidden="true">←</span> Calendar</a>';
-  const head = `${back}<p class="kicker">${esc(longDate(iso))} · <span class="status status-${st}">${STATUS_LABEL[st]}</span></p>`;
+  const head = `${back}<p class="kicker">${esc(longDate(iso))} · <span class="daystate status-${st}">${STATUS_LABEL[st]}</span></p>`;
   if (st === 'locked') {
     const phase = ctx.program.phases[dp.phaseIndex];
     const pre = n === 1 && ctx.dayN < 1 ? '<a class="btn outline" href="#today">See the Day 1 preview</a>' : '';
@@ -553,11 +553,11 @@ export function progress(ctx) {
     ? `<ol class="history">${hist.map((n) => {
       const r = st.days[n];
       const sw = Object.keys(r.swaps || {}).length;
-      return `<li><a href="#day/${n}"><b class="history-day">${pad2(n)}</b>
-        <span class="history-date">${esc(dayDate(dateOf(ctx, n)))}</span>
-        <span class="status status-${r.late ? 'late' : 'done'}">${r.late ? 'Late' : 'On time'}</span>
-        <span class="history-swaps">${sw ? plural(sw, 'swap') : 'No swaps'}</span></a>
-        ${r.notes ? `<p class="history-note">${esc(r.notes)}</p>` : ''}</li>`;
+      return lrow({
+        leadHtml: `<b class="history-day">${pad2(n)}</b>`, title: dayDate(dateOf(ctx, n)), href: `#day/${n}`,
+        meta: sw ? plural(sw, 'swap') : 'No swaps', endHtml: chip(r.late ? 'Late' : 'On time', 'line'),
+        cls: `is-${r.late ? 'late' : 'done'}`, noteHtml: r.notes ? `<p class="history-note">${esc(r.notes)}</p>` : '',
+      });
     }).join('')}</ol>`
     : `<div class="empty"><p class="empty-title">Nothing here yet.</p><p>Every finished workout lands in this list.</p>
       ${coachLine(ctx.coach('idle', {}, 'history'), 'coach-compact')}

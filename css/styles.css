@@ -25,9 +25,9 @@ h3{font-size:var(--t-d2)}
 .statline dd,.pagehead-meta b,.intervals b,.block-time,.move-idx,.phase-no,.shut-date,.bignum,.split3 dd,.rung-no,.badge-mark,.delta,.history-day,.empty-title,.bigstats dd,.pl-upnext-name,.pl-side.is-flash,.bench-row input{font-family:var(--display);font-weight:700;font-style:normal;line-height:1}
 /* Numbers that change or sit in columns keep their width. */
 .statline dd,.pagehead-meta b,.intervals b,.block-time,.move-idx,.phase-no,.bignum,.split3 dd,.rung-no,.delta,.history-day,.bigstats dd,.bench-row input,.number,.timer,.door-tile b,.pl-meta b,.phase-int,.move-secs,.btn-start-time{font-variant-numeric:tabular-nums}
-.t-label,.kicker,.coach-tag,.statline dt,.block-note,.swap,.facts dt,.split3 dt,.count-pill,.table thead th,.toggle-state,.field,.bigstats dt,.pl-who,.pl-meta,.pl-label,.pl-upnext-k,.pl-side,.pl-next-k,.pl-quit,.pl-howto,.pl-clip-play,.howto-close,.howto-muscles b,.howto-note b,.award .award-kind,
-.t-micro,.brand small,.tag,.move-pattern,.swap-note,.door-tile small,.door-tag,.rung-state,.badge-state,.history .status{font-family:var(--body);font-size:var(--t-label);font-weight:800;font-style:normal;letter-spacing:var(--track);text-transform:uppercase}
-.t-micro,.brand small,.tag,.move-pattern,.swap-note,.door-tile small,.door-tag,.rung-state,.badge-state,.history .status{font-size:var(--t-micro)}
+.t-label,.kicker,.statline dt,.block-note,.swap,.facts dt,.split3 dt,.count-pill,.table thead th,.toggle-state,.field,.bigstats dt,.pl-who,.pl-meta,.pl-label,.pl-upnext-k,.pl-side,.pl-quit,.pl-howto,.pl-clip-play,.howto-close,.howto-muscles b,.howto-note b,.award .award-kind,
+.t-micro,.brand small,.move-pattern,.swap-note,.door-tile small,.rung-state,.badge-state{font-family:var(--body);font-size:var(--t-label);font-weight:800;font-style:normal;letter-spacing:var(--track);text-transform:uppercase}
+.t-micro,.brand small,.move-pattern,.swap-note,.door-tile small,.rung-state,.badge-state{font-size:var(--t-micro)}
 a{color:inherit}
 img{max-width:100%}
 code{font-size:var(--t-small);background:var(--pine-tint);padding:.05em .3em;border-radius:var(--radius-chip)}
@@ -106,9 +106,6 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .intervals{font-size:var(--t-small);overflow-wrap:anywhere}
 .intervals b{font-size:var(--t-d2)}
 .tags{display:flex;flex-wrap:wrap;gap:var(--space-1);margin-top:var(--space-2)}
-.tag{padding:var(--space-1) var(--space-2);border-radius:var(--radius-chip)}
-.tag-light{background:var(--lime);color:var(--pine)}
-.tag-test{background:var(--cream);color:var(--cranberry-deep)}
 .stamp{position:absolute;top:var(--space-2);right:var(--space-6);bottom:auto;font-size:var(--t-d2);line-height:1;padding:var(--space-1) var(--space-2);border:var(--bw-strong) solid currentColor;transform:rotate(-7deg)}
 .ticket:has(.stamp) .ticket-body{padding-top:var(--space-8)}
 .stamp-done{color:var(--lime)}
@@ -116,7 +113,9 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 
 /* ---------- coach ---------- */
 .coach{border-left:var(--stripe) solid var(--cranberry);padding:var(--space-1) 0 var(--space-1) var(--space-4)}
-.coach-tag{display:inline-block;background:var(--cranberry);color:var(--cream);line-height:1;padding:var(--space-2);margin-bottom:var(--space-2)}
+.coach figcaption{margin-bottom:var(--space-2)}
+.coach .chip{background:var(--cranberry);color:var(--cream)}
+.dark .coach .chip{background:var(--cranberry)}
 .coach blockquote{margin:0}
 .coach p{font:italic 600 var(--t-d2)/1.3 var(--body);color:var(--pine);max-width:36ch;text-wrap:balance}
 .coach p::before{content:"\201C"}
@@ -145,7 +144,7 @@ a.nextdoor::after{content:"";position:absolute;right:var(--space-5);top:50%;widt
 a.nextdoor:hover{background:var(--pine-tint)}
 
 /* run sheet */
-.sheet{border-top:var(--bw-hair) solid var(--pine)}
+.runsheet{border-top:var(--bw-hair) solid var(--pine)}
 /* Blocks are told apart by space and their heading, not by a rule. */
 .block{padding-top:var(--space-4)}
 .block+.block{padding-top:var(--space-8)}
@@ -169,7 +168,7 @@ a.nextdoor:hover{background:var(--pine-tint)}
 .swap:hover{background:var(--pine);color:var(--cream)}
 .swap[aria-disabled=true]{border-color:var(--line);color:var(--muted);background:transparent;cursor:default}
 .swap-note{color:var(--muted);background:var(--cream-deep);padding:var(--space-1) var(--space-2);border-radius:var(--radius-chip)}
-.sheet-foot{font-size:var(--t-small);color:var(--muted);padding-top:var(--space-4);margin-top:var(--space-2);border-top:var(--bw-hair) solid var(--line)}
+.runsheet-foot{font-size:var(--t-small);color:var(--muted);padding-top:var(--space-4);margin-top:var(--space-2);border-top:var(--bw-hair) solid var(--line)}
 
 /* ---------- calendar ---------- */
 .legend{list-style:none;padding:0;margin:var(--space-6) 0 var(--space-5);display:flex;flex-wrap:wrap;gap:var(--space-2) var(--space-4);font-size:var(--t-small);font-weight:700}
@@ -189,26 +188,26 @@ a.nextdoor:hover{background:var(--pine-tint)}
 .door-tile{position:relative;display:flex;flex-direction:column;justify-content:space-between;min-height:5.4rem;padding:var(--space-2);text-decoration:none;border:var(--bw) solid var(--pine);border-radius:var(--radius);background:var(--paper);color:var(--pine);line-height:1.05}
 .door-tile b{font-size:var(--t-d2);line-height:1}
 .door-info{display:flex;flex-direction:column;gap:var(--space-1)}
-.door-tag{align-self:flex-start;padding:0 var(--space-1);line-height:1.45;border-radius:var(--radius-chip);background:var(--pine);color:var(--cream)}
+.door-info .chip{align-self:flex-start;padding:0 var(--space-1);line-height:1.45}
 .door-tile.is-done{background:var(--pine);color:var(--cream)}
-.door-tile.is-done .door-tag{background:var(--lime);color:var(--pine)}
+.door-tile.is-done .chip{background:var(--lime);color:var(--pine)}
 .door-tile.is-late{border-color:var(--cranberry);color:var(--cranberry-deep);background:var(--cranberry-tint)}
 .door-tile.is-missed{border-style:dashed;border-color:var(--muted);background:transparent;color:var(--muted)}
 .door-tile.is-missed b{text-decoration:line-through;text-decoration-thickness:2px}
 .door-tile.is-today{background:var(--lime);border-width:var(--bw-strong)}
 .door-tile.is-locked{background:var(--cream-deep);border-color:var(--cream-deep);color:var(--muted)}
 .door-tile.is-locked::after{content:"";position:absolute;right:var(--space-2);top:50%;width:.3rem;height:.9rem;margin-top:-.45rem;background:var(--cranberry);border-radius:var(--radius-chip)}
-.door-tile.is-locked .door-tag{background:var(--muted)}
+.door-tile.is-locked .chip{background:var(--muted);color:var(--cream)}
 .door-tile.is-locked:focus-visible{outline:var(--focus-w) solid var(--focus);outline-offset:3px}
 .door-tile:hover{border-color:var(--cranberry)}
 
 /* ---------- day view ---------- */
 .back{margin-bottom:var(--space-2)}
 .dayview h1{margin:var(--space-2) 0 var(--space-6);line-height:.92}
-.status{font-weight:800}
+.daystate{font-weight:800}
 .status-done{color:var(--pine)}
 .status-late,.status-missed{color:var(--cranberry-deep)}
-.status-today{background:var(--lime);color:var(--pine);padding:0 var(--space-1)}
+.daystate.status-today{background:var(--lime);color:var(--pine);padding:0 var(--space-1)}
 .shut{background:var(--cream-deep);border-radius:var(--radius-card);padding:var(--space-5)}
 .shut-date{font-size:var(--t-d1);text-transform:uppercase;color:var(--cranberry-deep);margin:var(--space-1) 0 var(--space-2)}
 .shut p+p{margin-top:var(--space-2)}
@@ -275,14 +274,10 @@ a.nextdoor:hover{background:var(--pine-tint)}
 .delta.up{color:var(--pine);background:var(--lime);padding:0 var(--space-1)}
 .delta.down{color:var(--cranberry-deep)}
 .history{list-style:none;margin:0;padding:0;border-top:var(--bw-hair) solid var(--pine)}
-.history li{border-bottom:var(--bw-hair) solid var(--line)}
-.history a{display:grid;grid-template-columns:2.6rem 1fr auto;grid-template-areas:"day date status" "day swaps status";align-items:center;gap:0 var(--space-3);padding:var(--space-2) 0;text-decoration:none;min-height:3.4rem}
-.history a:hover .history-date{text-decoration:underline}
-.history-day{grid-area:day;font-size:var(--t-d2);color:var(--pine)}
-.history-date{grid-area:date;font-size:var(--t-title);font-weight:700}
-.history-swaps{grid-area:swaps;font-size:var(--t-small);color:var(--muted)}
-.history .status{grid-area:status;padding:var(--space-1) var(--space-2);border:var(--bw-hair) solid currentColor;border-radius:var(--radius-chip)}
-.history-note{font-size:var(--t-small);color:var(--muted);padding:0 0 var(--space-2) calc(2.6rem + var(--space-3));overflow-wrap:anywhere}
+.history-day{font-size:var(--t-d2);color:var(--pine);min-width:2.6rem;text-align:left}
+.history .lrow-lead{max-width:none;justify-content:flex-start;margin-right:var(--space-3)}
+@media (hover:hover) and (pointer:fine){.history .lrow:hover .lrow-title{text-decoration:underline}}
+.history-note{margin:0;padding-bottom:var(--space-1)}
 .empty{background:var(--cream-deep);border-radius:var(--radius-card);padding:var(--space-5)}
 .empty>*+*{margin-top:var(--space-4)}
 .empty-title{font-size:var(--t-d2);text-transform:uppercase;color:var(--pine)}
@@ -396,7 +391,7 @@ body.is-playing .toast{top:auto;bottom:calc(var(--pl-ctl-h) + var(--space-6) + e
 /* In flow just above the timer at zero net height (margin cancels its own height), lifted by half so it straddles the digits' top edge; z-index lifts it over the dimmed timer's stacking context. */
 .pl-paused{position:relative;z-index:1;translate:0 -45%;margin:0 0 calc(-1em - 2 * var(--space-1));font-size:var(--t-d2);line-height:1;background:var(--cranberry);color:var(--cream);padding:var(--space-1) var(--space-3);transform:rotate(-4deg)}
 .pl-next{font-weight:700;font-size:var(--t-body)}
-.pl-next-k{margin-right:var(--space-1);padding:var(--space-1) var(--space-2);border:var(--bw-hair) solid currentColor;border-radius:var(--radius-chip)}
+.pl-next .chip{margin-right:var(--space-1)}
 .pl-coach{display:flex;justify-content:center;text-align:left}
 .pl-coach .coach p{font-size:var(--t-title)}
 .is-work .coach{border-left-color:var(--lime)}
@@ -553,7 +548,7 @@ textarea{font:inherit;color:var(--ink);width:100%;min-height:7rem;border:var(--b
   .doorgrid{grid-template-columns:1fr;gap:var(--space-2)}
   .door-tile{flex-direction:row;align-items:center;min-height:4.1rem;padding:var(--space-2) var(--space-5) var(--space-2) var(--space-3)}
   .door-info{align-items:flex-end;text-align:right}
-  .door-tag{align-self:flex-end}
+  .door-info .chip{align-self:flex-end}
   .progress-top{grid-template-columns:1.6fr 1fr}
   .streakbox{grid-template-columns:1fr}
   .streakbox>div+div{border-left:0;border-top:var(--bw-hair) solid var(--line)}

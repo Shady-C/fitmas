@@ -524,3 +524,33 @@ test('cleared benchmark boxes (null) render as empty, and Undo import asks first
   assert.match(ask, /data-act="import-undo-confirm"/);
   assert.doesNotMatch(views.settings(views.makeCtx({ program: P, state: s, now: at('2026-12-02'), ui: {} })), /import-undo/);
 });
+
+// ---------- shared components adopted on screens (Task 5) ----------
+
+test('the old tag classes are gone: chips carry the Light/Test, Coach, Next up and door tags', () => {
+  const state = busyState();
+  const ctx = (route, iso = '2026-12-08', ui) => views.makeCtx({ program: P, state, now: at(iso), param: null, plan: buildPlan(P, state.seed), ui });
+  const all = [views.today(ctx()), views.calendar(ctx()), views.progress(ctx()), views.player(ctx('player', '2026-12-08', { player: { status: 'running' } }))].join('\n');
+  assert.doesNotMatch(all, /class="[^"]*\b(tag|tag-light|tag-test|coach-tag|door-tag|pl-next-k)\b/);
+  assert.match(all, /<figcaption><span class="chip chip-solid">Coach<\/span><\/figcaption>/);
+  assert.match(all, /class="chip chip-solid">(Light|Test)</, 'door tags are chips');
+  assert.match(all, /<span class="chip chip-line">Next up<\/span>/);
+});
+
+test('progress history rows are shared list rows with a link, a status chip and the notes', () => {
+  const state = busyState();
+  const html = views.progress(views.makeCtx({ program: P, state, now: at('2026-12-08') }));
+  const hist = html.slice(html.indexOf('<ol class="history">'));
+  assert.equal((hist.match(/<li class="lrow/g) || []).length, 6);
+  assert.match(hist, /<li class="lrow is-late">[\s\S]*?<span class="chip chip-line">Late<\/span>/);
+  assert.match(hist, /<b class="lrow-title" title="[^"]+"><a href="#day\/1">/);
+  assert.match(hist, /<span class="lrow-meta">2 swaps<\/span>/);
+  assert.match(hist, /class="history-note">&lt;script&gt;/);
+});
+
+test('the run sheet no longer uses the shared sheet class names', () => {
+  const state = busyState();
+  const html = views.today(views.makeCtx({ program: P, state, now: at('2026-12-09'), plan: buildPlan(P, state.seed) }));
+  assert.match(html, /class="runsheet"/);
+  assert.doesNotMatch(html, /class="sheet(-foot)?"/);
+});

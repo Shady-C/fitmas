@@ -569,6 +569,48 @@ check('font-blocked', { viewports: ['phone', 'short'], state: 'busy', demos: tru
     if (vp.route === 'today') await playerNoScroll(page);
   });
 
+// ---------- Task 5: shared components ----------
+
+// A list row with a 30-character title (the longest future Crew display name) and a trailing chip
+// truncates with an ellipsis and never makes the row wider than its list. The worst case enters through
+// the real template: the page imports js/views-ui.js and builds the row, no markup is edited in the repo.
+// Placed at the top of the History list, plus one with an unbroken 60-character title.
+check('lrow-truncates', { viewports: ['phone', [320, 568]], state: 'busy', route: 'progress', shots: 'own' },
+  async (page, vp) => {
+    const rows = await page.evaluate(async () => {
+      const { lrow, chip, avatar } = await import('/js/views-ui.js');
+      const list = document.querySelector('.history');
+      const make = (title) => lrow({ leadHtml: avatar(title), title, meta: '4 days on the rota', endHtml: chip('On time', 'line'), href: '#day/1', cls: 'fixture' });
+      list.insertAdjacentHTML('afterbegin', make('Bartholomew Featherstonehaugh!') + make('W'.repeat(60)));
+      return [...list.querySelectorAll('.lrow.fixture')].length;
+    });
+    assert.equal(rows, 2);
+    await settle(page);
+    const m = await page.evaluate(() => [...document.querySelectorAll('.history .lrow')].map((r) => {
+      const list = r.parentElement.getBoundingClientRect();
+      const b = r.getBoundingClientRect();
+      const t = r.querySelector('.lrow-title');
+      const end = r.querySelector('.lrow-end')?.getBoundingClientRect();
+      return {
+        fixture: r.classList.contains('fixture'), wide: Math.max(0, b.right - list.right, list.left - b.left),
+        ellipsis: getComputedStyle(t).textOverflow === 'ellipsis', clipped: t.scrollWidth > t.clientWidth,
+        endOut: end ? Math.max(0, end.right - b.right) : 0, height: b.height,
+      };
+    }));
+    const fx = m.filter((r) => r.fixture);
+    assert.equal(fx.length, 2);
+    for (const r of m) {
+      assert.equal(r.wide, 0, `a row is ${r.wide}px wider than its list`);
+      assert.ok(r.ellipsis, 'title has no text-overflow: ellipsis');
+      assert.equal(r.endOut, 0, 'the trailing chip is pushed out of the row');
+      assert.ok(r.height >= 56 - 0.5, `row is ${r.height}px tall (min 3.5rem)`);
+    }
+    assert.ok(fx.every((r) => r.clipped), `a long title is not truncated at ${vp.name}: ${JSON.stringify(fx)}`);
+    assert.ok(!m.filter((r) => !r.fixture).some((r) => r.clipped), 'a normal history title was truncated');
+    await noHOverflow(page);
+    await shot(page, 'long-rows');
+  });
+
 // ---------- SCREENSHOT PASS (only with --shots) ----------
 // Pictures for reviewing screens by eye. They assert nothing except that the screen could be reached.
 

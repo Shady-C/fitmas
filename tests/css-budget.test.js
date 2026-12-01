@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 
 // Every stylesheet the budgets scan. Later tasks append theirs (Task 5: css/ui.css).
-export const CSS = ['css/tokens.css', 'css/styles.css'];
+export const CSS = ['css/tokens.css', 'css/ui.css', 'css/styles.css'];
 
 const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '');
 const read = (f) => strip(readFileSync(f, 'utf8'));
