@@ -282,6 +282,15 @@ test('validateProgram names the problems a broken fork has', async () => {
   assert.ok(validateProgram({ ...PROGRAM, exercises: PROGRAM.exercises.filter((e) => e.pattern !== 'hiit') }).some((m) => /hiit/i.test(m)));
 });
 
+test('validateProgram flags a malformed cloud block', async () => {
+  const { validateProgram } = await import('../js/plan.js');
+  const bad = validateProgram({ ...PROGRAM, cloud: { url: 5 } });
+  assert.equal(bad.length, 1);
+  assert.match(bad[0], /cloud\.url/);
+  const { cloud, ...noCloud } = PROGRAM;
+  assert.deepEqual(validateProgram(noCloud), []);
+});
+
 test('swapKeys follow the number of patterns', async () => {
   const { swapKeys } = await import('../js/plan.js');
   assert.deepEqual(swapKeys(PROGRAM), ['s0', 's1', 's2', 's3', 's4', 'h0', 'h1']);

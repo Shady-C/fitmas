@@ -81,6 +81,7 @@ export function rankTitle(ctx) {
 // {day}, already pluralised: '1 day', '5 days'). A line that would read wrong is never picked:
 // {streak} lines need a streak of at least 2, {left} lines at least one day left. Callers can
 // pass streak: 0 to keep streak lines off a screen about an older day.
+// {name} (nudge lines) needs vars.name.
 export function makeCoach(ctx) {
   return (context, vars = {}, salt = '') => {
     const { program, state } = ctx;
@@ -88,7 +89,8 @@ export function makeCoach(ctx) {
     const day = vars.day ?? clampDay(ctx, ctx.dayN);
     const streakNow = vars.streak ?? streak(program, state, ctx.now).current;
     const leftN = Math.max(0, total(ctx) - day);
-    const usable = (line) => (!line.includes('{streak}') || streakNow >= 2) && (!line.includes('{left}') || leftN >= 1);
+    const usable = (line) => (!line.includes('{streak}') || streakNow >= 2) && (!line.includes('{left}') || leftN >= 1)
+      && (!line.includes('{name}') || !!vars.name);
     const lines = ((program.coach[voice] || {})[context] || []).filter(usable);
     if (!lines.length) return '';
     const rand = mulberry32((state.seed ^ hash(`${context}|${salt}`) ^ Math.imul(day, 2654435761)) >>> 0);

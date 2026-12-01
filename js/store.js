@@ -1,6 +1,8 @@
 // Fitmas storage. Touches storage only through the `storage` argument.
 // Also the pure rules app.js applies around saving: cross-tab merge, backup reminder, import summary.
 
+import { streak } from './progress.js';
+
 export const KEY = 'fitmas.v1';
 // The state as it was just before the last import, kept so the import can be undone.
 export const BEFORE_IMPORT_KEY = `${KEY}.before-import`;
@@ -30,8 +32,26 @@ export function defaultState(program, seed = randomSeed()) {
     lastExportAt: null, // ISO time of the last backup export
     backupSnoozeUntil: null, // ISO time until which the backup reminder stays hidden
     rev: null, // random per save: tells two saves with the same updatedAt apart
+    lifetimeBest: 0, // best on-time streak of any earlier run: kept across resets
+    cloudOwner: null, // the signed-in account id this progress belongs to, null if never synced
   };
 }
+
+// A fresh run after Reset: new seed and no days, but the lifetime best streak and the owning
+// account carry over.
+export function resetState(program, prev, now) {
+  let seed = randomSeed();
+  while (prev && seed === prev.seed) seed = randomSeed();
+  const out = defaultState(program, seed);
+  if (!isObj(prev)) return out;
+  const best = isObj(prev.days) ? streak(program, prev, now).best : 0;
+  out.lifetimeBest = Math.max(bestOf(prev), best);
+  out.cloudOwner = typeof prev.cloudOwner === 'string' && prev.cloudOwner ? prev.cloudOwner : null;
+  return out;
+}
+
+const bestOf = (s) => (s && typeof s.lifetimeBest === 'number' && Number.isFinite(s.lifetimeBest) && s.lifetimeBest > 0
+  ? Math.floor(s.lifetimeBest) : 0);
 
 const stampOrNull = (v) => {
   if (typeof v !== 'string' || v === '') return null;
@@ -117,6 +137,8 @@ export function migrate(raw, program, seed) {
   if (Array.isArray(raw.badgesSeen)) out.badgesSeen = raw.badgesSeen.filter((x) => typeof x === 'string');
   for (const k of ['updatedAt', 'resetAt', 'lastExportAt', 'backupSnoozeUntil']) out[k] = stampOrNull(raw[k]);
   out.rev = typeof raw.rev === 'string' && raw.rev.length <= 40 ? raw.rev : null;
+  out.lifetimeBest = bestOf(raw);
+  out.cloudOwner = typeof raw.cloudOwner === 'string' && raw.cloudOwner && raw.cloudOwner.length <= 64 ? raw.cloudOwner : null;
   return out;
 }
 
@@ -230,16 +252,19 @@ const at = (s) => (s && s.updatedAt) || '';
 const latest = (a, b) => ((a || '') >= (b || '') ? a || b || null : b);
 
 // `mine` is this tab's copy, `theirs` the one in storage. Completed days are never lost, and a
-// reset or import (resetAt) wins over any copy saved before it. Pure: returns a new state.
+// reset or import (resetAt) wins over any copy that has not seen it. Pure: returns a new state.
 export function mergeStates(mine, theirs) {
   if (!isObj(theirs)) return mine;
   if (!isObj(mine)) return theirs;
   const mineAt = at(mine);
   const theirsAt = at(theirs);
-  // A copy saved before the other side's reset/import loses. A copy without any stamp comes from
-  // an older version of the app: it still contributes days finished after that reset.
-  if (mine.resetAt && theirsAt < mine.resetAt) return theirsAt ? mine : withLaterDays(mine, theirs, mine.resetAt);
-  if (theirs.resetAt && mineAt < theirs.resetAt) return mineAt ? theirs : withLaterDays(theirs, mine, theirs.resetAt);
+  const mineReset = mine.resetAt || '';
+  const theirsReset = theirs.resetAt || '';
+  // A copy saved before the other side's reset/import loses. A copy that has not seen that reset
+  // (older or no resetAt) but was saved after it, e.g. on an offline device, or one without any
+  // stamp (an older version of the app), still contributes the days finished after the reset.
+  if (mineReset > theirsReset) return theirsAt && theirsAt < mineReset ? mine : withLaterDays(mine, theirs, mineReset);
+  if (theirsReset > mineReset) return mineAt && mineAt < theirsReset ? theirs : withLaterDays(theirs, mine, theirsReset);
   const newer = theirsAt > mineAt ? theirs : mine;
   const theirsKnownNewer = mineAt !== '' && theirsAt !== '' && theirsAt > mineAt;
 
@@ -278,6 +303,7 @@ export function mergeStates(mine, theirs) {
     resetAt: latest(mine.resetAt, theirs.resetAt),
     lastExportAt: latest(mine.lastExportAt, theirs.lastExportAt),
     backupSnoozeUntil: latest(mine.backupSnoozeUntil, theirs.backupSnoozeUntil),
+    lifetimeBest: Math.max(bestOf(mine), bestOf(theirs)),
   };
 }
 
@@ -287,7 +313,7 @@ function withLaterDays(base, other, since) {
     if (!days[k] && r && r.completedAt > since) days[k] = { ...r };
   }
   const session = base.session && days[base.session.day] ? null : base.session;
-  return { ...base, days, session };
+  return { ...base, days, session, lifetimeBest: Math.max(bestOf(base), bestOf(other)) };
 }
 
 // Identifies one saved copy: its stamp plus its random rev (two saves in the same ms differ).

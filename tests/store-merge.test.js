@@ -117,6 +117,19 @@ test('mergeStates: a reset is not undone by a stale side', () => {
   assert.deepEqual(mergeStates(old, reset), reset, 'an old state without updatedAt is older than any reset');
 });
 
+test('reset wins over a later save from an offline device', () => {
+  const t = '2026-12-10T05:00:00.000Z'; // the reset on device B
+  const A = st({ seed: 1, updatedAt: T(4), days: { 1: rec(T(1)), 2: rec(T(1)), 3: rec(T(2)), 4: rec(T(3)), 5: rec(T(4)) } });
+  const B = st({ seed: 2, updatedAt: t, resetAt: t, days: {} });
+  // A, offline, finishes another day after the reset and saves at T+1h without seeing B
+  const A2 = { ...A, updatedAt: T(6), days: { ...A.days, 6: rec('2026-12-10T05:30:00.000Z') } };
+  for (const m of [mergeStates(A2, B), mergeStates(B, A2)]) {
+    assert.deepEqual(Object.keys(m.days), ['6'], 'only the day finished after the reset survives');
+    assert.equal(m.seed, 2, 'the reset copy keeps its run');
+    assert.equal(m.resetAt, t);
+  }
+});
+
 test('mergeStates tolerates a missing other side', () => {
   const s = st({ updatedAt: T(1) });
   assert.equal(mergeStates(s, null), s);

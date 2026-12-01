@@ -78,6 +78,14 @@ export function validateProgram(program) {
   if (!ex.some((e) => e.pattern === 'hiit')) out.push('There are no exercises for the "hiit" pattern.');
   if ((p.lightDays || []).length && !p.light) out.push('lightDays is set but light (work, rest, tiers) is missing.');
   if (!p.coach || !p.coach[p.defaultVoice]) out.push(`defaultVoice "${p.defaultVoice}" is not one of the voices in coach.`);
+  if (p.cloud !== undefined && p.cloud !== null) {
+    if (typeof p.cloud !== 'object' || Array.isArray(p.cloud)) out.push("cloud must look like { url: '', anonKey: '' }.");
+    else {
+      for (const k of ['url', 'anonKey']) {
+        if (p.cloud[k] !== undefined && typeof p.cloud[k] !== 'string') out.push(`cloud.${k} must be text (leave it '' to keep sync off).`);
+      }
+    }
+  }
   return out;
 }
 

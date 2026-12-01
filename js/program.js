@@ -16,6 +16,9 @@ export const PROGRAM = {
     savage: { name: 'Savage', desc: 'Profane tough love.' },
     clean: { name: 'Clean radio', desc: 'Same bite, no swearing.' },
   },
+  // Optional sign-in, sync and Crew (Supabase). Both empty: Fitmas stays local-only.
+  // The anon key is public by design; row-level security protects the data.
+  cloud: { url: '', anonKey: '' },
 
   phases: [
     { name: 'Foundation', work: 25, rest: 35, tiers: [1, 1], blurb: 'Learn the moves. Own the form.' },
@@ -284,6 +287,13 @@ export const PROGRAM = {
         'Catch-up time. Better late than full of shit.',
         'Paying off old debt. Every rep counts. Move.',
       ],
+      // Sent by a friend; shown as "<sender> says: <line>". {name} is the receiver's name.
+      nudge: [
+        "{name}, I trained today. You didn't. Get your ass moving.",
+        'Hey {name}, your streak is crying. Twenty damn minutes. Go.',
+        '{name}, stop scrolling and press start, you lazy shit.',
+        "Your workout is waiting, {name}. Don't be a bitch about it.",
+      ],
     },
     clean: {
       idle: [
@@ -397,6 +407,13 @@ export const PROGRAM = {
         'Late beats never. Get this door open.',
         'Catch-up time. Better late than never.',
         'Paying off old debt. Every rep counts. Move.',
+      ],
+      // Same lines as savage at the same index, minus the swearing.
+      nudge: [
+        "{name}, I trained today. You didn't. Get moving.",
+        'Hey {name}, your streak is crying. Twenty minutes. Go.',
+        '{name}, stop scrolling and press start.',
+        "Your workout is waiting, {name}. Don't overthink it.",
       ],
     },
   },

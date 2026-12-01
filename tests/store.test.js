@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PROGRAM } from '../js/program.js';
-import { KEY, defaultState, migrate, load, save, exportJSON, importJSON } from '../js/store.js';
+import { KEY, defaultState, migrate, load, save, exportJSON, importJSON, resetState } from '../js/store.js';
 
 const P = PROGRAM;
 const mem = (initial) => {
@@ -19,7 +19,30 @@ test('defaultState shape', () => {
     settings: { voice: P.defaultVoice, sound: true, vibrate: true },
     days: {}, pendingSwaps: {}, benchmarks: {}, session: null, badgesSeen: [],
     updatedAt: null, resetAt: null, lastExportAt: null, backupSnoozeUntil: null, rev: null,
+    lifetimeBest: 0, cloudOwner: null,
   });
+});
+
+test('resetState keeps lifetime best and owner', () => {
+  const days = {};
+  for (let n = 1; n <= 6; n++) days[n] = { completedAt: `2026-12-0${n}T08:00:00.000Z`, late: false, swaps: {}, notes: '' };
+  const prev = { ...defaultState(P, 42), startDate: '2026-12-01', days, lifetimeBest: 4, cloudOwner: 'u1' };
+  const s = resetState(P, prev, new Date(2026, 11, 7, 12));
+  assert.deepEqual(s.days, {});
+  assert.equal(s.lifetimeBest, 6);
+  assert.equal(s.cloudOwner, 'u1');
+  assert.notEqual(s.seed, prev.seed);
+  assert.equal(resetState(P, { ...prev, lifetimeBest: 9 }, new Date(2026, 11, 7, 12)).lifetimeBest, 9);
+});
+
+test('migrate defaults lifetimeBest and cloudOwner', () => {
+  const old = migrate({ seed: 3, days: {} }, P, 1);
+  assert.equal(old.lifetimeBest, 0);
+  assert.equal(old.cloudOwner, null);
+  assert.equal(migrate({ lifetimeBest: 'lots' }, P, 1).lifetimeBest, 0);
+  const kept = migrate({ lifetimeBest: 12, cloudOwner: 'u1' }, P, 1);
+  assert.equal(kept.lifetimeBest, 12);
+  assert.equal(kept.cloudOwner, 'u1');
 });
 
 test('load survives bad storage and junk', () => {

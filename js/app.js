@@ -5,6 +5,7 @@ import { buildPlan, newSeed, swapKeys, validateProgram } from './plan.js';
 import {
   KEY, load, defaultState, exportJSON, readBackup, backupSummary, syncToken, syncTab, saveTab,
   stashBeforeImport, readBeforeImport, clearBeforeImport, undoImportAvailable, snoozeUntil, setBenchmarks,
+  resetState,
 } from './store.js';
 import { toISODate, dayStatus, completeDay, dateChangeNeedsConfirm } from './progress.js';
 import { createSession, createCues, wakeLock, planStart, freshStartedOn, MAX_TICK_GAP_MS } from './player.js';
@@ -828,7 +829,7 @@ const ACTIONS = {
   'reset-arm': () => { ui = { resetArmed: true }; render({ keepFocus: true }); main.querySelector('[data-act="reset-cancel"]')?.focus(); },
   'reset-cancel': () => { ui = {}; render(); main.querySelector('[data-act="reset-arm"]')?.focus(); },
   'reset-confirm': () => {
-    replaceState(defaultState(PROGRAM, newSeed()));
+    replaceState(resetState(PROGRAM, state, now()));
     clearBeforeImport();
     ui = {};
     toast('Progress erased. A new plan is ready.');
