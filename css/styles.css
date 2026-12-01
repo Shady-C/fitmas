@@ -145,6 +145,10 @@ a.nextdoor:hover{background:var(--pine-tint)}
 .move-idx{font:italic 900 1.05rem/1 var(--display);color:var(--cranberry);font-variant-numeric:tabular-nums}
 .move-pattern{display:block;font-size:.66rem;letter-spacing:.13em;text-transform:uppercase;font-weight:800;color:var(--muted)}
 .move-name{display:block;font-weight:700;font-size:1.04rem;line-height:1.25}
+/* With exercise demos on, the name opens its "How to" sheet. */
+.move-howto{background:none;border:0;padding:.2rem 0;margin:-.2rem 0;text-align:left;text-decoration:underline dotted var(--cranberry) 2px;text-underline-offset:.22em;color:inherit}
+.move-howto::after{content:"\2009\203A";color:var(--cranberry);font-weight:900;text-decoration:none;display:inline-block}
+.move-howto:hover{color:var(--cranberry-deep)}
 .move-meta{display:block;font-size:.8rem;color:var(--muted)}
 .move-secs{font-variant-numeric:tabular-nums;font-weight:700;color:var(--muted)}
 .swap{min-height:var(--tap);min-width:5rem;border:2px solid var(--pine);background:transparent;color:var(--pine);font-weight:800;font-size:.74rem;letter-spacing:.12em;text-transform:uppercase;border-radius:var(--radius);padding:0 .8rem}
@@ -415,6 +419,53 @@ body.is-playing .toast{bottom:auto;top:calc(.5rem + env(safe-area-inset-top))}
 @media (max-height:560px){
   .pl-nextbox,.pl-meta,.pl-label{display:none}
 }
+
+/* ---------- exercise demos: the player's clip band ---------- */
+/* Layout A: the clip sits under the move name (at rest, under "Next"), the cue under the clip.
+   Its height is capped so the timer keeps its size; app.js adds .no-room when the clock box
+   would still be too short (it measures), and very short screens never show it. */
+.pl-demo{display:flex;justify-content:center}
+.pl-demo:empty{display:none}
+.pl-clip{--clip-h:27vh;--clip-h:27dvh;position:relative;margin:0;width:min(100%,calc(var(--clip-h) * var(--ar,1.7778)));aspect-ratio:var(--ar,1.7778);border-radius:.6rem;overflow:hidden;background:var(--pine-soft)}
+.is-rest .pl-clip{background:var(--pine-tint)}
+.pl-video{display:block;width:100%;height:100%;object-fit:cover}
+.pl-clip-tag{position:absolute;left:.45rem;bottom:.45rem;font-size:.64rem;font-weight:800;letter-spacing:.13em;text-transform:uppercase;line-height:1;background:var(--pine);color:var(--cream);padding:.35rem .5rem;border-radius:.25rem;opacity:.92;pointer-events:none}
+.pl-howto,.pl-clip-play{position:absolute;bottom:.45rem;min-height:2.5rem;padding:0 .8rem;border:0;border-radius:.3rem;font-size:.72rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;background:var(--lime);color:var(--pine)}
+.pl-howto{right:.45rem}
+.pl-clip-play{left:50%;bottom:auto;top:50%;transform:translate(-50%,-50%);background:var(--cream);font-size:.85rem;min-height:3rem;padding:0 1.2rem}
+.pl-clip.is-on .pl-clip-play{opacity:.55}
+.player.is-work .pl-clip :focus-visible{outline-color:var(--cream)}
+/* A clip replaces the coach line; the cue stays under the clip. */
+.player.has-demo:not(.no-room) .pl-coach{display:none}
+.player.no-room .pl-demo,.player.is-confirm .pl-demo{display:none}
+@media (max-height:560px){
+  .pl-demo{display:none}
+}
+
+/* ---------- exercise demos: the "How to" sheet ---------- */
+.howto{width:min(40rem,100vw - 1rem);max-width:none;max-height:calc(100vh - 1rem);max-height:calc(100dvh - 1rem);padding:0;border:3px solid var(--pine);border-radius:var(--radius-card);background:var(--paper);color:var(--ink);overflow:hidden}
+.howto::backdrop{background:rgb(18 61 50 / .62)}
+.howto-inner{max-height:inherit;overflow:auto;overscroll-behavior:contain;padding:.75rem clamp(.9rem,4vw,1.6rem) 1.4rem}
+.howto-close{position:sticky;top:0;z-index:1;float:right;margin:0 0 .5rem .5rem;min-height:var(--tap);padding:0 .9rem;border:2px solid var(--pine);border-radius:var(--radius);background:var(--paper);color:var(--pine);font-weight:800;font-size:.74rem;letter-spacing:.12em;text-transform:uppercase}
+.howto-body>*+*{margin-top:1rem}
+.howto-clip{clear:both;margin:0;width:100%;aspect-ratio:var(--ar,1.7778);border-radius:.6rem;overflow:hidden;background:var(--pine-soft)}
+.howto-clip video{display:block;width:100%;height:100%;object-fit:cover}
+.howto-kicker{color:var(--cranberry-deep)}
+.howto-body .howto-kicker+h2{margin-top:.2rem;color:var(--pine);font-style:italic}
+.howto-shows,.howto-muscles{font-size:.92rem}
+.howto-shows{color:var(--muted);margin-top:.35rem}
+.howto-muscles b,.howto-note b{font-size:.7rem;letter-spacing:.14em;text-transform:uppercase;margin-right:.35rem}
+.howto-body h3{font-size:1.15rem;color:var(--pine);margin-bottom:.4rem}
+.howto-steps ol,.howto-callout ul{margin:0;padding-left:1.3rem}
+.howto-steps li+li,.howto-callout li+li{margin-top:.35rem}
+.howto-callout{border-left:6px solid var(--pine);background:var(--pine-tint);padding:.7rem .9rem;border-radius:0 var(--radius) var(--radius) 0}
+.howto-callout.is-warn{border-left-color:var(--cranberry);background:var(--cranberry-tint)}
+.howto-callout.is-safety{border-left-color:var(--cranberry-deep);background:var(--cream-deep)}
+.howto-note{border:2px dashed var(--pine);border-radius:var(--radius);padding:.6rem .8rem}
+.howto-cue{border-top:3px solid var(--pine);padding-top:.8rem}
+.howto-cue p{font-weight:700}
+.howto-none{font-weight:700;color:var(--muted)}
+.howto-credit{font-size:.8rem;color:var(--muted)}
 
 /* ---------- result (done) ---------- */
 .recapview h1{font-size:clamp(3rem,13vw,6.5rem);line-height:.9}

@@ -1,7 +1,7 @@
 // Fitmas app shell: owns state, routing, events and the view context. Exports nothing.
 
 import { PROGRAM } from './program.js';
-import { buildPlan, newSeed, swapKeys, validateProgram } from './plan.js';
+import { buildPlan, newSeed, swapKeys, validateProgram, moveByRef, demoIds } from './plan.js';
 import {
   KEY, load, defaultState, exportJSON, readBackup, backupSummary, syncToken, syncTab, saveTab,
   stashBeforeImport, readBeforeImport, clearBeforeImport, undoImportAvailable, snoozeUntil, setBenchmarks,
@@ -9,6 +9,8 @@ import {
 import { toISODate, dayStatus, completeDay, dateChangeNeedsConfirm } from './progress.js';
 import { createSession, createCues, wakeLock, planStart, freshStartedOn, MAX_TICK_GAP_MS } from './player.js';
 import { drawStory, storyBlob } from './story.js';
+import { createDemos } from './demos.js';
+import { howToSheet } from './views-demo.js';
 import * as views from './views.js';
 import {
   sessionTimeline, sessionPosition, progressModel, mmss, freshAwards, resultDay, storyData,
@@ -122,14 +124,171 @@ function route() {
 }
 
 const ctxFor = (param = null, extra = null, st = state) => views.makeCtx({
-  program: PROGRAM, state: st, now: now(), param, plan: currentPlan(), ui: extra ? { ...ui, ...extra } : ui,
+  program: PROGRAM, state: st, now: now(), param, plan: currentPlan(), ui: extra ? { ...ui, ...extra } : ui, demos: demoCtx(),
 });
+
+// ---------- exercise demos (off unless program.js names a Worker endpoint) ----------
+// Their data lives under its own localStorage key (js/demos.js) and never in fitmas.v1. Nothing
+// here can stop a workout: every failure just leaves a move with its steps or its cue.
+
+const DEMO_ENDPOINT = (PROGRAM.demos && typeof PROGRAM.demos.endpoint === 'string' && PROGRAM.demos.endpoint.trim()) || '';
+const badClips = new Set(); // clips that failed to play on this device: shown as "no clip"
+const warmed = new Map(); // url -> detached <video> that keeps the clip loading in the background
+const saveData = () => !!(navigator.connection && navigator.connection.saveData);
+const stillClips = () => saveData() || !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+function demoStorage() {
+  try { return window.localStorage; } catch { return null; }
+}
+
+// Warm each clip with a detached, muted <video preload="auto"> so the player's copy starts from
+// the browser's cache. Skipped with Save-Data; at most 24 kept.
+function warmClips(urls) {
+  if (saveData()) return;
+  for (const url of urls) {
+    if (warmed.has(url)) continue;
+    const v = document.createElement('video');
+    v.muted = true;
+    v.preload = 'auto';
+    v.src = url;
+    warmed.set(url, v);
+  }
+  while (warmed.size > 24) {
+    const [url, v] = warmed.entries().next().value;
+    v.removeAttribute('src');
+    warmed.delete(url);
+  }
+}
+
+const demos = DEMO_ENDPOINT ? createDemos({
+  endpoint: DEMO_ENDPOINT, ids: demoIds(PROGRAM), storage: demoStorage(),
+  fetch: (...a) => fetch(...a), warm: warmClips, onChange: demoArrived,
+}) : null;
+
+function demoCtx() {
+  return demos ? { get: demos.peek, still: stillClips(), bad: badClips } : null;
+}
+
+// New demo data: redraw the player if it shows that move (now or next), and an open sheet.
+function demoArrived(id) {
+  if (live && onPlayer()) {
+    const { timeline, engine } = live;
+    if ([timeline[engine.index], timeline[engine.index + 1]].some((seg) => seg && seg.demo === id)) renderPlayer();
+  }
+  if (howto && howto.demo === id) drawHowto();
+}
+
+// Fetch a day's demos (with that day's swaps) and warm their clips, once per day and plan.
+const prefetched = new Set();
+function prefetchDay(n) {
+  if (!demos || !Number.isInteger(n) || n < 1 || n > PROGRAM.totalDays) return;
+  if (dayStatus(PROGRAM, state, n, now()) === 'locked' && !(n === 1 && playerSlot === 'practice')) return;
+  const key = `${state.seed}|${n}|${JSON.stringify(state.pendingSwaps[n] || {})}`;
+  if (prefetched.has(key)) return;
+  prefetched.add(key);
+  const ids = sessionTimeline(ctxFor(), n).map((seg) => seg.demo).filter(Boolean);
+  demos.prefetch(ids).catch(() => {});
+}
+
+function prefetchFor(name, param) {
+  if (!demos) return;
+  if (name === 'today') prefetchDay(ctxFor().dayN);
+  else if (name === 'day') prefetchDay(Number(param));
+  else if (name === 'player') { const s = currentSession(); if (s) prefetchDay(s.day); }
+}
+
+// ---------- "How to" sheet: a modal over the current screen, never a route ----------
+
+const dialog = document.createElement('dialog');
+dialog.className = 'howto';
+dialog.setAttribute('aria-labelledby', 'howto-title');
+document.body.append(dialog);
+let howto = null; // { ref, demo, opener, done }
+
+function drawHowto() {
+  if (!howto) return;
+  const move = moveByRef(PROGRAM, howto.ref);
+  if (!move) return;
+  let data = move.demo && demos ? demos.peek(move.demo) : null;
+  if (data === undefined && howto.done) data = null; // the fetch failed: say so instead of "Loading"
+  const scroll = dialog.firstElementChild ? dialog.firstElementChild.scrollTop : 0;
+  dialog.innerHTML = `<div class="howto-inner">${howToSheet(move, data, { still: stillClips(), loading: true })}</div>`;
+  dialog.firstElementChild.scrollTop = scroll;
+}
+
+// Opening it from the player pauses the workout; closing leaves the player paused.
+function openHowto(el) {
+  const ref = el.dataset.ref;
+  const move = moveByRef(PROGRAM, ref);
+  if (!move || !demos) return;
+  if (live && onPlayer() && live.status === 'running') pauseLive();
+  howto = { ref, demo: move.demo || null, opener: el, done: !move.demo };
+  drawHowto();
+  if (!dialog.open) dialog.showModal();
+  dialog.querySelector('[data-howto-close]')?.focus();
+  if (move.demo) {
+    demos.getDemo(move.demo).finally(() => {
+      if (howto && howto.ref === ref) { howto.done = true; drawHowto(); }
+    });
+  }
+}
+
+dialog.addEventListener('click', (e) => {
+  // A click on the dialog itself (not its inner panel) is a click on the backdrop.
+  if (e.target === dialog || e.target.closest('[data-howto-close]')) dialog.close();
+});
+
+dialog.addEventListener('close', () => {
+  const was = howto;
+  howto = null;
+  dialog.innerHTML = ''; // stops the sheet's clip
+  if (!was) return;
+  const sel = `[data-act="howto"][data-ref="${CSS.escape(was.ref)}"]`;
+  const el = was.opener && was.opener.isConnected ? was.opener : main.querySelector(sel);
+  (el || main).focus({ preventScroll: true });
+});
+
+// Keep the player's clip in step with the workout: playing only while it runs.
+function syncClip() {
+  const v = main.querySelector('.pl-video');
+  if (!v || !live) return;
+  v.muted = true;
+  if (live.status !== 'running') { v.pause(); v.closest('.pl-clip')?.classList.remove('is-on'); return; }
+  if (!stillClips()) v.play().catch(() => {});
+}
+
+// The clip never squeezes the clock: if the clock box is too short for the timer, hide the clip.
+function fitPlayer() {
+  const p = main.querySelector('[data-player]');
+  if (!p) return;
+  p.classList.remove('no-room');
+  if (!p.classList.contains('has-demo')) return;
+  const clock = p.querySelector('.pl-clock');
+  if (clock && clock.scrollHeight > clock.clientHeight + 1) p.classList.add('no-room');
+}
+
+let fitFrame = 0;
+window.addEventListener('resize', () => {
+  cancelAnimationFrame(fitFrame);
+  fitFrame = requestAnimationFrame(() => { if (onPlayer()) fitPlayer(); });
+});
+
+// A clip that cannot play (offline, blocked, unsupported) is dropped: the move shows its cue.
+main.addEventListener('error', (e) => {
+  const v = e.target;
+  if (!v || v.tagName !== 'VIDEO' || !v.dataset.demoClip) return;
+  badClips.add(v.dataset.demoClip);
+  renderPlayer();
+}, true);
 
 // Remember which control had focus so a re-render does not throw keyboard users to the top.
 function focusKey() {
   const el = document.activeElement;
   if (!el || !main.contains(el)) return null;
-  if (el.dataset.act) return `[data-act="${el.dataset.act}"]${el.dataset.slot ? `[data-slot="${el.dataset.slot}"]` : ''}`;
+  if (el.dataset.act) {
+    return `[data-act="${el.dataset.act}"]${el.dataset.slot ? `[data-slot="${el.dataset.slot}"]` : ''}`
+      + `${el.dataset.ref ? `[data-ref="${CSS.escape(el.dataset.ref)}"]` : ''}`;
+  }
   if (el.name) return `[name="${el.name}"]${el.type === 'radio' ? `[value="${el.value}"]` : ''}`;
   return el; // no stable selector: keep it if it survives the render, else fall back to main
 }
@@ -177,10 +336,13 @@ function render({ focus = false, keepFocus = false } = {}) {
   }
   if (name === 'player') afterPlayerRender();
   if (name === 'story') afterStoryRender(param);
+  prefetchFor(name, param);
 }
 
 // Segment changes re-render the player, but in place: each [data-part] is swapped only when
 // its markup changed, so the aria-live label region keeps its identity and gets announced.
+// A part with a data-key (the demo clip) is swapped only when its key changes, so the same
+// clip keeps playing from where it is instead of restarting.
 function patchPlayer(old, html) {
   const tpl = document.createElement('template');
   tpl.innerHTML = html;
@@ -189,7 +351,13 @@ function patchPlayer(old, html) {
   old.className = fresh.className;
   fresh.querySelectorAll('[data-part]').forEach((part) => {
     const mine = old.querySelector(`[data-part="${part.dataset.part}"]`);
-    if (mine && mine.innerHTML !== part.innerHTML) mine.innerHTML = part.innerHTML;
+    if (!mine) return;
+    if ('key' in part.dataset) {
+      if (mine.dataset.key !== part.dataset.key) {
+        mine.innerHTML = part.innerHTML;
+        mine.dataset.key = part.dataset.key;
+      }
+    } else if (mine.innerHTML !== part.innerHTML) mine.innerHTML = part.innerHTML;
   });
   return true;
 }
@@ -332,6 +500,8 @@ function afterPlayerRender() {
   live.els = { timer: main.querySelector('[data-timer]'), left: main.querySelector('[data-left]'), bar: main.querySelector('[data-pbar]'), fills };
   live.shown = '';
   updateClock();
+  syncClip();
+  fitPlayer();
   clearInterval(live.timer);
   live.timer = live.status === 'running' ? setInterval(onTick, 200) : null;
 }
@@ -525,6 +695,20 @@ const PLAYER_ACTIONS = {
     main.querySelector('[data-act="pl-toggle"]')?.focus();
   },
   'pl-quit-confirm': quitLive,
+  howto: openHowto,
+  // Still mode (reduced motion or Save-Data): the clip plays only when asked.
+  'clip-play': (el) => {
+    const fig = el.closest('.pl-clip');
+    const v = fig && fig.querySelector('video');
+    if (!v) return;
+    if (v.paused) {
+      if (v.src.endsWith('#t=0.1')) v.src = v.src.slice(0, -6);
+      v.muted = true;
+      v.play().catch(() => {});
+      fig.classList.add('is-on');
+    } else { v.pause(); fig.classList.remove('is-on'); }
+    if (el.firstChild) el.firstChild.textContent = v.paused ? 'Play' : 'Pause';
+  },
 };
 
 // ---------- result screen: notes and benchmarks ----------
@@ -875,7 +1059,7 @@ main.addEventListener('submit', (e) => {
 
 // Space toggles pause in the player when focus is not on a control.
 document.addEventListener('keydown', (e) => {
-  if (e.key !== ' ' || !live || !onPlayer() || live.confirmQuit) return;
+  if (e.key !== ' ' || !live || !onPlayer() || live.confirmQuit || dialog.open) return;
   if (e.target.closest && e.target.closest('button, a, input, textarea, select, label')) return;
   e.preventDefault();
   PLAYER_ACTIONS['pl-toggle']();
@@ -887,6 +1071,7 @@ document.querySelector('.skip').addEventListener('click', (e) => {
 });
 
 window.addEventListener('hashchange', () => {
+  if (dialog.open) dialog.close();
   flushAllForms();
   if (!onPlayer()) pauseLive({ draw: false });
   ui = {};
