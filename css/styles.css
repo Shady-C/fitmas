@@ -126,6 +126,43 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .backup-card>*+*{margin-top:.6rem}
 .backup-card-title{font-size:1.45rem;font-style:italic;color:var(--pine)}
 .progress .backup-card{margin-bottom:1.5rem}
+
+/* ---------- crew card (Today, signed in) ---------- */
+.crew{border-top:2px solid var(--pine);padding-top:.7rem}
+.crew-title{font-size:1.45rem;font-style:italic;color:var(--pine);margin-bottom:.3rem}
+.crew-title:focus{outline:none}
+.crew-list{list-style:none;margin:0;padding:0}
+.crew-item+.crew-item{border-top:1px solid var(--line)}
+.crew-row{display:grid;grid-template-columns:1.8rem 2.3rem minmax(0,1fr) auto;align-items:center;gap:.65rem;width:100%;min-height:3.6rem;padding:.45rem .4rem;background:none;border:0;border-radius:var(--radius);text-align:left}
+button.crew-row:hover{background:var(--pine-tint)}
+.crew-item.is-self .crew-row{background:var(--pine-tint)}
+.crew-rank{width:1.8rem;height:1.8rem;border-radius:50%;display:grid;place-items:center;font:italic 900 1rem/1 var(--display);color:var(--pine);border:2px solid var(--line)}
+.crew-rank.is-gold{background:var(--medal-gold);border-color:var(--medal-gold)}
+.crew-rank.is-silver{background:var(--medal-silver);border-color:var(--medal-silver)}
+.crew-rank.is-bronze{background:var(--medal-bronze);border-color:var(--medal-bronze)}
+.crew-avatar{width:2.3rem;height:2.3rem;border-radius:50%;display:grid;place-items:center;overflow:hidden;white-space:nowrap;background:var(--pine);color:var(--cream);font:800 .85rem/1 var(--body);letter-spacing:.02em}
+.crew-avatar.is-self{background:var(--lime);color:var(--pine)}
+.crew-avatar.is-coach{background:var(--cranberry);color:var(--cream)}
+.crew-who{display:flex;flex-direction:column;min-width:0}
+.crew-name{font-weight:750;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crew-status{font-size:.85rem;color:var(--muted)}
+.crew-status.is-done{color:var(--pine);font-weight:700}
+.crew-status.is-going{color:var(--cranberry-deep);font-weight:700}
+.crew-streak{text-align:right;line-height:1}
+.crew-streak b{display:block;font:italic 900 1.7rem/1 var(--display);color:var(--pine)}
+.crew-streak small{font-size:.66rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.crew-item.is-open{background:var(--paper);border-radius:var(--radius)}
+.crew-sheet{padding:.2rem .4rem .9rem}
+.crew-sheet>*+*{margin-top:.75rem}
+.crew-facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:2px solid var(--pine);border-bottom:1px solid var(--line)}
+.crew-facts>div{padding:.5rem .3rem}
+.crew-facts dt{font-size:.62rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.crew-facts dd{font:italic 900 1.35rem/1.1 var(--display);color:var(--pine)}
+.crew-invite{border:2px dashed var(--pine);border-radius:var(--radius);padding:.8rem 1rem;margin-top:.7rem}
+.crew-invite>*+*{margin-top:.6rem}
+.crew-loading{color:var(--muted);padding:.6rem 0}
+.crew-line{font-weight:700}
+.crew-line a{color:var(--pine);display:inline-flex;align-items:center;min-height:var(--tap)}
 .nextdoor{display:block;text-decoration:none;background:var(--cream-deep);border:2px solid var(--pine);border-radius:.45rem;padding:1.1rem 1.25rem;outline:1px dashed var(--line);outline-offset:-8px;position:relative}
 .nextdoor h3{font-style:italic;text-transform:uppercase;color:var(--pine);margin:.35rem 0}
 .nextdoor .btn{margin-top:.6rem}

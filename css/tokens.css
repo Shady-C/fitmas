@@ -17,4 +17,5 @@
   --cranberry-deep:#902c3b; /* cranberry text on cream (AA) */
   --cranberry-tint:#f8e1df; /* late / missed wash */
   --tap:44px;               /* minimum touch target */
+  --medal-gold:#e3b341; --medal-silver:#c9cdc6; --medal-bronze:#d39a68; /* Crew ranks 1-3, pine text */
 }

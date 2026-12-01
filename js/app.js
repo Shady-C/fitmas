@@ -132,14 +132,15 @@ function route() {
 }
 
 const ctxFor = (param = null, extra = null, st = state) => views.makeCtx({
-  program: PROGRAM, state: st, now: now(), param, plan: currentPlan(), ui: { ...ui, ...extra, cloud: cloudView(), cloudBusy },
+  program: PROGRAM, state: st, now: now(), param, plan: currentPlan(), ui: { ...ui, ...extra, cloud: cloudView(), cloudBusy, crew: crewView() },
 });
 
 // Remember which control had focus so a re-render does not throw keyboard users to the top.
 function focusKey() {
   const el = document.activeElement;
   if (!el || !main.contains(el)) return null;
-  if (el.dataset.act) return `[data-act="${el.dataset.act}"]${el.dataset.slot ? `[data-slot="${el.dataset.slot}"]` : ''}`;
+  if (el.dataset.act) return `[data-act="${el.dataset.act}"]${el.dataset.slot ? `[data-slot="${el.dataset.slot}"]` : ''}${el.dataset.user ? `[data-user="${CSS.escape(el.dataset.user)}"]` : ''}`;
+  if (el.id) return `#${CSS.escape(el.id)}`;
   if (el.name) return `[name="${el.name}"]${el.type === 'radio' ? `[value="${el.value}"]` : ''}`;
   return el; // no stable selector: keep it if it survives the render, else fall back to main
 }
@@ -159,6 +160,7 @@ function render({ focus = false, keepFocus = false } = {}) {
   document.body.classList.toggle('is-playing', name === 'player' && !!live);
   if (name === 'settings') extra = { undoImport: undoState() };
   if (name === 'join') extra = { invite: inviteFor(param) };
+  if (name === 'today' && !crewFresh()) loadCrew();
   const key = keepFocus ? focusKey() : null;
   pendingRender = false;
   let html;
@@ -833,12 +835,14 @@ function copyInvite() {
   const link = cloud.inviteLink();
   const field = main.querySelector('input[name="inviteLink"]');
   const fallback = () => {
-    if (field) { field.focus(); field.select(); }
+    if (!field) { toast('Could not copy. Your invite link is in Settings.'); return; }
+    field.focus();
+    field.select();
     let ok = false;
     try { ok = document.execCommand('copy'); } catch { /* not supported */ }
     toast(ok ? 'Invite link copied' : 'Link selected. Copy it from the box.');
   };
-  if (!link) return;
+  if (!link) { toast('Your invite link is still loading. Try again in a moment.'); return; }
   try { navigator.clipboard.writeText(link).then(() => toast('Invite link copied'), fallback); } catch { fallback(); }
 }
 
@@ -944,8 +948,117 @@ const CLOUD_ACTIONS = Object.fromEntries(Object.entries({
   },
 }).map(([k, fn]) => [k, k === 'cloud-copy-invite' ? fn : idle(fn)]));
 
+// ---------- Crew card (Today): board and unseen nudges, never awaited by anything else ----------
+// Cached per account; reloaded on entering Today, on coming back to the tab, and after a nudge or
+// a removal. Nudges shown stay on screen until Today is left, and are marked seen once shown.
+
+let crew = null; // { user, rows: rows|null (loading), nudges, failed }
+let crewGen = 0;
+let crewActing = false;
+const crewSeen = new Set(); // nudge ids already marked seen by this tab
+const crewUser = () => { const st = cloud.status(); return st.user && ['synced', 'pending', 'offline'].includes(st.mode) ? st.user.id : null; };
+const crewFresh = () => !crewUser() || (crew && crew.user === crewUser());
+
+function loadCrew({ keepNudges = true } = {}) {
+  const uid = crewUser();
+  if (!uid) { crew = null; return; }
+  const gen = ++crewGen;
+  const prev = crew && crew.user === uid ? crew : null;
+  crew = { user: uid, rows: prev ? prev.rows : null, nudges: prev && keepNudges ? prev.nudges : [], failed: false };
+  Promise.all([cloud.board(), cloud.unseenNudges().catch(() => [])]).then(([rows, nudges]) => {
+    if (gen !== crewGen || crewUser() !== uid) return;
+    const known = new Set(crew.nudges.map((x) => x.id));
+    crew = { ...crew, rows: Array.isArray(rows) ? rows : [], nudges: [...crew.nudges, ...(nudges || []).filter((x) => !known.has(x.id))] };
+    if (route().name !== 'today') return;
+    refreshQuietly();
+    const unseen = crew.nudges.filter((x) => !crewSeen.has(x.id)).map((x) => x.id);
+    unseen.forEach((id) => crewSeen.add(id));
+    if (unseen.length) cloud.markNudgesSeen(unseen).catch(() => unseen.forEach((id) => crewSeen.delete(id)));
+  }, () => {
+    if (gen !== crewGen) return;
+    crew = { ...crew, failed: true };
+    if (route().name === 'today') refreshQuietly();
+  });
+}
+
+// Friends nudged today (this device, this account): reset at local midnight.
+const NUDGED_KEY = 'fitmas.nudged.v1';
+function nudgedToday() {
+  try {
+    const v = JSON.parse(localStorage.getItem(NUDGED_KEY) || 'null');
+    return v && v.date === todayISO() && v.user === crewUser() && Array.isArray(v.ids) ? v.ids : [];
+  } catch { return []; }
+}
+function addNudged(id) {
+  try { localStorage.setItem(NUDGED_KEY, JSON.stringify({ date: todayISO(), user: crewUser(), ids: [...nudgedToday(), id] })); } catch { /* ignore */ }
+}
+
+function crewView() {
+  if (!crew || crew.user !== crewUser()) return null;
+  return { rows: crew.rows, nudges: crew.nudges, failed: crew.failed, nudgedToday: crew.rows ? nudgedToday() : [] };
+}
+
+// A crew call: one at a time; the Today screen redraws when it settles, keeping focus where asked.
+function crewRun(fn, focus) {
+  if (crewActing) return;
+  crewActing = true;
+  Promise.resolve().then(fn).catch(() => toast('Could not reach your crew. Try again when you are online.')).finally(() => {
+    crewActing = false;
+    loadCrew();
+    if (route().name !== 'today') return;
+    render({ keepFocus: true });
+    (main.querySelector(focus) || main.querySelector('#crew-h'))?.focus?.();
+  });
+}
+
+const sel = (act, id) => `[data-act="${act}"][data-user="${CSS.escape(id)}"]`;
+const CREW_ACTIONS = {
+  'crew-open': (el) => {
+    const id = el.dataset.user;
+    ui.crewOpen = ui.crewOpen === id ? null : id;
+    ui.crewRemoveArmed = null;
+    render({ keepFocus: true });
+  },
+  'crew-nudge': (el) => {
+    const id = el.dataset.user;
+    const voice = PROGRAM.coach[state.settings.voice] ? state.settings.voice : PROGRAM.defaultVoice;
+    const n = (PROGRAM.coach[voice].nudge || []).length;
+    crewRun(() => cloud.nudge(id, `${voice}:${Math.floor(Math.random() * Math.max(n, 1))}`).then((ok) => {
+      addNudged(id);
+      toast(ok === true ? 'Nudge sent' : 'Already nudged today');
+    }), sel('crew-open', id));
+  },
+  'crew-remove-arm': (el) => {
+    ui.crewRemoveArmed = el.dataset.user;
+    render({ keepFocus: true });
+    main.querySelector(sel('crew-remove-confirm', el.dataset.user))?.focus();
+  },
+  'crew-remove-cancel': (el) => {
+    ui.crewRemoveArmed = null;
+    render({ keepFocus: true });
+    main.querySelector(sel('crew-remove-arm', el.dataset.user))?.focus();
+  },
+  'crew-remove-confirm': (el) => {
+    const id = el.dataset.user;
+    crewRun(() => cloud.removeFriend(id).then(() => {
+      if (crew && crew.rows) crew = { ...crew, rows: crew.rows.filter((r) => r.user_id !== id) };
+      ui.crewOpen = null;
+      ui.crewRemoveArmed = null;
+      toast('Friend removed');
+    }), '#crew-h');
+  },
+  'crew-invite': () => {
+    const link = cloud.inviteLink();
+    if (link && navigator.share) {
+      navigator.share({ title: PROGRAM.title, text: `Train with me: ${PROGRAM.title}`, url: link })
+        .catch((err) => { if (!err || err.name !== 'AbortError') copyInvite(); });
+    } else copyInvite();
+  },
+};
+
 const ACTIONS = {
   ...PLAYER_ACTIONS,
+  ...CREW_ACTIONS,
   'story-download': downloadStory,
   'story-share': shareStory,
   'join-in': joinIn,
@@ -1060,6 +1173,7 @@ window.addEventListener('hashchange', () => {
   pendingImport = null;
   syncFromStorage();
   if (invite && invite.offline) invite = null;
+  if (route().name === 'today') loadCrew({ keepNudges: false });
   render({ focus: true });
 });
 
@@ -1113,6 +1227,7 @@ main.addEventListener('focusout', () => {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { flushAllForms(); pauseLive(); return; }
   syncFromStorage();
+  if (route().name === 'today' && crewUser()) loadCrew();
   refreshQuietly();
 });
 

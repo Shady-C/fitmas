@@ -10,6 +10,7 @@ import {
 } from './progress.js';
 import { backupDue } from './store.js';
 import { statusText, NAME_MAX } from './cloud.js';
+import { rankCrew, coachRow, canNudge } from './crew.js';
 
 // ---------- helpers ----------
 
@@ -273,6 +274,101 @@ function backupCard(ctx) {
     <button type="button" class="btn outline" data-act="backup-snooze">Not now</button></div></aside>`;
 }
 
+// ---------- crew (Today, signed in; ui.crew = { rows, nudgedToday, nudges } | null while loading) ----------
+
+const graphemes = (s) => {
+  try { return [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s)].map((g) => g.segment); } catch { return Array.from(s); }
+};
+// Display names are trimmed and capped (the server caps too; never trust it for layout).
+export function crewName(name) {
+  const g = graphemes(String(name ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim());
+  if (!g.length) return DEFAULT_NAME;
+  return g.length > NAME_MAX ? `${g.slice(0, NAME_MAX).join('').trim()}…` : g.join('');
+}
+const initials = (name) => String(name ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().split(/\s+/).filter(Boolean).slice(0, 2)
+  .map((w) => graphemes(w)[0]).join('').toUpperCase() || '?';
+const ORD = ['1st', '2nd', '3rd'];
+
+function crewStatus(ctx, r) {
+  if (r.is_coach) return ['done', '✓ always'];
+  if (r.finished) return ['done', `Finished ✓ ${r.total_days || total(ctx)}/${r.total_days || total(ctx)}`];
+  if (r.today_status === 'done') {
+    const t = new Date(r.today_at || '');
+    return ['done', Number.isNaN(t.getTime()) ? '✓ done' : `✓ ${t.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`];
+  }
+  if (r.today_status === 'in_progress') return ['going', 'in progress'];
+  if (r.today_status === 'not_yet') return ['open', 'not yet'];
+  return ['open', "hasn't started"];
+}
+
+function crewSheet(ctx, r, nudged) {
+  const name = esc(crewName(r.display_name));
+  const total_ = r.total_days || total(ctx);
+  const armed = ctx.ui.crewRemoveArmed === r.user_id;
+  const id = esc(r.user_id);
+  const nudge = canNudge(r, nudged)
+    ? `<button type="button" class="btn" data-act="crew-nudge" data-user="${id}">Send a nudge</button>` : '';
+  const remove = armed
+    ? `<div class="confirm" role="alert"><p><b>Remove ${name}?</b> You leave each other's boards. An invite link adds you back.</p>
+      <div class="controls"><button type="button" class="btn danger" data-act="crew-remove-confirm" data-user="${id}">Remove friend</button>
+      <button type="button" class="btn outline" data-act="crew-remove-cancel" data-user="${id}">Keep friend</button></div></div>`
+    : `<button type="button" class="btn outline" data-act="crew-remove-arm" data-user="${id}">Remove friend</button>`;
+  return `<div class="crew-sheet" id="crew-sheet" role="group" aria-label="${name}">
+    <dl class="crew-facts"><div><dt>Streak</dt><dd>${Number(r.current_streak) || 0}</dd></div><div><dt>Best</dt><dd>${Number(r.best_streak) || 0}</dd></div><div><dt>Lifetime best</dt><dd>${Number(r.lifetime_best) || 0}</dd></div><div><dt>Days done</dt><dd>${Number(r.days_done) || 0}/${total_}</dd></div></dl>
+    ${nudge || armed ? '' : nudged.has(r.user_id) ? '<p class="fine">Nudged today.</p>' : ''}
+    <div class="controls">${nudge}${armed ? '' : remove}</div>${armed ? remove : ''}</div>`;
+}
+
+function crewItem(ctx, r, nudged) {
+  const name = r.is_self ? 'You' : crewName(r.display_name);
+  const [kind, text] = crewStatus(ctx, r);
+  const rank = r.medal
+    ? `<span class="crew-rank is-${r.medal}"><span class="sr-only">${ORD[r.rank - 1]}, ${r.medal} medal: </span><span aria-hidden="true">${r.rank}</span></span>`
+    : `<span class="crew-rank"><span class="sr-only">${r.rank}th: </span><span aria-hidden="true">${r.rank}</span></span>`;
+  const n = Number(r.current_streak) || 0;
+  const inner = `${rank}<span class="crew-avatar${r.is_self ? ' is-self' : r.is_coach ? ' is-coach' : ''}" aria-hidden="true">${esc(initials(r.display_name))}</span>
+    <span class="crew-who"><span class="crew-name">${esc(name)}</span><span class="crew-status is-${kind}">${esc(text)}</span></span>
+    <span class="crew-streak"><b>${n}</b><small>${n === 1 ? 'day' : 'days'}<span class="sr-only"> streak</span></small></span>`;
+  if (r.is_self || r.is_coach || !r.user_id) return `<li class="crew-item${r.is_self ? ' is-self' : ''}"><div class="crew-row">${inner}</div></li>`;
+  const open = ctx.ui.crewOpen === r.user_id;
+  return `<li class="crew-item${open ? ' is-open' : ''}"><button type="button" class="crew-row" data-act="crew-open" data-user="${esc(r.user_id)}" aria-expanded="${open}"${open ? ' aria-controls="crew-sheet"' : ''}>${inner}</button>
+    ${open ? crewSheet(ctx, r, nudged) : ''}</li>`;
+}
+
+export function crewCard(ctx) {
+  const c = ctx.ui.cloud;
+  if (!c || c.mode === 'owner-mismatch') return '';
+  if (!c.user) return c.ready ? '<p class="crew-line"><a href="#settings">Train with friends: sign in and share your link.</a></p>' : '';
+  const crew = ctx.ui.crew;
+  const head = '<h2 class="crew-title" id="crew-h" tabindex="-1">Crew</h2>';
+  if (!crew || !Array.isArray(crew.rows)) {
+    return `<section class="crew" aria-labelledby="crew-h" aria-busy="true">${head}<p class="crew-loading" role="status">${crew && crew.failed ? 'Your crew could not load right now.' : 'Loading your crew…'}</p></section>`;
+  }
+  const alone = !crew.rows.some((r) => !r.is_self);
+  const rows = rankCrew(alone ? [...crew.rows, coachRow(ctx.program, ctx.state, ctx.now)] : crew.rows);
+  const nudged = new Set(crew.nudgedToday || []);
+  const invite = alone ? `<div class="crew-invite"><p>Training alone? Send a friend your link: you'll see each other's streaks here.</p>
+    <button type="button" class="btn" data-act="crew-invite">Invite friends</button></div>` : '';
+  return `<section class="crew" aria-labelledby="crew-h">${head}<ol class="crew-list">${rows.map((r) => crewItem(ctx, r, nudged)).join('')}</ol>${invite}</section>`;
+}
+
+// Unseen nudges as coach lines: the sender's pick (line_key '<voice>:<index>') in the viewer's voice.
+export function nudgeLines(ctx) {
+  const c = ctx.ui.cloud;
+  const list = c && c.user && ctx.ui.crew && Array.isArray(ctx.ui.crew.nudges) ? ctx.ui.crew.nudges : [];
+  if (!list.length) return '';
+  const p = ctx.program;
+  const voice = p.coach[ctx.state.settings.voice] ? ctx.state.settings.voice : p.defaultVoice;
+  const lines = (p.coach[voice] && p.coach[voice].nudge) || [];
+  const own = String(c.user.name || '').trim();
+  const me = own && own !== DEFAULT_NAME ? crewName(own) : 'friend';
+  return list.slice(0, 3).map((n) => {
+    const i = Number.parseInt(String(n.line_key || '').split(':').pop(), 10) || 0;
+    const line = lines.length ? Cap(lines[((i % lines.length) + lines.length) % lines.length].replace(/\{name\}/g, me)) : 'Time to train.';
+    return coachLine(`${crewName(n.from_name)} says: ${line}`, 'coach-compact coach-nudge');
+  }).join('');
+}
+
 // ---------- today ----------
 
 export function today(ctx) {
@@ -305,7 +401,8 @@ function preStart(ctx) {
   ${page(`<div class="split">
     <div class="split-aside stack"><p class="kicker">Preview</p><h2 class="section-title">Day 1 preview.</h2>
       ${ticket(ctx, 1, { title: 'h3' })}
-      <p class="muted">This is the exact workout waiting for you on ${esc(shortDate(start))}. Your plan is seeded on this device, so it will not change on reload.</p></div>
+      <p class="muted">This is the exact workout waiting for you on ${esc(shortDate(start))}. Your plan is seeded on this device, so it will not change on reload.</p>
+      ${nudgeLines(ctx)}${crewCard(ctx)}</div>
     <div>${runSheet(ctx, 1, 'plain')}</div>
   </div>`)}`;
 }
@@ -329,8 +426,9 @@ function todayOpen(ctx, n) {
         ${ticket(ctx, n, { title: 'h2' })}
         ${startButton(ctx, n)}
         ${notice}
-        ${coachLine(line)}
+        ${coachLine(line)}${nudgeLines(ctx)}
         ${statline(ctx)}
+        ${crewCard(ctx)}
         ${backupCard(ctx)}
       </div>
       <div><h2 class="section-title">Run sheet</h2>${runSheet(ctx, n, 'swap')}</div>
@@ -351,10 +449,11 @@ function todayDone(ctx, n, st) {
       <div class="split-aside stack">
         <p class="kicker">${esc(longDate(dateOf(ctx, n)))} · Door ${n} open</p>
         ${ticket(ctx, n, { stamp: st, title: 'h2' })}
-        ${coachLine(line)}
+        ${coachLine(line)}${nudgeLines(ctx)}
         <div class="controls"><a class="btn" href="#done/${n}">See result</a><a class="btn outline" href="#story/${n}">Story card</a></div>
         ${resultFacts(ctx, n)}
         ${statline(ctx)}
+        ${crewCard(ctx)}
         ${backupCard(ctx)}
       </div>
       <div class="stack">${next}<h2 class="section-title">What you did</h2>${runSheet(ctx, n, 'record')}</div>
@@ -374,6 +473,7 @@ function over(ctx) {
   const s = streak(ctx.program, ctx.state, ctx.now);
   const earned = ranks(ctx.program, ctx.state).filter((r) => r.earned).length;
   const shut = total(ctx) - t.workouts;
+  const crew = nudgeLines(ctx) + crewCard(ctx);
   return `<div class="wrap hero over">
     <div class="heroCopy">
       <p class="kicker">${esc(ctx.program.title)} · ${esc(ctx.program.subtitle)} · Complete</p>
@@ -391,7 +491,7 @@ function over(ctx) {
       <div><dt>Best streak</dt><dd>${s.best}</dd></div>
       <div><dt>Ranks</dt><dd>${earned}<small>/${ctx.program.phases.length}</small></dd></div>
     </dl>
-  </div></section>`;
+  </div></section>${crew ? page(`<div class="narrow stack">${crew}</div>`) : ''}`;
 }
 
 // ---------- calendar ----------

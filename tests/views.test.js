@@ -758,3 +758,141 @@ test('done screen keeps the code form once an email was sent (a reload after che
   const html = views.done(views.makeCtx({ program: P, state, now: at('2026-12-06'), param: '6', ui: { cloud: out } }));
   assert.match(html, /<form[^>]*data-act="cloud-code"/);
 });
+
+// ---------- Crew card ----------
+
+const crewRow = (o) => ({
+  user_id: 'x', display_name: 'X', current_streak: 0, best_streak: 0, lifetime_best: 0, days_done: 0, total_days: 30,
+  finished: false, today_status: 'not_yet', today_at: null, is_self: false, ...o,
+});
+const AT_702 = new Date(2026, 11, 8, 7, 2).toISOString();
+const BOARD = [
+  crewRow({ user_id: 'dee', display_name: 'Dee', today_status: 'not_started' }),
+  crewRow({ user_id: 'cal', display_name: 'Cal Smith', current_streak: 3, best_streak: 4, lifetime_best: 11, days_done: 5, today_status: 'not_yet' }),
+  crewRow({ user_id: 'u1', display_name: 'Ann', current_streak: 5, best_streak: 5, days_done: 7, today_status: 'done', today_at: AT_702, is_self: true }),
+  crewRow({ user_id: 'bea', display_name: 'Bea', current_streak: 9, best_streak: 9, days_done: 9, today_status: 'in_progress', today_at: AT_702 }),
+  crewRow({ user_id: 'eve', display_name: 'Eve', current_streak: 30, best_streak: 30, lifetime_best: 30, days_done: 30, finished: true, today_status: 'done' }),
+];
+const crewUi = (over = {}) => ({ rows: BOARD, nudgedToday: [], nudges: [], ...over });
+const todayWith = (ui, { state = defaultState(P, 9), now = NOW_C } = {}) => views.today(views.makeCtx({
+  program: P, state, now, ui: { cloud: cloudUi(), ...ui },
+}));
+const crewPart = (html) => {
+  const i = html.indexOf('class="crew"');
+  assert.ok(i >= 0, 'no crew card');
+  return html.slice(i, html.indexOf('</section>', i));
+};
+
+test('crew card lists rows in rank order with medals, You for self, and today\'s status', () => {
+  const html = crewPart(todayWith({ crew: crewUi() }));
+  const order = ['Eve', 'Bea', 'You', 'Cal Smith', 'Dee'].map((n) => html.indexOf(`>${n}<`));
+  assert.ok(order.every((i) => i >= 0), JSON.stringify(order));
+  assert.deepEqual([...order].sort((a, b) => a - b), order, 'rank order');
+  assert.ok(!html.includes('>Ann<'), 'self shows as You');
+  for (const m of ['gold', 'silver', 'bronze']) assert.match(html, new RegExp(`is-${m}`));
+  assert.equal((html.match(/is-(gold|silver|bronze)/g) || []).length, 3);
+  assert.match(html, /<span class="sr-only">[^<]*gold/i);
+  const time = new Date(AT_702).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  assert.ok(html.includes(`✓ ${time}`), 'done with local time');
+  assert.match(html, />in progress</);
+  assert.match(html, />not yet</);
+  assert.match(html, />hasn(&#39;|'|’)t started</);
+  assert.match(html, />Finished ✓ 30\/30</);
+  assert.match(crewPart(todayWith({ crew: crewUi({ rows: [crewRow({ user_id: 'eve', finished: true, total_days: 21, days_done: 21 })] }) })), /Finished ✓ 21\/21/);
+  // Friends open a sheet; you do not.
+  assert.match(html, /<button[^>]*data-act="crew-open"[^>]*data-user="cal"[^>]*aria-expanded="false"/);
+  assert.ok(!/data-act="crew-open"[^>]*data-user="u1"/.test(html), 'self is not a button');
+  assert.match(html, /CS</, 'initials avatar');
+  assert.ok(!html.includes('data-act="crew-invite"'), 'friends: no invite row');
+});
+
+test('crew card with no friends shows the Coach row and Invite', () => {
+  const html = crewPart(todayWith({ crew: crewUi({ rows: [BOARD[2]] }) }));
+  assert.match(html, />You</);
+  assert.match(html, /The Coach/);
+  assert.match(html, /✓ always/);
+  assert.match(html, /<button[^>]*data-act="crew-invite"/);
+  assert.ok(!html.includes('data-act="crew-open"'), 'the Coach has no sheet');
+});
+
+test('crew card signed out shows the one-line invitation; loading shows the card without rows', () => {
+  const out = todayWith({ cloud: cloudUi({ mode: 'signed-out', user: null, at: null, inviteLink: '' }) });
+  assert.match(out, /<a[^>]*href="#settings"[^>]*>Train with friends: sign in and share your link\.<\/a>/);
+  assert.ok(!out.includes('crew-open') && !out.includes('crew-list'));
+  const loading = crewPart(todayWith({ crew: null }));
+  assert.match(loading, /aria-busy="true"/);
+  assert.ok(!loading.includes('crew-row'));
+  assert.ok(!todayWith({ crew: null, cloud: cloudUi({ mode: 'owner-mismatch', otherOwner: 'u0' }) }).includes('class="crew"'));
+});
+
+test('crew card escapes and caps names', () => {
+  const rows = [
+    BOARD[2],
+    crewRow({ user_id: 'h1', display_name: '<img src=x onerror=alert(1)>', current_streak: 4 }),
+    crewRow({ user_id: 'h2', display_name: 'A'.repeat(300), current_streak: 3 }),
+    crewRow({ user_id: 'h3', display_name: '🏋️‍♀️ Zoë 💪', current_streak: 2 }),
+    crewRow({ user_id: 'h4', display_name: '', current_streak: 1 }),
+    crewRow({ user_id: '"><b>x', display_name: 'Q', current_streak: 0 }),
+  ];
+  const html = todayWith({ crew: crewUi({ rows, nudges: [{ id: 'n1', from_name: '<img src=x onerror=alert(2)>', line_key: 'savage:0' }] }) });
+  assert.ok(!html.includes('<img src=x'), 'escaped');
+  assert.ok(!html.includes('<b>x'), 'ids escaped');
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.ok(!html.includes('A'.repeat(31)), 'capped at 30');
+  assert.ok(html.includes('A'.repeat(30)));
+  assert.ok(html.includes('Zoë'), 'emoji names kept');
+  assert.ok(!html.match(BAD), html.match(BAD));
+  assert.ok(!/�/.test(html), 'no broken surrogates');
+  const avatars = [...html.matchAll(/class="crew-avatar[^"]*"[^>]*>([^<]*)</g)].map((m) => m[1]);
+  assert.ok(avatars.every((a) => a.length > 0), JSON.stringify(avatars));
+  assert.ok(avatars.includes('?'), 'empty name gets a placeholder avatar');
+});
+
+test('friend sheet shows stats, Nudge only when canNudge, and Remove with a confirm', () => {
+  const open = (id, over = {}) => crewPart(todayWith({ crew: crewUi(over), crewOpen: id, ...over.ui }));
+  const cal = open('cal');
+  assert.match(cal, /data-act="crew-open"[^>]*data-user="cal"[^>]*aria-expanded="true"[^>]*aria-controls="crew-sheet"/);
+  assert.match(cal, /id="crew-sheet"/);
+  for (const [k, v] of [['Streak', '3'], ['Best', '4'], ['Lifetime best', '11'], ['Days done', '5/30']]) {
+    assert.match(cal, new RegExp(`<dt>${k}</dt><dd>${v.replace('/', '\\/')}</dd>`), k);
+  }
+  assert.match(cal, /<button[^>]*data-act="crew-nudge"[^>]*data-user="cal"/);
+  assert.match(cal, /<button[^>]*data-act="crew-remove-arm"[^>]*data-user="cal"/);
+  const nudged = open('cal', { nudgedToday: ['cal'] });
+  assert.ok(!nudged.includes('crew-nudge'), 'already nudged today');
+  assert.match(nudged, /Nudged today/);
+  for (const id of ['bea', 'eve', 'dee']) assert.ok(!open(id).includes('crew-nudge'), id);
+  const armed = crewPart(todayWith({ crew: crewUi(), crewOpen: 'cal', crewRemoveArmed: 'cal' }));
+  assert.match(armed, /<button[^>]*data-act="crew-remove-confirm"[^>]*data-user="cal"/);
+  assert.match(armed, /data-act="crew-remove-cancel"/);
+  assert.ok(!armed.includes('data-act="crew-remove-arm"'));
+  assert.ok(!crewPart(todayWith({ crew: crewUi() })).includes('crew-sheet'), 'closed by default');
+});
+
+test('an unseen nudge renders on Today as a coach line in the viewer\'s voice', () => {
+  const state = defaultState(P, 9);
+  state.settings.voice = 'clean';
+  const nudges = [{ id: 'n1', from_name: 'Bo', line_key: 'savage:1' }];
+  const html = todayWith({ crew: crewUi({ nudges }) }, { state });
+  const line = P.coach.clean.nudge[1].replace('{name}', 'Ann');
+  assert.ok(html.includes(`Bo says: ${views.esc(line)}`), 'receiver voice, same index, name filled');
+  const wrap = todayWith({ crew: crewUi({ nudges: [{ id: 'n2', from_name: 'Bo', line_key: `savage:${P.coach.clean.nudge.length + 1}` }] }) }, { state });
+  assert.ok(wrap.includes(`Bo says: ${views.esc(line)}`), 'index modulo length');
+  const anon = todayWith({ crew: crewUi({ nudges }), cloud: cloudUi({ user: { id: 'u1', email: 'a@x.test', name: 'Fitmas friend' } }) }, { state });
+  assert.ok(!anon.includes('{name}') && !anon.includes('Fitmas friend,'), 'unnamed viewer gets a fallback');
+  const junk = todayWith({ crew: crewUi({ nudges: [{ id: 'n3', from_name: 'Bo', line_key: 'nope' }] }) }, { state });
+  assert.match(junk, /Bo says: /);
+  assert.ok(!junk.match(BAD));
+});
+
+test('crew card renders on every Today state, and is absent when cloud is off', () => {
+  const state = busyState();
+  for (const iso of ['2026-11-28', '2026-12-06', '2026-12-08', '2027-01-02']) {
+    const html = todayWith({ crew: crewUi() }, { state, now: at(iso) });
+    assert.match(html, /class="crew"/, iso);
+    assert.ok(!html.match(BAD), iso);
+    const off = views.today(views.makeCtx({ program: P, state, now: at(iso), ui: { cloud: null, crew: crewUi() } }));
+    assert.equal(off, views.today(views.makeCtx({ program: P, state, now: at(iso) })), iso);
+    assert.ok(!off.includes('crew') && !off.includes('Train with friends'), iso);
+  }
+});
