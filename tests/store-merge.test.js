@@ -130,6 +130,38 @@ test('reset wins over a later save from an offline device', () => {
   }
 });
 
+test('mergeStates: when both sides reset, the later reset wins and keeps the other side\'s later days', () => {
+  const r0 = T(2);
+  const r1 = T(5);
+  const C = st({ seed: 1, resetAt: r0, updatedAt: T(7), days: { 1: rec(T(3)), 2: rec(T(6)) } });
+  const B = st({ seed: 2, resetAt: r1, updatedAt: r1, days: {} });
+  for (const m of [mergeStates(C, B), mergeStates(B, C)]) {
+    assert.equal(m.seed, 2);
+    assert.equal(m.resetAt, r1);
+    assert.deepEqual(Object.keys(m.days), ['2'], 'only the day finished after the later reset survives');
+  }
+});
+
+test('mergeStates keeps the larger lifetimeBest in every branch', () => {
+  // full merge
+  const a = st({ updatedAt: T(3), lifetimeBest: 7 });
+  const b = st({ updatedAt: T(4), lifetimeBest: 2 });
+  assert.equal(mergeStates(a, b).lifetimeBest, 7);
+  assert.equal(mergeStates(b, a).lifetimeBest, 7);
+  // withLaterDays: the reset side wins but the offline side's best is kept
+  const reset = st({ seed: 2, resetAt: T(5), updatedAt: T(5), lifetimeBest: 3 });
+  const offline = st({ seed: 1, updatedAt: T(6), lifetimeBest: 8, days: { 1: rec(T(6)) } });
+  assert.equal(mergeStates(reset, offline).lifetimeBest, 8);
+  assert.equal(mergeStates(offline, reset).lifetimeBest, 8);
+  // early return: C reset at R0 with best 9 and went offline; B reset later at R1 with best 3
+  const C = st({ seed: 1, resetAt: T(1), updatedAt: T(2), lifetimeBest: 9 });
+  const B = st({ seed: 2, resetAt: T(5), updatedAt: T(5), lifetimeBest: 3 });
+  for (const m of [mergeStates(C, B), mergeStates(B, C)]) {
+    assert.equal(m.seed, 2, 'the later reset wins');
+    assert.equal(m.lifetimeBest, 9, 'the discarded copy\'s best is kept');
+  }
+});
+
 test('mergeStates tolerates a missing other side', () => {
   const s = st({ updatedAt: T(1) });
   assert.equal(mergeStates(s, null), s);

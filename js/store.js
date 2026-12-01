@@ -263,8 +263,9 @@ export function mergeStates(mine, theirs) {
   // A copy saved before the other side's reset/import loses. A copy that has not seen that reset
   // (older or no resetAt) but was saved after it, e.g. on an offline device, or one without any
   // stamp (an older version of the app), still contributes the days finished after the reset.
-  if (mineReset > theirsReset) return theirsAt && theirsAt < mineReset ? mine : withLaterDays(mine, theirs, mineReset);
-  if (theirsReset > mineReset) return mineAt && mineAt < theirsReset ? theirs : withLaterDays(theirs, mine, theirsReset);
+  // Either way the larger lifetime best is kept (the discarded copy may have reset earlier).
+  if (mineReset > theirsReset) return theirsAt && theirsAt < mineReset ? withBest(mine, theirs) : withLaterDays(mine, theirs, mineReset);
+  if (theirsReset > mineReset) return mineAt && mineAt < theirsReset ? withBest(theirs, mine) : withLaterDays(theirs, mine, theirsReset);
   const newer = theirsAt > mineAt ? theirs : mine;
   const theirsKnownNewer = mineAt !== '' && theirsAt !== '' && theirsAt > mineAt;
 
@@ -305,6 +306,13 @@ export function mergeStates(mine, theirs) {
     backupSnoozeUntil: latest(mine.backupSnoozeUntil, theirs.backupSnoozeUntil),
     lifetimeBest: Math.max(bestOf(mine), bestOf(theirs)),
   };
+}
+
+// `winner` as is, unless `other` holds a larger lifetime best. mergeStates has no program or
+// clock, so the discarded copy's own streak is not computed here: its lifetimeBest is used.
+function withBest(winner, other) {
+  const best = bestOf(other);
+  return best > bestOf(winner) ? { ...winner, lifetimeBest: best } : winner;
 }
 
 function withLaterDays(base, other, since) {
