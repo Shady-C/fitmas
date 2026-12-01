@@ -205,3 +205,32 @@ test('a refused push\'s returned copy is passed through migrate', async () => {
   assert.deepEqual(Object.keys(out.state.days).sort(), ['1', '2']);
   assert.equal(out.state.lifetimeBest, 0);
 });
+
+// ---------- nothing to push ----------
+
+test('a clean sync whose merge equals the server copy does not push', async () => {
+  const server = withDays(1, [1, 2], { updatedAt: T(5), rev: 'aaa', cloudOwner: 'u1' });
+  const local = { ...clone(server), updatedAt: T(6), rev: 'bbb' }; // same content, other save stamps
+  const s = fakeServer([{ ok: true, rev: 'r2' }]);
+  const out = await syncOnce({ program: P, local, pull: async () => ({ state: clone(server), rev: 'r1' }), push: s.push, dirty: false });
+  assert.equal(s.pushes.length, 0);
+  assert.equal(out.rev, 'r1');
+  assert.deepEqual(completedDays(P, out.state), [1, 2]);
+});
+
+test('a clean sync still pushes when the merge differs, when dirty, or on the first sync', async () => {
+  const server = withDays(1, [1], { updatedAt: T(5), cloudOwner: 'u1' });
+  const pull = async () => ({ state: clone(server), rev: 'r1' });
+  const differs = fakeServer([{ ok: true, rev: 'r2' }]);
+  await syncOnce({ program: P, local: withDays(1, [1, 2], { updatedAt: T(6), cloudOwner: 'u1' }), pull, push: differs.push, dirty: false });
+  assert.equal(differs.pushes.length, 1);
+  const dirty = fakeServer([{ ok: true, rev: 'r2' }]);
+  await syncOnce({ program: P, local: clone(server), pull, push: dirty.push, dirty: true });
+  assert.equal(dirty.pushes.length, 1);
+  const first = fakeServer([{ ok: true, rev: 'r2' }]);
+  await syncOnce({ program: P, local: clone(server), pull, push: first.push, first: true, dirty: false });
+  assert.equal(first.pushes.length, 1);
+  const empty = fakeServer([{ ok: true, rev: 'r2' }]);
+  await syncOnce({ program: P, local: clone(server), pull: async () => null, push: empty.push, dirty: false });
+  assert.equal(empty.pushes.length, 1);
+});

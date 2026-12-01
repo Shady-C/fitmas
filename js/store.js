@@ -268,6 +268,9 @@ const owned = (s) => typeof s.cloudOwner === 'string' && s.cloudOwner !== '';
 export function mergeStates(mine, theirs) {
   if (!isObj(theirs)) return mine;
   if (!isObj(mine)) return theirs;
+  // Two accounts' progress never mixes. Every caller passes storage (or the server copy of the
+  // same account) as theirs, so theirs wins; syncTab sets this tab's copy aside first.
+  if (owned(mine) && owned(theirs) && mine.cloudOwner !== theirs.cloudOwner) return theirs;
   const mineAt = at(mine);
   const theirsAt = at(theirs);
   const ownedSide = owned(mine) === owned(theirs) ? null : owned(mine) ? mine : theirs;
@@ -345,6 +348,32 @@ function withLaterDays(base, other, since) {
   return { ...base, days, session, lifetimeBest: Math.max(bestOf(base), bestOf(other)) };
 }
 
+// ---------- set-aside copies: another account's progress, kept on this device ----------
+
+export const SET_ASIDE_PREFIX = `${KEY}.set-aside.`;
+
+export function readSetAside(program, owner, storage = defaultStorage()) {
+  try {
+    const text = storage ? storage.getItem(`${SET_ASIDE_PREFIX}${owner}`) : null;
+    const raw = text ? JSON.parse(text) : null;
+    return isObj(raw) ? migrate(raw, program) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Keeps `state` under its owner's set-aside key, merged with any copy already kept there.
+export function setAside(program, state, storage = defaultStorage()) {
+  try {
+    if (!storage || !owned(state)) return false;
+    const merged = mergeStates(state, readSetAside(program, state.cloudOwner, storage));
+    storage.setItem(`${SET_ASIDE_PREFIX}${state.cloudOwner}`, JSON.stringify(merged));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // Identifies one saved copy: its stamp plus its random rev (two saves in the same ms differ).
 export const syncToken = (s) => (isObj(s) ? `${s.updatedAt || ''}|${s.rev || ''}` : null);
 
@@ -360,6 +389,14 @@ export function reconcile(mine, theirs, lastSync) {
 
 export function syncTab(tab, program, storage = defaultStorage(), keep = (prev, next) => next) {
   const theirs = peek(program, storage);
+  // Another tab switched this device to a different account: keep this tab's copy aside, adopt
+  // storage. (If the copy cannot be kept, this tab still adopts storage: accounts never mix.)
+  if (isObj(theirs) && owned(tab.state) && owned(theirs) && tab.state.cloudOwner !== theirs.cloudOwner) {
+    setAside(program, tab.state, storage);
+    tab.state = theirs;
+    tab.lastSync = syncToken(theirs);
+    return true;
+  }
   const r = reconcile(tab.state, theirs, tab.lastSync);
   if (!r.changed) return false;
   tab.state = keep(tab.state, r.state);

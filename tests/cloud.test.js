@@ -49,6 +49,13 @@ function stubClient({ session = null, progress = null, offline = false } = {}) {
       onAuthStateChange(cb) { client.authCb = cb; return { data: { subscription: { unsubscribe() {} } } }; },
       async signInWithOtp(args) { calls.push(['otp', args]); return { data: {}, error: null }; },
       async signInWithOAuth(args) { calls.push(['oauth', args]); return { data: {}, error: null }; },
+      async verifyOtp(args) {
+        calls.push(['verifyOtp', args]);
+        if (args.token !== '123456') return { data: { session: null }, error: { message: 'Token has expired or is invalid' } };
+        client.auth.session = { user: user('u1') };
+        if (client.authCb) client.authCb('SIGNED_IN', client.auth.session);
+        return { data: { session: client.auth.session, user: client.auth.session.user }, error: null };
+      },
       async signOut() { calls.push(['signOut']); client.auth.session = null; return { error: null }; },
     },
     async rpc(name, args) {
@@ -108,8 +115,8 @@ function stubClient({ session = null, progress = null, offline = false } = {}) {
 }
 
 // The app's side: one in-memory state, saved to storage like app.js does.
-function harness({ tz = 'Europe/Berlin', program = CFG, local = withDays(1, [1], { cloudOwner: 'u1' }), client = stubClient(), loadClient, busy } = {}) {
-  const storage = memStorage();
+function harness({ nav, storage: givenStorage, tz = 'Europe/Berlin', program = CFG, local = withDays(1, [1], { cloudOwner: 'u1' }), client = stubClient(), loadClient, busy } = {}) {
+  const storage = givenStorage || memStorage();
   const h = { state: local, storage, client, loads: 0, sets: [] };
   save(local, storage);
   h.cloud = createCloud({
@@ -118,6 +125,7 @@ function harness({ tz = 'Europe/Berlin', program = CFG, local = withDays(1, [1],
     now: () => NOW,
     tz,
     pageUrl: () => 'https://x.test/fitmas/',
+    nav,
     getState: () => h.state,
     setState: (next, { mode = 'merge' } = {}) => {
       h.sets.push(mode);
@@ -443,4 +451,98 @@ test('crew_stats falls back to UTC for a zone the server does not know', async (
   assert.equal(client.db.crew_stats.length, 1);
   assert.equal(client.db.crew_stats[0].tz, 'UTC');
   assert.equal(h.cloud.status().mode, 'synced');
+});
+
+// ---------- review fixes ----------
+
+test('a running workout is checked before the client loads or invites are accepted', async () => {
+  const client = signedIn({ progress: null });
+  const h = harness({ client, busy: () => true });
+  h.cloud.rememberInvite('inviteBob01');
+  await h.cloud.syncNow();
+  assert.equal(h.loads, 0);
+  assert.equal(rpcCalls(h, 'accept_invite').length, 0);
+});
+
+test('a clean sync with nothing new pushes nothing and skips an unchanged crew_stats row', async () => {
+  const client = signedIn({ progress: null });
+  const h = harness({ client });
+  await h.cloud.syncNow();
+  assert.equal(rpcCalls(h, 'save_progress').length, 1);
+  assert.equal(client.db.crew_stats.length, 1);
+  await h.cloud.syncNow(); // nothing changed anywhere
+  assert.equal(rpcCalls(h, 'save_progress').length, 1);
+  assert.equal(client.db.crew_stats.length, 1);
+  assert.equal(h.cloud.status().mode, 'synced');
+  h.state = { ...h.state, days: { ...h.state.days, 2: rec(2) } };
+  h.cloud.markDirty();
+  await h.cloud.syncNow();
+  assert.equal(rpcCalls(h, 'save_progress').length, 2);
+  assert.equal(client.db.crew_stats.length, 2);
+  assert.equal(client.db.crew_stats[1].days_done, 2);
+});
+
+test('set-aside merges with an earlier stash of the same account', async () => {
+  const client = signedIn({ progress: { state: withDays(9, [4], { cloudOwner: 'u1' }), rev: 'r0' } });
+  const h = harness({ client, local: withDays(5, [2], { cloudOwner: 'u2' }) });
+  h.storage.setItem(`${KEY}.set-aside.u2`, JSON.stringify(withDays(5, [1], { cloudOwner: 'u2' })));
+  await h.cloud.syncNow();
+  await h.cloud.resolveOwnerMismatch('set-aside');
+  const aside = JSON.parse(h.storage.getItem(`${KEY}.set-aside.u2`));
+  assert.deepEqual(Object.keys(aside.days).sort(), ['1', '2']);
+});
+
+test('meta writes keep fields another tab changed', async () => {
+  const storage = memStorage();
+  const client = signedIn({ progress: null });
+  const h = harness({ client, storage });
+  await h.cloud.syncNow();
+  // Another tab remembers an invite after this one loaded its meta.
+  storage.setItem(CLOUD_KEY, JSON.stringify({ ...meta(h), pendingInvite: 'inviteOther' }));
+  h.cloud.markDirty();
+  await h.cloud.syncNow();
+  assert.equal(meta(h).pendingInvite, null, 'accepted by this tab\'s sync');
+  assert.equal(rpcCalls(h, 'accept_invite')[0][2].code, 'inviteOther');
+  storage.setItem(CLOUD_KEY, JSON.stringify({ ...meta(h), pendingInvite: 'inviteTwo01' }));
+  h.cloud.markDirty(); // a write of dirty only
+  assert.equal(meta(h).pendingInvite, 'inviteTwo01');
+  assert.equal(h.cloud.pendingInvite(), 'inviteTwo01');
+});
+
+test('email code sign-in: remembers the address and verifies the code', async () => {
+  const client = stubClient({ session: null, progress: null });
+  const h = harness({ client });
+  await h.cloud.signInEmail(' a@example.test ', '');
+  assert.equal(h.cloud.status().lastEmail, 'a@example.test');
+  await assert.rejects(h.cloud.verifyEmailCode('a@example.test', '000000'));
+  assert.equal(h.cloud.status().mode, 'signed-out');
+  await h.cloud.verifyEmailCode('a@example.test', ' 123456 ');
+  const v = client.calls.find((c) => c[0] === 'verifyOtp' && c[1].token === '123456')[1];
+  assert.deepEqual(v, { email: 'a@example.test', token: '123456', type: 'email' });
+  await tick();
+  await h.cloud.syncNow();
+  assert.equal(h.cloud.status().user.id, 'u1');
+  assert.equal(h.cloud.status().mode, 'synced');
+});
+
+test('a sign-in link opened in another browser is flagged and its code stripped', async () => {
+  const replaced = [];
+  const nav = { href: () => 'https://x.test/fitmas/?code=abc-123&debug#join/inviteBob01', replace: (u) => replaced.push(u) };
+  const h = harness({ client: stubClient({ session: null }), nav });
+  await h.cloud.syncNow();
+  assert.equal(h.cloud.status().linkElsewhere, true);
+  assert.deepEqual(replaced, ['https://x.test/fitmas/?debug#join/inviteBob01']);
+
+  const ok = [];
+  const nav2 = { href: () => 'https://x.test/fitmas/?code=abc#today', replace: (u) => ok.push(u) };
+  const g = harness({ client: signedIn({ progress: null }), nav: nav2 });
+  await g.cloud.syncNow();
+  assert.equal(g.cloud.status().linkElsewhere, false);
+  assert.deepEqual(ok, ['https://x.test/fitmas/#today']);
+
+  const none = [];
+  const k = harness({ client: stubClient({ session: null }), nav: { href: () => 'https://x.test/fitmas/#today', replace: (u) => none.push(u) } });
+  await k.cloud.syncNow();
+  assert.equal(k.cloud.status().linkElsewhere, false);
+  assert.deepEqual(none, []);
 });

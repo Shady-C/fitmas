@@ -4,7 +4,7 @@
 // Everything outside (storage, clock, time zone, page URL, the client loader) is injected, so the
 // tests run it with a stub client and no browser.
 
-import { KEY, defaultState, migrate } from './store.js';
+import { KEY, defaultState, migrate, setAside } from './store.js';
 import { ownerCheck, syncOnce, SyncConflict } from './sync.js';
 import { crewStats, rankCrew } from './crew.js';
 
@@ -27,6 +27,20 @@ const defaultTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().t
 const defaultPageUrl = () => {
   try { return `${globalThis.location.origin}${globalThis.location.pathname}`; } catch { return ''; }
 };
+const defaultNav = {
+  href: () => { try { return globalThis.location.href; } catch { return ''; } },
+  replace: (url) => { try { globalThis.history.replaceState(globalThis.history.state, '', url); } catch { /* ignore */ } },
+};
+
+// The page URL without a `code` query parameter (a PKCE sign-in code), or null if it has none.
+function withoutCode(href) {
+  const m = /^([^?#]*)\?([^#]*)(#.*)?$/.exec(String(href || ''));
+  if (!m) return null;
+  const parts = m[2].split('&');
+  const rest = parts.filter((p) => !/^code(=|$)/.test(p));
+  if (rest.length === parts.length) return null;
+  return `${m[1]}${rest.length ? `?${rest.join('&')}` : ''}${m[3] || ''}`;
+}
 
 // The one-line sync status for views.
 export function statusText(status, now = new Date()) {
@@ -52,7 +66,7 @@ const unwrap = ({ data, error }) => {
 
 export function createCloud({
   program, getState, setState, storage = defaultStorage(), now = () => new Date(), tz = defaultTz(),
-  loadClient = defaultLoadClient, pageUrl = defaultPageUrl, busy = () => false,
+  loadClient = defaultLoadClient, pageUrl = defaultPageUrl, busy = () => false, nav = defaultNav,
 } = {}) {
   const on = configured(program);
   const listeners = new Set();
@@ -67,38 +81,52 @@ export function createCloud({
   let rerun = false;
   let dirtyGen = 0; // bumped by markDirty: a sync only clears dirty if nothing changed meanwhile
   let lastShown = '';
+  let linkElsewhere = false; // a sign-in link was opened in a browser that did not ask for it
 
-  // ---------- local meta: { rev, dirty, lastSyncAt, pendingInvite } ----------
-  const blank = () => ({ rev: null, dirty: false, lastSyncAt: null, pendingInvite: null });
-  let meta = blank();
-  try {
-    const raw = on && storage ? JSON.parse(storage.getItem(CLOUD_KEY) || 'null') : null;
-    if (isObj(raw)) {
-      meta = {
-        rev: typeof raw.rev === 'string' ? raw.rev : null,
+  // ---------- local meta, shared by this device's tabs ----------
+  // { rev, dirty, lastSyncAt, pendingInvite, lastEmail, stats }. Always re-read before use, and
+  // written field by field, so one tab never clobbers what another tab just stored.
+  const blank = () => ({ rev: null, dirty: false, lastSyncAt: null, pendingInvite: null, lastEmail: null, stats: null });
+  const str = (v) => (typeof v === 'string' && v ? v : null);
+  let memMeta = blank(); // used when storage is unavailable
+  function readMeta() {
+    if (!on || !storage) return memMeta;
+    try {
+      const text = storage.getItem(CLOUD_KEY);
+      const raw = text ? JSON.parse(text) : null;
+      memMeta = isObj(raw) ? {
+        rev: str(raw.rev),
         dirty: raw.dirty === true,
-        lastSyncAt: typeof raw.lastSyncAt === 'string' ? raw.lastSyncAt : null,
-        pendingInvite: typeof raw.pendingInvite === 'string' ? raw.pendingInvite : null,
-      };
-    }
-  } catch { /* fresh meta */ }
-  const saveMeta = () => {
-    try { if (storage) storage.setItem(CLOUD_KEY, JSON.stringify(meta)); } catch { /* ignore */ }
-  };
+        lastSyncAt: str(raw.lastSyncAt),
+        pendingInvite: str(raw.pendingInvite),
+        lastEmail: str(raw.lastEmail),
+        stats: str(raw.stats),
+      } : blank();
+    } catch { /* unreadable: keep the in-memory copy */ }
+    return memMeta;
+  }
+  function setMeta(patch) {
+    memMeta = { ...readMeta(), ...patch };
+    try { if (storage) storage.setItem(CLOUD_KEY, JSON.stringify(memMeta)); } catch { /* ignore */ }
+  }
 
   function status() {
-    const s = { mode, at: meta.lastSyncAt, user: user ? { ...user, name: profile ? profile.display_name : user.name } : null, ready };
+    const m = readMeta();
+    const s = {
+      mode, at: m.lastSyncAt, user: user ? { ...user, name: profile ? profile.display_name : user.name } : null, ready,
+      lastEmail: m.lastEmail, linkElsewhere,
+    };
     if (mode === 'owner-mismatch') s.otherOwner = otherOwner;
     return s;
   }
   function emit() {
-    const shown = JSON.stringify([status(), profile && profile.invite_code, meta.pendingInvite]);
+    const shown = JSON.stringify([status(), profile && profile.invite_code, readMeta().pendingInvite]);
     if (shown === lastShown) return;
     lastShown = shown;
     for (const fn of listeners) { try { fn(status()); } catch { /* a listener never breaks sync */ } }
   }
   const setMode = (m) => { mode = m; emit(); };
-  const signedInMode = () => (meta.dirty ? 'pending' : 'synced');
+  const signedInMode = () => (readMeta().dirty ? 'pending' : 'synced');
 
   // ---------- client and session ----------
   function ensureClient() {
@@ -113,6 +141,14 @@ export function createCloud({
         const { data } = await c.auth.getSession();
         client = c;
         ready = true;
+        // A PKCE link only works in the browser that asked for it. Opened elsewhere, the code in
+        // the URL yields no session: say so (the UI offers the emailed code) and drop the stale code.
+        const href = nav.href();
+        const clean = withoutCode(href);
+        if (clean !== null) {
+          linkElsewhere = !(data && data.session);
+          nav.replace(clean);
+        }
         await adopt(data && data.session);
         return c;
       })().catch((err) => { loading = null; throw err; });
@@ -136,6 +172,7 @@ export function createCloud({
       setMode('signed-out');
       return;
     }
+    linkElsewhere = false;
     const u = session.user;
     const meta0 = isObj(u.user_metadata) ? u.user_metadata : {};
     user = { id: u.id, email: u.email ?? null, name: meta0.full_name || meta0.name || null };
@@ -146,12 +183,11 @@ export function createCloud({
   }
 
   async function acceptPending() {
-    const code = meta.pendingInvite;
+    const code = readMeta().pendingInvite;
     if (!code || !user) return;
     try {
       unwrap(await client.rpc('accept_invite', { code }));
-      meta.pendingInvite = null;
-      saveMeta();
+      if (readMeta().pendingInvite === code) setMeta({ pendingInvite: null });
       emit();
     } catch { /* kept for the next sign-in or sync */ }
   }
@@ -180,21 +216,26 @@ export function createCloud({
   async function writeStats() {
     try {
       const row = { user_id: user.id, ...crewStats(program, getState(), now(), tz) };
+      const key = JSON.stringify(row);
+      if (readMeta().stats === key) return; // unchanged since the last write
       let res = await client.from('crew_stats').upsert(row);
       // A zone the server's allowlist does not know (foreign key 23503): publish in UTC instead.
       if (res.error && res.error.code === '23503' && row.tz !== 'UTC') res = await client.from('crew_stats').upsert({ ...row, tz: 'UTC' });
       unwrap(res);
+      setMeta({ stats: key });
     } catch { /* the board catches up after the next sync */ }
   }
 
   async function runSync() {
+    // A running workout comes first: no loading, no network, nothing applied until it pauses.
+    if (busy()) { if (user && readMeta().dirty) setMode('pending'); return; }
     try { await ensureClient(); } catch { setMode('offline'); return; }
     if (!user) {
       try { await adopt((await client.auth.getSession()).data.session); } catch { /* keep signed-out */ }
       if (!user) { setMode('signed-out'); return; }
     }
     await acceptPending();
-    if (busy()) { if (meta.dirty) setMode('pending'); return; }
+    if (busy()) { if (readMeta().dirty) setMode('pending'); return; }
     const local = getState();
     const check = ownerCheck(local, user.id);
     if (check === 'other') { otherOwner = local.cloudOwner; setMode('owner-mismatch'); return; }
@@ -202,23 +243,19 @@ export function createCloud({
     const gen = dirtyGen;
     let res;
     try {
-      res = await syncOnce({ program, local, pull, push, first: check === 'unowned', now: now() });
+      res = await syncOnce({ program, local, pull, push, first: check === 'unowned', now: now(), dirty: readMeta().dirty });
     } catch (err) {
       setMode(err instanceof SyncConflict ? 'pending' : 'offline');
       return;
     }
-    meta.rev = res.rev;
     if (busy()) {
       // A workout started while this sync was out: apply it on the next sync, after the workout.
-      meta.dirty = true;
-      saveMeta();
+      setMeta({ rev: res.rev, dirty: true });
       setMode('pending');
       return;
     }
     setState({ ...res.state, cloudOwner: user.id }, { mode: 'merge' });
-    if (dirtyGen === gen) meta.dirty = false;
-    meta.lastSyncAt = now().toISOString();
-    saveMeta();
+    setMeta({ rev: res.rev, lastSyncAt: now().toISOString(), ...(dirtyGen === gen ? { dirty: false } : {}) });
     setMode(signedInMode());
     await writeStats();
     if (!profile) await loadProfile();
@@ -238,7 +275,7 @@ export function createCloud({
   function markDirty() {
     if (!on) return;
     dirtyGen++;
-    if (!meta.dirty) { meta.dirty = true; saveMeta(); }
+    if (!readMeta().dirty) setMeta({ dirty: true });
     if (mode === 'synced') setMode('pending');
   }
 
@@ -249,12 +286,11 @@ export function createCloud({
     const old = local.cloudOwner;
     let pulled;
     try { pulled = await pull(); } catch { setMode('offline'); return false; }
-    try { storage.setItem(`${KEY}.set-aside.${old}`, JSON.stringify(local)); } catch { return false; }
+    if (!old || !setAside(program, local, storage)) return false;
     const server = pulled && isObj(pulled.state) ? migrate(pulled.state, program) : defaultState(program);
     setState({ ...server, cloudOwner: user.id }, { mode: 'set' });
     otherOwner = null;
-    meta = { ...meta, rev: pulled ? pulled.rev : null, dirty: !pulled };
-    saveMeta();
+    setMeta({ rev: pulled ? pulled.rev : null, dirty: !pulled, stats: null });
     setMode(signedInMode());
     await syncNow();
     return true;
@@ -262,13 +298,28 @@ export function createCloud({
 
   // ---------- account ----------
   const redirect = (hash) => {
-    const h = typeof hash === 'string' && hash ? hash : meta.pendingInvite ? `#join/${meta.pendingInvite}` : '';
+    const code = readMeta().pendingInvite;
+    const h = typeof hash === 'string' && hash ? hash : code ? `#join/${code}` : '';
     return `${pageUrl()}${h}`;
   };
 
   async function signInEmail(email, redirectHash) {
     const c = await ensureClient();
-    unwrap(await c.auth.signInWithOtp({ email: String(email).trim(), options: { emailRedirectTo: redirect(redirectHash) } }));
+    const addr = String(email ?? '').trim();
+    unwrap(await c.auth.signInWithOtp({ email: addr, options: { emailRedirectTo: redirect(redirectHash) } }));
+    setMeta({ lastEmail: addr });
+    emit();
+  }
+
+  // The 6-digit code from the sign-in email: works in any browser (the link needs the same one).
+  async function verifyEmailCode(email, token) {
+    const c = await ensureClient();
+    const data = unwrap(await c.auth.verifyOtp({ email: String(email ?? '').trim(), token: String(token ?? '').trim(), type: 'email' }));
+    const session = data && data.session;
+    if (session && session.user && (!user || user.id !== session.user.id)) {
+      await adopt(session);
+      await syncNow();
+    }
   }
 
   async function signInGoogle(redirectHash) {
@@ -287,11 +338,10 @@ export function createCloud({
     await dropSession();
     if (forget) {
       setState(defaultState(program), { mode: 'forget' });
-      meta = blank();
+      memMeta = blank();
       try { storage.removeItem(KEY); storage.removeItem(CLOUD_KEY); } catch { /* ignore */ }
     } else {
-      meta = { ...meta, rev: null };
-      saveMeta();
+      setMeta({ rev: null, stats: null });
     }
     setMode(on ? 'signed-out' : 'off');
   }
@@ -303,8 +353,7 @@ export function createCloud({
     await dropSession();
     // The progress stays on this device, no longer tied to the deleted account.
     setState({ ...getState(), cloudOwner: null }, { mode: 'set' });
-    meta = { ...blank(), pendingInvite: meta.pendingInvite };
-    saveMeta();
+    setMeta({ ...blank(), pendingInvite: readMeta().pendingInvite });
     setMode('signed-out');
   }
 
@@ -345,14 +394,13 @@ export function createCloud({
   async function acceptInvite(code) {
     const c = await signedInClient();
     const ok = unwrap(await c.rpc('accept_invite', { code }));
-    if (meta.pendingInvite === code) { meta.pendingInvite = null; saveMeta(); emit(); }
+    if (readMeta().pendingInvite === code) { setMeta({ pendingInvite: null }); emit(); }
     return ok === true;
   }
 
   function rememberInvite(code) {
     if (!on || typeof code !== 'string' || !code) return;
-    meta.pendingInvite = code;
-    saveMeta();
+    setMeta({ pendingInvite: code });
     emit();
   }
 
@@ -392,6 +440,7 @@ export function createCloud({
     markDirty,
     signInEmail,
     signInGoogle,
+    verifyEmailCode,
     signOut,
     deleteAccount,
     setDisplayName,
@@ -401,7 +450,7 @@ export function createCloud({
     invitePreview,
     acceptInvite,
     rememberInvite,
-    pendingInvite: () => (on ? meta.pendingInvite : null),
+    pendingInvite: () => (on ? readMeta().pendingInvite : null),
     board,
     nudge,
     removeFriend,

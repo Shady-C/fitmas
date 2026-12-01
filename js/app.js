@@ -86,10 +86,13 @@ function keepLiveSession(prev, next) {
 
 // Re-read storage and merge it in. True if anything came in.
 function syncFromStorage() {
+  const owner = state.cloudOwner;
   const tab = { state, lastSync };
   const changed = syncTab(tab, PROGRAM, undefined, keepLiveSession);
   state = tab.state;
   lastSync = tab.lastSync;
+  // Another tab switched this device to another account (this tab's copy was set aside).
+  if (owner && state.cloudOwner && state.cloudOwner !== owner) leaveOldProgress();
   return changed;
 }
 
@@ -969,7 +972,9 @@ window.addEventListener('pagehide', () => {
 
 // Another tab saved: merge it in instead of overwriting it later.
 window.addEventListener('storage', (e) => {
-  if (e.key === KEY && syncFromStorage()) refreshQuietly();
+  // Only signing out with "remove from this device" deletes the progress key (cloud.js).
+  if (e.key === KEY && e.newValue === null) applyCloudState(defaultState(PROGRAM, newSeed()), { mode: 'forget' });
+  else if (e.key === KEY && syncFromStorage()) refreshQuietly();
 });
 
 // ---------- cloud sync and Crew (off unless PROGRAM.cloud is set; the logic lives in cloud.js) ----------
@@ -998,26 +1003,38 @@ function cloudView() {
 // 'set': another account's copy replaces this one (set aside, account deleted); 'forget': signed
 // out and removed from this device (cloud.js clears storage).
 function applyCloudState(next, { mode = 'merge' } = {}) {
+  const hadLive = !!live;
   if (mode === 'forget') {
-    dropLive();
-    practiceSession = null;
-    playerSlot = 'real';
+    leaveOldProgress();
     state = next;
     lastSync = null;
-  } else {
-    const tab = { state, lastSync };
-    if (mode === 'merge') {
-      syncTab(tab, PROGRAM, undefined, keepLiveSession);
-      tab.state = keepLiveSession(tab.state, mergeStates(tab.state, next));
-    } else {
-      dropLive();
-      tab.state = next;
-    }
+  } else if (mode === 'set') {
+    leaveOldProgress();
+    const tab = { state: next, lastSync };
     saveTab(tab, PROGRAM, undefined, { skipSync: true });
     state = tab.state;
     lastSync = tab.lastSync;
+  } else {
+    syncFromStorage();
+    // Skipped if another tab switched this device to another account while the sync was out.
+    if (!state.cloudOwner || state.cloudOwner === next.cloudOwner) {
+      const tab = { state: keepLiveSession(state, mergeStates(state, next)), lastSync };
+      saveTab(tab, PROGRAM, undefined, { skipSync: true });
+      state = tab.state;
+      lastSync = tab.lastSync;
+    }
   }
-  if (!onPlayer()) refreshQuietly();
+  // A merged-in plan can end the paused workout: leave the player rather than show dead buttons.
+  if (hadLive && !live && onPlayer()) location.replace('#today');
+  else if (!onPlayer()) refreshQuietly();
+}
+
+// The progress this tab showed is gone (set aside, forgotten): nothing of it may keep running.
+function leaveOldProgress() {
+  dropLive();
+  practiceSession = null;
+  playerSlot = 'real';
+  if (onPlayer()) location.replace('#today');
 }
 
 cloud.onChange(() => { if (!onPlayer()) refreshQuietly(); });

@@ -49,6 +49,18 @@ export function firstMerge(program, local, server, now = new Date()) {
   };
 }
 
+// Stable JSON (sorted keys) without the per-save stamps.
+const canon = (v) => {
+  if (Array.isArray(v)) return `[${v.map(canon).join(',')}]`;
+  if (isObj(v)) return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon(v[k])}`).join(',')}}`;
+  return JSON.stringify(v ?? null);
+};
+const STAMPS = ['updatedAt', 'rev'];
+const sameContent = (a, b) => {
+  const strip = (s) => Object.fromEntries(Object.entries(s).filter(([k]) => !STAMPS.includes(k)));
+  return canon(strip(a)) === canon(strip(b));
+};
+
 // One sync cycle: pull, merge (firstMerge on the account's first sync from this device, else
 // mergeStates), push with the pulled rev (null when the server has no copy). If the server copy
 // changed meanwhile, merge the copy it returns and push once more with its rev; a second refusal
@@ -56,12 +68,15 @@ export function firstMerge(program, local, server, now = new Date()) {
 // whose pull was empty, a copy that appeared since is merged with firstMerge too.
 // pull: () => Promise<{ state, rev } | null>
 // push: (state, expectedRev) => Promise<{ ok: true, rev } | { ok: false, state, rev }>
-export async function syncOnce({ program, local, pull, push, first = false, now = new Date() }) {
+// With dirty false (nothing changed here since the last sync), not first, and a merge that equals
+// the server copy apart from save stamps, nothing is pushed: { state, rev: the pulled rev }.
+export async function syncOnce({ program, local, pull, push, first = false, now = new Date(), dirty = true }) {
   const pulled = await pull();
   const server = pulled && isObj(pulled.state) ? migrate(pulled.state, program) : null;
   const firstTime = first && server === null;
   let state = first ? firstMerge(program, local, server, now) : mergeStates(local, server);
   let rev = server ? pulled.rev ?? null : null;
+  if (!dirty && !first && server && sameContent(state, server)) return { state, rev };
   for (let attempt = 0; attempt < 2; attempt++) {
     const res = await push(state, rev);
     if (res && res.ok) return { state, rev: res.rev };

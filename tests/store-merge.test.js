@@ -283,3 +283,37 @@ test('an import on a signed-in device (owner kept) replaces progress on merge', 
     assert.equal(out.cloudOwner, 'u1');
   }
 });
+
+// ---------- two accounts never mix ----------
+
+test('mergeStates never unions copies owned by different accounts: theirs wins', () => {
+  const a = st({ seed: 1, cloudOwner: 'u1', updatedAt: T(9), days: { 1: rec(T(1)) } });
+  const b = st({ seed: 2, cloudOwner: 'u2', updatedAt: T(2), days: { 2: rec(T(2)) } });
+  assert.deepEqual(mergeStates(a, b), b);
+  assert.deepEqual(mergeStates(b, a), a);
+});
+
+test('a tab holding another account\'s copy sets it aside and adopts storage', async () => {
+  const { syncTab, saveTab, SET_ASIDE_PREFIX, readSetAside } = await import('../js/store.js');
+  const storage = mem();
+  const u1 = st({ seed: 1, cloudOwner: 'u1', updatedAt: T(3), days: { 1: rec(T(1)), 2: rec(T(2)) } });
+  save(u1, storage);
+  const A = { state: u1, lastSync: syncToken(u1) };
+  const B = { state: { ...u1, days: { ...u1.days, 3: rec(T(3)) } }, lastSync: syncToken(u1) }; // B has an unsaved day
+  // Tab A sets u1's progress aside (stash) and loads u2's.
+  storage.setItem(`${SET_ASIDE_PREFIX}u1`, JSON.stringify(u1));
+  const u2 = st({ seed: 9, cloudOwner: 'u2', updatedAt: T(4), days: { 7: rec(T(4)) } });
+  A.state = u2;
+  saveTab(A, P, storage, { now: Date.parse(T(5)), skipSync: true });
+  // Tab B saves next.
+  assert.equal(syncTab(B, P, storage), true);
+  assert.equal(B.state.cloudOwner, 'u2');
+  assert.deepEqual(Object.keys(B.state.days), ['7']);
+  saveTab(B, P, storage, { now: Date.parse(T(6)) });
+  const stored = peek(P, storage);
+  assert.equal(stored.cloudOwner, 'u2');
+  assert.deepEqual(Object.keys(stored.days), ['7']);
+  const aside = readSetAside(P, 'u1', storage);
+  assert.deepEqual(Object.keys(aside.days).sort(), ['1', '2', '3'], 'B\'s unsaved day joins the stash');
+  assert.equal(aside.cloudOwner, 'u1');
+});
