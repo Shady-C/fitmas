@@ -555,14 +555,19 @@ export function progress(ctx) {
   </section>`;
 
   // One list row per rank: number, name, phase days; count/of at the end; a hairline bar under it.
+  // The first rank not earned yet is the current rung. Rungs after it with nothing done yet skip
+  // the empty bar (their count/of still shows), so a fresh ladder is not six identical rows.
   let first = 1;
-  const ladder = rk.map((r) => {
+  const cur = rk.findIndex((r) => !r.earned);
+  const ladder = rk.map((r, i) => {
     const days = r.of === 1 ? `Day ${first}` : `Days ${first}–${first + r.of - 1}`;
     first += r.of;
+    const bar = cur !== -1 && i > cur && r.count === 0
+      ? '' : `<span class="rung-bar" aria-hidden="true"><i style="width:${Math.round((r.count / r.of) * 100)}%"></i></span>`;
     return lrow({
       leadHtml: `<b class="rung-no">${pad2(r.index + 1)}</b>`, title: r.name, meta: r.earned ? `Earned · ${days}` : days,
-      endHtml: `<span class="rung-count">${r.count}/${r.of}</span>`, cls: `rung${r.earned ? ' is-earned' : ''}`,
-      noteHtml: `<span class="rung-bar" aria-hidden="true"><i style="width:${Math.round((r.count / r.of) * 100)}%"></i></span>`,
+      endHtml: `<span class="rung-count">${r.count}/${r.of}</span>`, cls: `rung${r.earned ? ' is-earned' : ''}${i === cur ? ' is-current' : ''}`,
+      noteHtml: bar,
     });
   }).join('');
 
@@ -592,17 +597,19 @@ export function progress(ctx) {
         cls: `is-${r.late ? 'late' : 'done'}`, noteHtml: r.notes ? `<p class="history-note">${esc(r.notes)}</p>` : '',
       });
     }).join('')}</ol>`
-    : `<div class="card card-note empty"><p class="empty-title">Nothing here yet.</p><p>Every finished workout lands in this list.</p>
-      ${coachLine(ctx.coach('idle', {}, 'history'), 'coach-compact')}</div>`;
+    : '<div class="card card-note empty"><p class="empty-title">Nothing here yet.</p><p>Every finished workout lands in this list.</p></div>';
 
+  // The head names the rank once one is earned; before that the ladder says it all.
+  const rankNow = rankEarned(ctx);
+  const nBadges = bd.filter((b) => b.earned).length;
   return page(`<div class="pagehead"><div><p class="kicker">The tally</p><h1>Progress.</h1></div>
-      <p class="pagehead-meta">Rank: <b>${esc(rankLabel(ctx))}</b></p></div>
+      ${rankNow ? `<p class="pagehead-meta">Rank: <b>${esc(rankNow)}</b></p>` : ''}</div>
     ${backupNote(ctx)}
     <div class="progress-top">${hours}${streakBox}</div>
-    <div class="split even progress-mid">
+    <div class="split even progress-mid${nBadges ? '' : ' is-stacked'}">
       <section class="section" aria-labelledby="ranks-h"><h2 class="section-title" id="ranks-h">Rank ladder</h2>
         <p class="muted">One rank per phase. Open every door in it, on time or late.</p><ol class="ladder">${ladder}</ol></section>
-      <section class="section" aria-labelledby="badges-h"><h2 class="section-title" id="badges-h">Badges <span class="count-pill">${bd.filter((b) => b.earned).length}/${bd.length}</span></h2>
+      <section class="section" aria-labelledby="badges-h"><h2 class="section-title" id="badges-h">Badges${nBadges ? ` <span class="count-pill">${nBadges}/${bd.length}</span>` : ''}</h2>
         ${badgeBlock(bd)}</section>
     </div>
     <div class="split even">

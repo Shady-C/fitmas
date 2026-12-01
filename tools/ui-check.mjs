@@ -55,7 +55,9 @@ let fixtureBody = ''; // read once in main()
 export const VIEWPORTS = { phone: [390, 844], short: [390, 667], desk: [1440, 900] };
 
 // Both states seed `fitmas.v1` before the app loads and pin the date with ?debug&date=.
-// 'fresh': no storage at all, 1 Dec 2026 (Day 1 is today). Its plan seed is random per run.
+// 'fresh': a first visit on 1 Dec 2026 (Day 1 is today). The only thing stored is the plan seed, so the
+//          plan and the coach lines are the same on every run; a stored seed alone loads as exactly the
+//          state a first visit makes (tests/store.test.js: "a stored seed alone is a first visit").
 // 'busy':  14 Dec 2026 (Day 14 is today). Days 1-4, 6-8 and 10-13 are done, Day 5 was done late,
 //          Day 9 was missed. Fixed seed, so the plan is the same on every run.
 const START = '2026-12-01'; // program.startDate
@@ -65,7 +67,7 @@ const dayDate = (n) => {
 };
 const record = (n, late = false) => ({ completedAt: `${dayDate(n)}T18:00:00.000Z`, late, swaps: {}, notes: '' });
 const STATES = {
-  fresh: { date: '2026-12-01', storage: null },
+  fresh: { date: '2026-12-01', storage: { version: 1, seed: 20261201 } },
   busy: {
     date: '2026-12-14',
     storage: {
@@ -1402,7 +1404,7 @@ check('today-meta-and-notes', { viewports: ['phone', [320, 568], 'desk'], state:
     assert.ok(r.dots.every((d) => d === 'none'), 'the plain meta line has no dot');
     for (const l of r.links) assert.ok(l.h >= 44 && l.w >= 44, `${l.text}: link hit area ${l.w}x${l.h}`);
     for (const n of r.notes) assert.ok(n.sw <= n.cw + 1, `${n.cls} overflows`);
-    if (vp.w >= 390 && vp.w < 700 && vp.state !== 'fresh') for (const n of r.notes) assert.ok(n.h <= (n.cls.includes('backup') ? 84 : 56), `${n.cls} is ${n.h}px tall`); // the backup note is two rows on a phone (text, then actions)
+    if (vp.w >= 390 && vp.w < 700 && vp.state !== 'fresh') for (const n of r.notes) assert.ok(n.h <= (n.cls.includes('backup') ? 68 : 56), `${n.cls} is ${n.h}px tall`); // the backup note is two rows on a phone (text, then actions)
   });
 
 // The Safety box in the How to sheet is a plain note box: heading above its text, body size.
@@ -1440,8 +1442,8 @@ for (const state of ['fresh', 'busy', 'busy-done', 'missed', 'before', 'over']) 
 
 // ---------- Task 11: Progress ----------
 
-// A fresh Progress page is short on a phone, and everything that matters is still there.
-check('progress-height', { viewports: ['phone'], state: 'fresh', route: 'progress' },
+// A fresh Progress page is short on a phone, also at 320, and everything that matters is still there.
+check('progress-height', { viewports: ['phone', [320, 568]], state: 'fresh', route: 'progress' },
   async (page) => {
     const r = await page.evaluate(() => ({
       h: document.documentElement.scrollHeight,
@@ -1465,14 +1467,37 @@ check('progress-ladder-fits', { viewports: ['phone', [320, 568], 'desk'], state:
       const rows = [...document.querySelectorAll('.ladder .rung')].map((el) => {
         const b = el.getBoundingClientRect(); const l = el.parentElement.getBoundingClientRect();
         const end = el.querySelector('.lrow-end').getBoundingClientRect();
-        return { h: b.height, out: Math.max(0, b.right - l.right, l.left - b.left), endOut: Math.max(0, end.right - b.right), bar: !!el.querySelector('.rung-bar') };
+        const bar = el.querySelector('.rung-bar');
+        return {
+          h: b.height, out: Math.max(0, b.right - l.right, l.left - b.left), endOut: Math.max(0, end.right - b.right),
+          bar: !!bar && bar.getClientRects().length > 0, current: el.classList.contains('is-current'),
+          earned: el.classList.contains('is-earned'), count: el.querySelector('.rung-count').textContent.trim(),
+        };
+      });
+      // The hours card's three labels: the ink of each word, not its column box.
+      const labels = [...document.querySelectorAll('.split3 dt')].map((el) => {
+        const rg = document.createRange(); rg.selectNodeContents(el); const b = rg.getBoundingClientRect();
+        return { text: el.textContent.trim(), left: b.left, right: b.right };
       });
       const sum = document.querySelector('.badges-locked summary')?.getBoundingClientRect();
-      return { over, rows, sumH: sum ? sum.height : null };
+      return { over, rows, labels, sumH: sum ? sum.height : null };
     });
     assert.equal(r.over, 0, `page is ${r.over}px wider than the screen`);
     assert.ok(r.rows.length >= 1);
-    for (const w of r.rows) { assert.equal(w.out, 0, 'a ladder row overflows its list'); assert.equal(w.endOut, 0); assert.ok(w.bar, 'row has its bar'); assert.ok(w.h <= 90, `ladder row is ${w.h}px tall`); }
+    const cur = r.rows.findIndex((w) => w.current);
+    const firstOpen = r.rows.findIndex((w) => !w.earned);
+    assert.equal(cur, firstOpen, `the current rung is row ${cur}, the first unearned is row ${firstOpen}`);
+    assert.equal(r.rows.filter((w) => w.current).length, firstOpen === -1 ? 0 : 1, 'one current rung at most');
+    r.rows.forEach((w, i) => {
+      assert.equal(w.out, 0, 'a ladder row overflows its list'); assert.equal(w.endOut, 0); assert.ok(w.h <= 90, `ladder row is ${w.h}px tall`);
+      const empty = firstOpen !== -1 && i > firstOpen && /^0\//.test(w.count);
+      assert.equal(w.bar, !empty, empty ? `row ${i} (${w.count}) after the current rung shows an empty bar` : `row ${i} has no bar`);
+    });
+    assert.equal(r.labels.length, 3, 'three hours labels');
+    for (let i = 1; i < r.labels.length; i++) {
+      const gap = r.labels[i].left - r.labels[i - 1].right;
+      assert.ok(gap >= 4, `"${r.labels[i - 1].text}" and "${r.labels[i].text}" are ${gap.toFixed(1)}px apart`);
+    }
     assert.ok(r.sumH === null || r.sumH >= 44, `the locked summary is ${r.sumH}px tall`);
     await shot(page, 'open');
   });

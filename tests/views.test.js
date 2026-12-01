@@ -756,7 +756,9 @@ test('progress: the rank ladder is made of list rows with count/of and a thin ba
       assert.ok(ladder.includes(`<span class="lrow-end"><span class="rung-count">${r.count}/${r.of}</span>`), `${r.name} ${r.count}/${r.of}`);
       assert.ok(ladder.includes(esc(r.name)) || ladder.includes(r.name));
     }
-    assert.equal((ladder.match(/class="rung-bar"/g) || []).length, rows.length);
+    const cur = rows.findIndex((r) => !r.earned);
+    const barred = rows.filter((r, i) => !(cur !== -1 && i > cur && r.count === 0)).length; // later empty rungs skip the bar
+    assert.equal((ladder.match(/class="rung-bar"/g) || []).length, barred);
     assert.doesNotMatch(ladder, /class="pips"|class="rung-state"/, 'stair-step blocks and pips are gone');
   }
   const html = views.progress(views.makeCtx({ program: P, state: defaultState(P, 1), now: at('2026-12-01') }));
@@ -764,17 +766,59 @@ test('progress: the rank ladder is made of list rows with count/of and a thin ba
   assert.match(html, /style="width:0%"/);
 });
 
-test('progress: earned ranks are marked, and the empty states are one plain note each with their coach line', () => {
+test('progress: earned ranks are marked; the empty states are one plain note each, and only the benchmarks one has a coach line', () => {
   const state = defaultState(P, 1);
   for (let n = 1; n <= 5; n++) state.days[n] = finishedDay(n);
   const html = views.progress(views.makeCtx({ program: P, state, now: at('2026-12-06') }));
   assert.match(html, /<li class="lrow rung is-earned"/);
   assert.match(html, /Earned/);
   const fresh = views.progress(views.makeCtx({ program: P, state: defaultState(P, 1), now: at('2026-12-01') }));
-  const notes = fresh.match(/<div class="card card-note empty">[\s\S]*?<\/figure>/g) || [];
+  const notes = fresh.match(/<div class="card card-note empty">[\s\S]*?<\/div>\s*<\/section>/g) || [];
   assert.equal(notes.length, 2, 'benchmarks and history');
-  for (const n of notes) { assert.match(n, /class="coach coach-compact"/); assert.doesNotMatch(n, /card-note-row/); }
+  const [bench, hist] = notes;
+  assert.match(bench, /Benchmarks run on/);
+  assert.match(bench, /class="coach coach-compact"/, 'the benchmarks note keeps its coach line');
+  assert.match(hist, /Every finished workout lands in this list/);
+  assert.doesNotMatch(hist, /class="coach/, 'no second coach quote in the history note');
+  assert.equal((fresh.match(/class="coach/g) || []).length, 1, 'one coach line on a fresh Progress page');
+  for (const n of notes) assert.doesNotMatch(n, /card-note-row/);
   assert.doesNotMatch(fresh, /<div class="empty"/);
+});
+
+test('progress: the first unearned rung is current, and later rungs with nothing done have no bar, for every program', () => {
+  for (const program of [P, ...stubPrograms().map(([, p]) => p)]) {
+    for (const days of [0, program.phaseLength + 2]) {
+      const state = defaultState(program, 1);
+      for (let n = 1; n <= days && n <= program.totalDays; n++) state.days[n] = finishedDay(n);
+      const html = views.progress(views.makeCtx({ program, state, now: at('2026-12-20') }));
+      const rows = html.match(/<li class="lrow rung[\s\S]*?<\/li>/g) || [];
+      const rk = ranks(program, state);
+      assert.equal(rows.length, rk.length, program.title);
+      const cur = rk.findIndex((r) => !r.earned);
+      rows.forEach((row, i) => {
+        assert.equal(/class="lrow rung[^"]*is-current/.test(row), i === cur, `${program.title} row ${i} current`);
+        const emptyAfter = cur !== -1 && i > cur && rk[i].count === 0;
+        assert.equal(row.includes('class="rung-bar"'), !emptyAfter, `${program.title} row ${i} bar`);
+        assert.ok(row.includes(`<span class="rung-count">${rk[i].count}/${rk[i].of}</span>`), 'count/of always shows');
+      });
+    }
+  }
+});
+
+test('progress: the page head names the rank only once one is earned; the badge count hides until one is earned', () => {
+  const fresh = views.progress(views.makeCtx({ program: P, state: defaultState(P, 1), now: at('2026-12-01') }));
+  assert.doesNotMatch(fresh, /pagehead-meta/, 'no rank line before a rank is earned');
+  assert.doesNotMatch(fresh, /Rank:/);
+  assert.doesNotMatch(fresh, /count-pill/, 'no 0/N pill');
+  assert.match(fresh, /class="split even progress-mid is-stacked"/, 'nothing earned: the ladder and badges stack');
+  const state = defaultState(P, 1);
+  for (let n = 1; n <= 5; n++) state.days[n] = finishedDay(n);
+  const html = views.progress(views.makeCtx({ program: P, state, now: at('2026-12-06') }));
+  const first = ranks(P, state)[0];
+  assert.match(html, new RegExp(`<p class="pagehead-meta">Rank: <b>${first.name}</b></p>`));
+  assert.doesNotMatch(html, new RegExp(`${first.name} \\d+/\\d+`), 'the head never repeats the ladder\'s count');
+  assert.match(html, /<span class="count-pill">\d+\/\d+<\/span>/);
+  assert.match(html, /class="split even progress-mid"/);
 });
 
 test('over: "Complete" only when every day is done; otherwise "Over" and "Time\'s up."', () => {

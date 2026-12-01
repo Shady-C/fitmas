@@ -253,7 +253,8 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .segbar i{border:var(--bw-hair) solid var(--cream);border-radius:0;opacity:.55}
 .segbar i.on{background:var(--lime);border-color:var(--lime);opacity:1}
 .segbar i.gap{margin-right:var(--space-2)}
-.split3{display:grid;grid-template-columns:repeat(3,1fr);margin-top:var(--space-5);border-top:var(--bw-hair) solid var(--pine-soft)}
+.split3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:var(--space-3);margin-top:var(--space-5);border-top:var(--bw-hair) solid var(--pine-soft)}
+@media (max-width:359.98px){.split3{grid-template-columns:repeat(3,auto);justify-content:space-between}} /* 320px: STRENGTH CARDIO MOBILITY need their own widths */
 .split3>div{padding-top:var(--space-3)}
 .split3 dt{opacity:.8}
 .split3 dd{font-size:var(--t-d2)}
@@ -265,12 +266,15 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .ladder{list-style:none;margin:var(--space-4) 0 0;padding:0;border-top:var(--bw-hair) solid var(--pine)}
 .rung{padding-bottom:var(--space-3)}
 .rung .lrow-lead{max-width:none}
-.rung-no{display:grid;place-items:center;width:2rem;height:2rem;border-radius:var(--radius);color:var(--muted);font-size:var(--t-title)}
+.rung-no{display:grid;place-items:center;width:2rem;height:2rem;border:var(--bw) solid transparent;border-radius:var(--radius);color:var(--pine);font-size:var(--t-title)}
 .rung-count{font-family:var(--display);font-size:var(--t-d2);font-weight:700;line-height:1;font-variant-numeric:tabular-nums;color:var(--muted)}
 .rung .lrow-note{padding-top:var(--space-1)}
 .rung-bar{display:block;height:.25rem;background:var(--line);border-radius:var(--radius-chip);overflow:hidden}
 .rung-bar i{display:block;height:100%;background:var(--pine)}
-.rung.is-earned .rung-no{background:var(--pine);color:var(--lime)}
+.rung.is-earned .rung-no{background:var(--pine);border-color:var(--pine);color:var(--lime)}
+/* The rung being worked on: an outlined number, pine text. Later rungs with nothing done skip the bar. */
+.rung.is-current .rung-no{border-color:var(--pine)}
+.rung.is-current .lrow-title,.rung.is-current .rung-count{color:var(--pine)}
 .rung.is-earned .lrow-title,.rung.is-earned .rung-count{color:var(--pine)}
 .rung.is-earned .lrow-meta{color:var(--pine);font-weight:700}
 .count-pill{line-height:1;background:var(--pine);color:var(--cream);padding:var(--space-1) var(--space-2);border-radius:var(--radius-chip)}
@@ -529,19 +533,20 @@ html:has(dialog[open]){overflow:hidden}
 /* The award that leads the screen is the moment: its name is one step larger and it has more room. */
 .awards>.awardlist .award{padding:var(--space-5) var(--space-4)}
 .awards>.awardlist .award h3{font-size:var(--t-d1);line-height:1;text-wrap:balance;overflow-wrap:anywhere}
-/* "N more": a full-width 44px bar, a chevron drawn from two borders (no glyph), turned when open. */
-/* The closed-by-default summary bar shared by "N more" awards and "N locked" badges. */
+/* The disclosure row shared by "N more awards" (done) and "N locked" (Progress): a 44px text row under
+   a hairline, the label with its chevron right after it (drawn from two borders, turned when open). No box.
+   The small side padding keeps the inset focus ring off the label. */
 .awards{margin-bottom:var(--space-8)} /* the award is its own moment, clear of the pine stats slab below */
-.awards-more,.badges-locked{margin-top:var(--space-2)}
+.awards-more,.badges-locked{margin-top:var(--space-3)}
 .badges+.badges-locked{margin-top:var(--space-4)}
-.awards-more summary,.badges-locked summary{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);min-height:var(--tap);padding:0 var(--space-4);border:var(--bw) solid var(--pine);border-radius:var(--radius);background:var(--paper);color:var(--pine);font-weight:800;list-style:none;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.awards-more summary,.badges-locked summary{display:flex;align-items:center;gap:var(--space-2);min-height:var(--tap);max-width:34rem;padding:0 var(--space-2);border-top:var(--bw-hair) solid var(--line);color:var(--pine);font-weight:800;list-style:none;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
 .awards-more summary::-webkit-details-marker,.badges-locked summary::-webkit-details-marker{display:none}
-.awards-more summary::after,.badges-locked summary::after{content:"";flex-shrink:0;width:.5rem;height:.5rem;border-right:var(--bw) solid currentColor;border-bottom:var(--bw) solid currentColor;transform:translateY(-.15rem) rotate(45deg)}
-.awards-more[open] summary::after,.badges-locked[open] summary::after{transform:translateY(.15rem) rotate(-135deg)}
-.awards-more summary:focus-visible,.badges-locked summary:focus-visible{outline-offset:calc(-1 * var(--focus-w) - var(--bw))}
-.awards-more summary:active,.badges-locked summary:active{background:var(--pine-tint)}
-.awards-more .awardlist,.badges-locked .badges{margin-top:var(--space-2)}
-@media (hover:hover) and (pointer:fine){.awards-more summary:hover,.badges-locked summary:hover{background:var(--pine-tint)}}
+.awards-more summary::after,.badges-locked summary::after{content:"";flex-shrink:0;width:.45rem;height:.45rem;border-right:var(--bw) solid currentColor;border-bottom:var(--bw) solid currentColor;transform:translateY(-.15rem) rotate(45deg)}
+.awards-more[open] summary::after,.badges-locked[open] summary::after{transform:translateY(.1rem) rotate(-135deg)}
+.awards-more summary:focus-visible,.badges-locked summary:focus-visible{outline-offset:calc(-1 * var(--focus-w))}
+.awards-more summary:active,.badges-locked summary:active{color:var(--cranberry-deep)}
+.awards-more .awardlist,.badges-locked .badges{margin-top:var(--space-1)}
+@media (hover:hover) and (pointer:fine){.awards-more summary:hover,.badges-locked summary:hover{color:var(--cranberry-deep)}}
 textarea{font:inherit;color:var(--ink);width:100%;min-height:7rem;border:var(--bw) solid var(--pine);border-radius:var(--radius);background:var(--paper);padding:var(--space-3);resize:vertical}
 .form-status{font-weight:700;color:var(--pine)}
 .bench-form{display:grid;gap:var(--space-4)}
@@ -629,6 +634,10 @@ textarea{font:inherit;color:var(--ink);width:100%;min-height:7rem;border:var(--b
   .over{grid-template-columns:1.4fr 1fr}
   .split{grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:var(--space-12);align-items:start}
   .split.even{grid-template-columns:1fr 1fr;gap:var(--space-12)}
+  /* No badge earned yet: one 44px row beside the ladder would leave a hole, so badges go under the ladder,
+     both kept to the left column's width so they line up with Benchmarks below. */
+  .split.even.is-stacked{grid-template-columns:minmax(0,1fr);gap:var(--space-8)}
+  .split.even.is-stacked>.section{max-width:calc((100% - var(--space-12)) / 2)}
   .phases{grid-template-columns:repeat(6,minmax(0,1fr));gap:var(--space-4)}
   .phase-head{min-width:0;gap:0 var(--space-1);flex-wrap:wrap}
   .phase-head h2{font-size:var(--t-title);min-width:0;overflow-wrap:anywhere}
