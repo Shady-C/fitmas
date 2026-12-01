@@ -619,6 +619,7 @@ test('the run sheet no longer uses the shared sheet class names', () => {
 // ---------- Today makes room; rank shows progress (Task 9) ----------
 
 import { ranks } from '../js/progress.js';
+import { esc } from '../js/views-ui.js';
 import { storyData } from '../js/views-session.js';
 
 const textOf = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
@@ -710,4 +711,62 @@ test('today done: status, finished time and swaps are one meta line; the facts l
   assert.doesNotMatch(one, /class="facts"|<dt>Finished<\/dt>/);
   assert.match(textOf(render(2)), /Made up late · Finished/);
   assert.match(textOf(render(2)), /· No swaps/);
+});
+
+// ---------- Progress page (Task 11) ----------
+
+const badgeFixture = (earnedFlags) => earnedFlags.map((earned, i) => ({ id: `b${i}`, name: `Badge ${i}`, desc: 'Do it.', mark: `${i}`, earned }));
+
+test('badge block: earned first, locked inside one closed details with the count', () => {
+  const html = views.badgeBlock(badgeFixture([false, true, false, true, false]));
+  const at_ = (s) => html.indexOf(s);
+  assert.match(html, /<details class="badges-locked"><summary>3 locked<\/summary>/);
+  assert.ok(!/<details[^>]* open/.test(html), 'closed by default');
+  const outside = html.slice(0, at_('<details'));
+  assert.equal((outside.match(/<li class="badge is-earned"/g) || []).length, 2, 'earned badges come first, outside');
+  assert.doesNotMatch(outside, /class="badge"/, 'no locked badge outside the details');
+  const inside = html.slice(at_('<details'));
+  assert.equal((inside.match(/<li class="badge">/g) || []).length, 3);
+  assert.doesNotMatch(inside, /is-earned/);
+});
+
+test('badge block: nothing earned shows no badge outside the details; everything earned has no details', () => {
+  const none = views.badgeBlock(badgeFixture([false, false]));
+  assert.doesNotMatch(none.slice(0, none.indexOf('<details')), /class="badge/);
+  assert.match(none, /<summary>2 locked<\/summary>/);
+  const all = views.badgeBlock(badgeFixture([true, true, true]));
+  assert.doesNotMatch(all, /<details|locked/);
+  assert.equal((all.match(/<li class="badge is-earned"/g) || []).length, 3);
+});
+
+test('progress: the rank ladder is made of list rows with count/of and a thin bar, for every program', () => {
+  const state = busyState();
+  for (const program of [P, ...stubPrograms().map(([, p]) => p)]) {
+    const html = views.progress(views.makeCtx({ program, state: program === P ? state : defaultState(program, 1), now: at('2026-12-08') }));
+    const ladder = html.slice(html.indexOf('<ol class="ladder">'), html.indexOf('</ol>', html.indexOf('<ol class="ladder">')));
+    const rows = ranks(program, program === P ? state : defaultState(program, 1));
+    assert.equal((ladder.match(/<li class="lrow rung/g) || []).length, rows.length, program.title);
+    for (const r of rows) {
+      assert.ok(ladder.includes(`<span class="lrow-end"><span class="rung-count">${r.count}/${r.of}</span>`), `${r.name} ${r.count}/${r.of}`);
+      assert.ok(ladder.includes(esc(r.name)) || ladder.includes(r.name));
+    }
+    assert.equal((ladder.match(/class="rung-bar"/g) || []).length, rows.length);
+    assert.doesNotMatch(ladder, /class="pips"|class="rung-state"/, 'stair-step blocks and pips are gone');
+  }
+  const html = views.progress(views.makeCtx({ program: P, state: defaultState(P, 1), now: at('2026-12-01') }));
+  assert.match(html, /<li class="lrow rung"[^>]*>/);
+  assert.match(html, /style="width:0%"/);
+});
+
+test('progress: earned ranks are marked, and the empty states are one plain note each with their coach line', () => {
+  const state = defaultState(P, 1);
+  for (let n = 1; n <= 5; n++) state.days[n] = finishedDay(n);
+  const html = views.progress(views.makeCtx({ program: P, state, now: at('2026-12-06') }));
+  assert.match(html, /<li class="lrow rung is-earned"/);
+  assert.match(html, /Earned/);
+  const fresh = views.progress(views.makeCtx({ program: P, state: defaultState(P, 1), now: at('2026-12-01') }));
+  const notes = fresh.match(/<div class="card card-note empty">[\s\S]*?<\/figure>/g) || [];
+  assert.equal(notes.length, 2, 'benchmarks and history');
+  for (const n of notes) { assert.match(n, /class="coach coach-compact"/); assert.doesNotMatch(n, /card-note-row/); }
+  assert.doesNotMatch(fresh, /<div class="empty"/);
 });

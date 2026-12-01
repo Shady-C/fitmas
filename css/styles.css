@@ -22,12 +22,12 @@ h1,h2,h3{overflow-wrap:break-word;min-width:0}
 h1{font-size:var(--t-hero);line-height:.92;color:var(--pine)}
 h2{font-size:var(--t-d1)}
 h3{font-size:var(--t-d2)}
-.pagehead-meta b,.intervals b,.block-time,.move-idx,.phase-no,.shut-date,.bignum,.split3 dd,.rung-no,.badge-mark,.delta,.history-day,.empty-title,.bigstats dd,.pl-side.is-flash,.bench-row input{font-family:var(--display);font-weight:700;font-style:normal;line-height:1}
+.pagehead-meta b,.intervals b,.block-time,.move-idx,.phase-no,.shut-date,.rung-no,.bignum,.split3 dd,.badge-mark,.delta,.history-day,.empty-title,.bigstats dd,.pl-side.is-flash,.bench-row input{font-family:var(--display);font-weight:700;font-style:normal;line-height:1}
 /* Numbers that change or sit in columns keep their width. */
-.pagehead-meta b,.intervals b,.block-time,.move-idx,.phase-no,.bignum,.split3 dd,.rung-no,.delta,.history-day,.bigstats dd,.bench-row input,.number,.timer,.door-tile b,.pl-meta b,.phase-int,.move-secs,.btn-start-time{font-variant-numeric:tabular-nums}
+.pagehead-meta b,.intervals b,.block-time,.move-idx,.phase-no,.rung-no,.bignum,.split3 dd,.delta,.history-day,.bigstats dd,.bench-row input,.number,.timer,.door-tile b,.pl-meta b,.phase-int,.move-secs,.btn-start-time{font-variant-numeric:tabular-nums}
 .t-label,.kicker,.block-note,.swap,.facts dt,.split3 dt,.count-pill,.table thead th,.toggle-state,.field,.bigstats dt,.pl-who,.pl-meta,.pl-label,.pl-upnext-at,.pl-side,.pl-quit,.pl-howto,.pl-clip-play,.sheet-close,.howto-muscles b,.howto-note b,.award .award-kind,
-.t-micro,.brand small,.move-pattern,.swap-note,.door-tile small,.rung-state,.badge-state{font-family:var(--body);font-size:var(--t-label);font-weight:800;font-style:normal;letter-spacing:var(--track);text-transform:uppercase}
-.t-micro,.brand small,.move-pattern,.swap-note,.door-tile small,.rung-state,.badge-state{font-size:var(--t-micro)}
+.t-micro,.brand small,.move-pattern,.swap-note,.door-tile small,.badge-state{font-family:var(--body);font-size:var(--t-label);font-weight:800;font-style:normal;letter-spacing:var(--track);text-transform:uppercase}
+.t-micro,.brand small,.move-pattern,.swap-note,.door-tile small,.badge-state{font-size:var(--t-micro)}
 a{color:inherit}
 img{max-width:100%}
 code{font-size:var(--t-small);background:var(--pine-tint);padding:.05em .3em;border-radius:var(--radius-chip)}
@@ -262,19 +262,17 @@ a.nextdoor:hover{background:var(--pine-tint)}
 .streakbox>div+div{border-left:var(--bw-hair) solid var(--line)}
 .streakbox .bignum{font-size:var(--t-d1);color:var(--pine);margin:var(--space-2) 0 var(--space-1)}
 .streakbox p:last-child{font-size:var(--t-small);font-weight:650;color:var(--muted)}
-.ladder{list-style:none;margin:var(--space-4) 0 0;padding:0;display:grid;gap:var(--space-2)}
-.rung{display:grid;grid-template-columns:2.2rem 1fr auto;grid-template-areas:"no name state" "no pips pips";align-items:center;gap:var(--space-1) var(--space-3);border-radius:var(--radius);padding:var(--space-3) var(--space-4);background:var(--cream-deep)}
-.rung-no{grid-area:no;font-size:var(--t-d2);color:var(--cranberry-deep)}
-.rung h3{grid-area:name;color:var(--pine)}
-.rung-state{grid-area:state}
-.pips{grid-area:pips;display:flex;gap:var(--space-1)}
-.pips i{width:1.1rem;height:.55rem;border:var(--bw-hair) solid var(--pine);border-radius:0}
-.pips i.on{background:var(--pine)}
-.rung.is-earned{background:var(--pine);color:var(--cream)}
-.rung.is-earned h3{color:var(--lime)}
-.rung.is-earned .rung-no{color:var(--cream)}
-.rung.is-earned .pips i{border-color:var(--lime);background:var(--lime)}
-.rung.is-earned .rung-state{background:var(--lime);color:var(--pine);padding:var(--space-1) var(--space-2);border-radius:var(--radius-chip)}
+.ladder{list-style:none;margin:var(--space-4) 0 0;padding:0;border-top:var(--bw-hair) solid var(--pine)}
+.rung{padding-bottom:var(--space-3)}
+.rung .lrow-lead{max-width:none}
+.rung-no{display:grid;place-items:center;width:2rem;height:2rem;border-radius:var(--radius);color:var(--muted);font-size:var(--t-title)}
+.rung-count{font-family:var(--display);font-size:var(--t-d2);font-weight:700;line-height:1;font-variant-numeric:tabular-nums;color:var(--muted)}
+.rung .lrow-note{padding-top:var(--space-1)}
+.rung-bar{display:block;height:.25rem;background:var(--line);border-radius:var(--radius-chip);overflow:hidden}
+.rung-bar i{display:block;height:100%;background:var(--pine)}
+.rung.is-earned .rung-no{background:var(--pine);color:var(--lime)}
+.rung.is-earned .lrow-title,.rung.is-earned .rung-count{color:var(--pine)}
+.rung.is-earned .lrow-meta{color:var(--pine);font-weight:700}
 .count-pill{line-height:1;background:var(--pine);color:var(--cream);padding:var(--space-1) var(--space-2);border-radius:var(--radius-chip)}
 .badges{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,9.5rem),1fr));gap:var(--space-2)}
 .badge{position:relative;display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-4) var(--space-3) var(--space-3);border:var(--bw) dashed var(--line);border-radius:var(--radius);color:var(--muted);min-height:10rem}
@@ -300,8 +298,11 @@ a.nextdoor:hover{background:var(--pine-tint)}
 .history .lrow-lead{max-width:none;justify-content:flex-start;margin-right:var(--space-3)}
 @media (hover:hover) and (pointer:fine){.history .lrow:hover .lrow-title{text-decoration:underline}}
 .history-note{margin:0;padding-bottom:var(--space-1)}
-.empty{background:var(--cream-deep);border-radius:var(--radius-card);padding:var(--space-5)}
-.empty>*+*{margin-top:var(--space-4)}
+.empty>*+*{margin-top:var(--space-3)}
+/* The two-up rows on Progress carry their own gap; the sections inside do not stack a margin on top of it. */
+.progress .split{margin-top:var(--space-12)}
+.progress .split>.section{margin-top:0}
+.progress-mid~.split{margin-top:var(--space-8)}
 .empty-title{font-size:var(--t-d2);text-transform:uppercase;color:var(--pine)}
 
 /* ---------- settings ---------- */
@@ -529,15 +530,17 @@ html:has(dialog[open]){overflow:hidden}
 .awards>.awardlist .award{padding:var(--space-5) var(--space-4)}
 .awards>.awardlist .award h3{font-size:var(--t-d1);line-height:1;text-wrap:balance;overflow-wrap:anywhere}
 /* "N more": a full-width 44px bar, a chevron drawn from two borders (no glyph), turned when open. */
-.awards-more{margin-top:var(--space-2)}
-.awards-more summary{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);min-height:var(--tap);padding:0 var(--space-4);border:var(--bw) solid var(--pine);border-radius:var(--radius);background:var(--paper);color:var(--pine);font-weight:800;list-style:none;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
-.awards-more summary::-webkit-details-marker{display:none}
-.awards-more summary::after{content:"";flex-shrink:0;width:.5rem;height:.5rem;border-right:var(--bw) solid currentColor;border-bottom:var(--bw) solid currentColor;transform:translateY(-.15rem) rotate(45deg)}
-.awards-more[open] summary::after{transform:translateY(.15rem) rotate(-135deg)}
-.awards-more summary:focus-visible{outline-offset:calc(-1 * var(--focus-w) - var(--bw))}
-.awards-more summary:active{background:var(--pine-tint)}
-.awards-more .awardlist{margin-top:var(--space-2)}
-@media (hover:hover) and (pointer:fine){.awards-more summary:hover{background:var(--pine-tint)}}
+/* The closed-by-default summary bar shared by "N more" awards and "N locked" badges. */
+.awards-more,.badges-locked{margin-top:var(--space-2)}
+.badges+.badges-locked{margin-top:var(--space-4)}
+.awards-more summary,.badges-locked summary{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);min-height:var(--tap);padding:0 var(--space-4);border:var(--bw) solid var(--pine);border-radius:var(--radius);background:var(--paper);color:var(--pine);font-weight:800;list-style:none;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.awards-more summary::-webkit-details-marker,.badges-locked summary::-webkit-details-marker{display:none}
+.awards-more summary::after,.badges-locked summary::after{content:"";flex-shrink:0;width:.5rem;height:.5rem;border-right:var(--bw) solid currentColor;border-bottom:var(--bw) solid currentColor;transform:translateY(-.15rem) rotate(45deg)}
+.awards-more[open] summary::after,.badges-locked[open] summary::after{transform:translateY(.15rem) rotate(-135deg)}
+.awards-more summary:focus-visible,.badges-locked summary:focus-visible{outline-offset:calc(-1 * var(--focus-w) - var(--bw))}
+.awards-more summary:active,.badges-locked summary:active{background:var(--pine-tint)}
+.awards-more .awardlist,.badges-locked .badges{margin-top:var(--space-2)}
+@media (hover:hover) and (pointer:fine){.awards-more summary:hover,.badges-locked summary:hover{background:var(--pine-tint)}}
 textarea{font:inherit;color:var(--ink);width:100%;min-height:7rem;border:var(--bw) solid var(--pine);border-radius:var(--radius);background:var(--paper);padding:var(--space-3);resize:vertical}
 .form-status{font-weight:700;color:var(--pine)}
 .bench-form{display:grid;gap:var(--space-4)}
@@ -623,11 +626,6 @@ textarea{font:inherit;color:var(--ink);width:100%;min-height:7rem;border:var(--b
   .phase-head{min-width:0;gap:0 var(--space-1);flex-wrap:wrap}
   .phase-head h2{font-size:var(--t-title);min-width:0;overflow-wrap:anywhere}
   .phase-int{font-size:var(--t-label);margin-left:0;flex-basis:100%}
-  .ladder{grid-template-columns:repeat(6,1fr);align-items:end;gap:var(--space-2)}
-  .rung{grid-template-columns:1fr;grid-template-areas:"no" "name" "pips" "state";align-content:end;padding:var(--space-4) var(--space-3);gap:var(--space-2)}
-  .rung-state{justify-self:start}
-  .rung:nth-child(1){min-height:8rem}.rung:nth-child(2){min-height:9.5rem}.rung:nth-child(3){min-height:11rem}
-  .rung:nth-child(4){min-height:12.5rem}.rung:nth-child(5){min-height:14rem}.rung:nth-child(6){min-height:15.5rem}
   .badges{grid-template-columns:repeat(auto-fill,minmax(11rem,1fr))}
   .settings .about{margin-top:var(--space-5)}
 }

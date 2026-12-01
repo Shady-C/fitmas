@@ -1397,6 +1397,49 @@ for (const state of ['fresh', 'busy', 'busy-done', 'missed', 'before', 'over']) 
   scene(`shots-today-${state}`, { state, route: 'today', viewports: ['phone', [320, 568], 'desk'], shots: 'auto' }, async () => {});
 }
 
+// ---------- Task 11: Progress ----------
+
+// A fresh Progress page is short on a phone, and everything that matters is still there.
+check('progress-height', { viewports: ['phone'], state: 'fresh', route: 'progress' },
+  async (page) => {
+    const r = await page.evaluate(() => ({
+      h: document.documentElement.scrollHeight,
+      has: ['.hours .segbar i', '.streakbox', '.ladder .rung', '.badges-locked', '#bench-h', '#hist-h'].map((s) => [s, document.querySelectorAll(s).length]),
+      segs: document.querySelectorAll('.segbar i').length,
+      open: document.querySelector('.badges-locked')?.open,
+    }));
+    assert.ok(r.h <= 2200, `fresh Progress is ${r.h}px tall, limit 2200`);
+    assert.equal(r.segs, 30, 'the 30-segment hours bar');
+    for (const [sel, n] of r.has) assert.ok(n >= 1, `${sel} is missing`);
+    assert.equal(r.open, false, 'locked badges start closed');
+  });
+
+// The ladder rows and locked badges at the extremes: nothing wider than the screen, rows stay one tidy line + bar.
+check('progress-ladder-fits', { viewports: ['phone', [320, 568], 'desk'], state: ['fresh', 'busy', 'rank-long'], route: 'progress', shots: 'own' },
+  async (page, vp) => {
+    await page.locator('.badges-locked summary').click();
+    await settle(page);
+    const r = await page.evaluate(() => {
+      const over = Math.max(0, document.documentElement.scrollWidth - innerWidth);
+      const rows = [...document.querySelectorAll('.ladder .rung')].map((el) => {
+        const b = el.getBoundingClientRect(); const l = el.parentElement.getBoundingClientRect();
+        const end = el.querySelector('.lrow-end').getBoundingClientRect();
+        return { h: b.height, out: Math.max(0, b.right - l.right, l.left - b.left), endOut: Math.max(0, end.right - b.right), bar: !!el.querySelector('.rung-bar') };
+      });
+      const sum = document.querySelector('.badges-locked summary')?.getBoundingClientRect();
+      return { over, rows, sumH: sum ? sum.height : null };
+    });
+    assert.equal(r.over, 0, `page is ${r.over}px wider than the screen`);
+    assert.ok(r.rows.length >= 1);
+    for (const w of r.rows) { assert.equal(w.out, 0, 'a ladder row overflows its list'); assert.equal(w.endOut, 0); assert.ok(w.bar, 'row has its bar'); assert.ok(w.h <= 90, `ladder row is ${w.h}px tall`); }
+    assert.ok(r.sumH === null || r.sumH >= 44, `the locked summary is ${r.sumH}px tall`);
+    await shot(page, 'open');
+  });
+
+for (const state of ['fresh', 'busy', 'rank-long']) {
+  scene(`shots-progress-${state}`, { state, route: 'progress', viewports: ['phone', [320, 568], 'desk'], shots: 'auto' }, async () => {});
+}
+
 // ---------- runner ----------
 
 async function main() {

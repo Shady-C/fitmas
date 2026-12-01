@@ -509,6 +509,19 @@ export function day(ctx) {
 
 // ---------- progress ----------
 
+// Badge tiles: earned ones first, locked ones tucked inside a closed <details> ("N locked").
+// Nothing earned: no tile outside the details. Everything earned: no details at all.
+// The tile's mark is a letter code for now; the icon replaces `.badge-mark` in one place.
+export function badgeBlock(bd) {
+  const tile = (b) => `<li class="badge${b.earned ? ' is-earned' : ''}">
+      <span class="badge-mark" aria-hidden="true">${esc(b.mark)}</span>
+      <h3>${esc(b.name)}</h3><p>${esc(b.desc)}</p><span class="badge-state">${b.earned ? 'Earned' : 'Locked'}</span></li>`;
+  const earned = bd.filter((b) => b.earned);
+  const locked = bd.filter((b) => !b.earned);
+  return (earned.length ? `<ul class="badges">${earned.map(tile).join('')}</ul>` : '')
+    + (locked.length ? `<details class="badges-locked"><summary>${locked.length} locked</summary><ul class="badges">${locked.map(tile).join('')}</ul></details>` : '');
+}
+
 export function progress(ctx) {
   const p = ctx.program;
   const st = ctx.state;
@@ -541,14 +554,17 @@ export function progress(ctx) {
     <div><p class="kicker">Best</p><p class="bignum">${s.best}</p><p>${plural(t.workouts, 'workout')} done${lateCount ? `, ${lateCount} late` : ''}</p></div>
   </section>`;
 
-  const ladder = rk.map((r) => `<li class="rung${r.earned ? ' is-earned' : ''}">
-      <span class="rung-no">${pad2(r.index + 1)}</span><h3>${esc(r.name)}</h3>
-      <span class="pips" aria-hidden="true">${Array.from({ length: r.of }, (_, k) => `<i${k < r.count ? ' class="on"' : ''}></i>`).join('')}</span>
-      <span class="rung-state">${r.earned ? 'Earned' : `${r.count} of ${r.of}`}</span></li>`).join('');
-
-  const badgeList = bd.map((b) => `<li class="badge${b.earned ? ' is-earned' : ''}">
-      <span class="badge-mark" aria-hidden="true">${esc(b.mark)}</span>
-      <h3>${esc(b.name)}</h3><p>${esc(b.desc)}</p><span class="badge-state">${b.earned ? 'Earned' : 'Locked'}</span></li>`).join('');
+  // One list row per rank: number, name, phase days; count/of at the end; a hairline bar under it.
+  let first = 1;
+  const ladder = rk.map((r) => {
+    const days = r.of === 1 ? `Day ${first}` : `Days ${first}–${first + r.of - 1}`;
+    first += r.of;
+    return lrow({
+      leadHtml: `<b class="rung-no">${pad2(r.index + 1)}</b>`, title: r.name, meta: r.earned ? `Earned · ${days}` : days,
+      endHtml: `<span class="rung-count">${r.count}/${r.of}</span>`, cls: `rung${r.earned ? ' is-earned' : ''}`,
+      noteHtml: `<span class="rung-bar" aria-hidden="true"><i style="width:${Math.round((r.count / r.of) * 100)}%"></i></span>`,
+    });
+  }).join('');
 
   const fmt = (v, u) => (v === null ? '<span class="muted">—</span>' : `${v} <small>${esc(u)}</small>`);
   const anyBench = bm.some((b) => b.first !== null);
@@ -561,7 +577,7 @@ export function progress(ctx) {
       <tbody>${bm.map((b) => `<tr><th scope="row">${esc(b.name)}</th><td>${fmt(b.first, b.unit)}</td><td>${fmt(b.latest, b.unit)}</td>
         <td>${b.delta === null ? '<span class="muted">—</span>' : `<span class="delta ${b.delta > 0 ? 'up' : b.delta < 0 ? 'down' : ''}">${b.delta > 0 ? '+' : ''}${b.delta}</span> ${b.delta > 0 ? 'better' : b.delta < 0 ? 'worse' : 'same'}`}</td></tr>`).join('')}</tbody></table>
       <p class="fine">Tests run on ${benchDays}. Enter results after the workout.</p>`
-    : `<div class="empty"><p class="empty-title">No tests logged yet.</p>
+    : `<div class="card card-note empty"><p class="empty-title">No tests logged yet.</p>
       <p>Benchmarks run on ${benchDays}: ${esc(benchNames)}.</p>
       ${coachLine(ctx.coach('start', {}, 'bench'), 'coach-compact')}</div>`;
 
@@ -576,18 +592,19 @@ export function progress(ctx) {
         cls: `is-${r.late ? 'late' : 'done'}`, noteHtml: r.notes ? `<p class="history-note">${esc(r.notes)}</p>` : '',
       });
     }).join('')}</ol>`
-    : `<div class="empty"><p class="empty-title">Nothing here yet.</p><p>Every finished workout lands in this list.</p>
-      ${coachLine(ctx.coach('idle', {}, 'history'), 'coach-compact')}
-      <a class="btn" href="#today">Open today</a></div>`;
+    : `<div class="card card-note empty"><p class="empty-title">Nothing here yet.</p><p>Every finished workout lands in this list.</p>
+      ${coachLine(ctx.coach('idle', {}, 'history'), 'coach-compact')}</div>`;
 
   return page(`<div class="pagehead"><div><p class="kicker">The tally</p><h1>Progress.</h1></div>
       <p class="pagehead-meta">Rank: <b>${esc(rankLabel(ctx))}</b></p></div>
     ${backupNote(ctx)}
     <div class="progress-top">${hours}${streakBox}</div>
-    <section class="section" aria-labelledby="ranks-h"><h2 class="section-title" id="ranks-h">Rank ladder</h2>
-      <p class="muted">One rank per phase. Open every door in it, on time or late.</p><ol class="ladder">${ladder}</ol></section>
-    <section class="section" aria-labelledby="badges-h"><h2 class="section-title" id="badges-h">Badges <span class="count-pill">${bd.filter((b) => b.earned).length}/${bd.length}</span></h2>
-      <ul class="badges">${badgeList}</ul></section>
+    <div class="split even progress-mid">
+      <section class="section" aria-labelledby="ranks-h"><h2 class="section-title" id="ranks-h">Rank ladder</h2>
+        <p class="muted">One rank per phase. Open every door in it, on time or late.</p><ol class="ladder">${ladder}</ol></section>
+      <section class="section" aria-labelledby="badges-h"><h2 class="section-title" id="badges-h">Badges <span class="count-pill">${bd.filter((b) => b.earned).length}/${bd.length}</span></h2>
+        ${badgeBlock(bd)}</section>
+    </div>
     <div class="split even">
       ${hasBench ? `<section class="section" aria-labelledby="bench-h"><h2 class="section-title" id="bench-h">Benchmarks</h2>${bench}</section>` : ''}
       <section class="section" aria-labelledby="hist-h"><h2 class="section-title" id="hist-h">History</h2>${history}</section>
