@@ -43,7 +43,7 @@ const callout = (kind, title, body) => `<section class="howto-callout is-${kind}
 // The "How to" sheet's content for a move (program entry) and its API data.
 // data: object, null (no demo), or undefined (still loading).
 export function howToSheet(move, data, { still = false, loading = false } = {}) {
-  const close = '<button type="button" class="howto-close" data-howto-close>Close<span class="sr-only"> how to</span></button>';
+  const close = '<div class="howto-bar"><button type="button" class="howto-close" data-howto-close>Close<span class="sr-only"> how to</span></button></div>';
   const title = `<p class="kicker howto-kicker">How to</p><h2 id="howto-title">${esc(move.name)}</h2>`;
   const cue = `<section class="howto-cue"><h3>Fitmas cue</h3><p>${esc(move.cue)}</p></section>`;
   const credit = '<p class="howto-credit">Exercise info and clips: <a href="https://exerciseapi.dev" rel="noopener" target="_blank">exerciseapi.dev</a></p>';

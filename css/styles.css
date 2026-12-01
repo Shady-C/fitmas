@@ -424,9 +424,9 @@ body.is-playing .toast{bottom:auto;top:calc(.5rem + env(safe-area-inset-top))}
 /* Layout A: the clip sits under the move name (at rest, under "Next"), the cue under the clip.
    Its height is capped so the timer keeps its size; app.js adds .no-room when the clock box
    would still be too short (it measures), and very short screens never show it. */
-.pl-demo{display:flex;justify-content:center}
+.pl-demo{--clip-h:27vh;--clip-h:27dvh;display:flex;justify-content:center}
 .pl-demo:empty{display:none}
-.pl-clip{--clip-h:27vh;--clip-h:27dvh;position:relative;margin:0;width:min(100%,calc(var(--clip-h) * var(--ar,1.7778)));aspect-ratio:var(--ar,1.7778);border-radius:.6rem;overflow:hidden;background:var(--pine-soft)}
+.pl-clip{container-type:inline-size;position:relative;margin:0;width:min(100%,calc(var(--clip-h) * var(--ar,1.7778)));aspect-ratio:var(--ar,1.7778);border-radius:.6rem;overflow:hidden;background:var(--pine-soft)}
 .is-rest .pl-clip{background:var(--pine-tint)}
 .pl-video{display:block;width:100%;height:100%;object-fit:cover}
 .pl-clip-tag{position:absolute;left:.45rem;bottom:.45rem;font-size:.64rem;font-weight:800;letter-spacing:.13em;text-transform:uppercase;line-height:1;background:var(--pine);color:var(--cream);padding:.35rem .5rem;border-radius:.25rem;opacity:.92;pointer-events:none}
@@ -434,6 +434,8 @@ body.is-playing .toast{bottom:auto;top:calc(.5rem + env(safe-area-inset-top))}
 .pl-howto{right:.45rem}
 .pl-clip-play{left:50%;bottom:auto;top:50%;transform:translate(-50%,-50%);background:var(--cream);font-size:.85rem;min-height:3rem;padding:0 1.2rem}
 .pl-clip.is-on .pl-clip-play{opacity:.55}
+/* A small clip (short screens shrink it) keeps only the How to button. */
+@container (max-width:290px){.pl-clip-tag{display:none}}
 .player.is-work .pl-clip :focus-visible{outline-color:var(--cream)}
 /* A clip replaces the coach line; the cue stays under the clip. */
 .player.has-demo:not(.no-room) .pl-coach{display:none}
@@ -446,9 +448,10 @@ body.is-playing .toast{bottom:auto;top:calc(.5rem + env(safe-area-inset-top))}
 .howto{width:min(40rem,100vw - 1rem);max-width:none;max-height:calc(100vh - 1rem);max-height:calc(100dvh - 1rem);padding:0;border:3px solid var(--pine);border-radius:var(--radius-card);background:var(--paper);color:var(--ink);overflow:hidden}
 .howto::backdrop{background:rgb(18 61 50 / .62)}
 .howto-inner{max-height:inherit;overflow:auto;overscroll-behavior:contain;padding:.75rem clamp(.9rem,4vw,1.6rem) 1.4rem}
-.howto-close{position:sticky;top:0;z-index:1;float:right;margin:0 0 .5rem .5rem;min-height:var(--tap);padding:0 .9rem;border:2px solid var(--pine);border-radius:var(--radius);background:var(--paper);color:var(--pine);font-weight:800;font-size:.74rem;letter-spacing:.12em;text-transform:uppercase}
+.howto-bar{position:sticky;top:-.75rem;z-index:1;display:flex;justify-content:flex-end;margin:-.75rem calc(-1 * clamp(.9rem,4vw,1.6rem)) .5rem;padding:.5rem clamp(.9rem,4vw,1.6rem);background:var(--paper);border-bottom:1px solid var(--line)}
+.howto-close{min-height:var(--tap);padding:0 .9rem;border:2px solid var(--pine);border-radius:var(--radius);background:var(--paper);color:var(--pine);font-weight:800;font-size:.74rem;letter-spacing:.12em;text-transform:uppercase}
 .howto-body>*+*{margin-top:1rem}
-.howto-clip{clear:both;margin:0;width:100%;aspect-ratio:var(--ar,1.7778);border-radius:.6rem;overflow:hidden;background:var(--pine-soft)}
+.howto-clip{margin:0;width:100%;aspect-ratio:var(--ar,1.7778);border-radius:.6rem;overflow:hidden;background:var(--pine-soft)}
 .howto-clip video{display:block;width:100%;height:100%;object-fit:cover}
 .howto-kicker{color:var(--cranberry-deep)}
 .howto-body .howto-kicker+h2{margin-top:.2rem;color:var(--pine);font-style:italic}

@@ -211,9 +211,14 @@ function drawHowto() {
   if (!move) return;
   let data = move.demo && demos ? demos.peek(move.demo) : null;
   if (data === undefined && howto.done) data = null; // the fetch failed: say so instead of "Loading"
+  const html = `<div class="howto-inner">${howToSheet(move, data, { still: stillClips(), loading: true })}</div>`;
+  if (html === howto.html) return; // nothing new: keep the playing clip, scroll and focus
+  howto.html = html;
   const scroll = dialog.firstElementChild ? dialog.firstElementChild.scrollTop : 0;
-  dialog.innerHTML = `<div class="howto-inner">${howToSheet(move, data, { still: stillClips(), loading: true })}</div>`;
+  const hadFocus = dialog.contains(document.activeElement);
+  dialog.innerHTML = html;
   dialog.firstElementChild.scrollTop = scroll;
+  if (hadFocus || dialog.open) dialog.querySelector('[data-howto-close]')?.focus({ preventScroll: true });
 }
 
 // Opening it from the player pauses the workout; closing leaves the player paused.
@@ -243,8 +248,11 @@ dialog.addEventListener('close', () => {
   howto = null;
   dialog.innerHTML = ''; // stops the sheet's clip
   if (!was) return;
+  // Back to the opener; if it is gone or hidden (a short screen hides a paused clip), to the
+  // player's main button, else to the page.
+  const shown = (el) => el && el.isConnected && el.getClientRects().length > 0;
   const sel = `[data-act="howto"][data-ref="${CSS.escape(was.ref)}"]`;
-  const el = was.opener && was.opener.isConnected ? was.opener : main.querySelector(sel);
+  const el = [was.opener, main.querySelector(sel), main.querySelector('[data-act="pl-toggle"]')].find(shown);
   (el || main).focus({ preventScroll: true });
 });
 
@@ -254,23 +262,41 @@ function syncClip() {
   if (!v || !live) return;
   v.muted = true;
   if (live.status !== 'running') { v.pause(); v.closest('.pl-clip')?.classList.remove('is-on'); return; }
-  if (!stillClips()) v.play().catch(() => {});
+  if (!stillClips() && !v.closest('.no-room')) v.play().catch(() => {});
 }
 
-// The clip never squeezes the clock: if the clock box is too short for the timer, hide the clip.
+// The clip never squeezes the clock. If the clock box is too short for the timer, the clip
+// gives up the difference (down to MIN_CLIP_PX tall); below that it is hidden (.no-room) and
+// paused. Runs after every player render and on resize, before the browser paints.
+const MIN_CLIP_PX = 120;
 function fitPlayer() {
   const p = main.querySelector('[data-player]');
-  if (!p) return;
+  const band = p && p.querySelector('.pl-demo');
+  if (!band) return;
   p.classList.remove('no-room');
-  if (!p.classList.contains('has-demo')) return;
+  band.style.removeProperty('--clip-h');
+  const clip = band.querySelector('.pl-clip');
   const clock = p.querySelector('.pl-clock');
-  if (clock && clock.scrollHeight > clock.clientHeight + 1) p.classList.add('no-room');
+  if (!clip || !clock || !p.classList.contains('has-demo')) return;
+  // The clock centres its content, so overflow spills both ways: measure what it holds instead.
+  const need = [...clock.children].reduce((sum, el) => {
+    const cs = getComputedStyle(el);
+    return sum + el.offsetHeight + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom);
+  }, 0);
+  const short = need + 4 - clock.clientHeight;
+  if (short <= 0) return;
+  const h = clip.getBoundingClientRect().height - short - 2;
+  if (h >= MIN_CLIP_PX) band.style.setProperty('--clip-h', `${Math.floor(h)}px`);
+  else {
+    p.classList.add('no-room');
+    clip.querySelector('video')?.pause();
+  }
 }
 
 let fitFrame = 0;
 window.addEventListener('resize', () => {
   cancelAnimationFrame(fitFrame);
-  fitFrame = requestAnimationFrame(() => { if (onPlayer()) fitPlayer(); });
+  fitFrame = requestAnimationFrame(() => { if (onPlayer()) { fitPlayer(); syncClip(); } });
 });
 
 // A clip that cannot play (offline, blocked, unsupported) is dropped: the move shows its cue.
@@ -500,8 +526,8 @@ function afterPlayerRender() {
   live.els = { timer: main.querySelector('[data-timer]'), left: main.querySelector('[data-left]'), bar: main.querySelector('[data-pbar]'), fills };
   live.shown = '';
   updateClock();
-  syncClip();
   fitPlayer();
+  syncClip();
   clearInterval(live.timer);
   live.timer = live.status === 'running' ? setInterval(onTick, 200) : null;
 }
