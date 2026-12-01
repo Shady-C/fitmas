@@ -427,6 +427,35 @@ check('stamp-clear-of-text', { viewports: ['phone', 'desk'], state: 'busy', rout
     assert.deepEqual(r.hits, [], `stamp overlaps text: ${r.hits.join(' ; ')}`);
   });
 
+// Phone calendar: no door's date or state text wraps, and the chip clears the locked tile's handle
+// (the ::after bar: right = --space-2, width .3rem, pinned to the top).
+check('doors-no-wrap', { viewports: ['phone', [320, 568]], state: ['busy', 'fresh'], route: 'calendar' },
+  async (page) => {
+    const r = await page.evaluate(() => {
+      const bad = [];
+      for (const t of document.querySelectorAll('.door-tile')) {
+        const tr = t.getBoundingClientRect();
+        for (const el of t.querySelectorAll('b, small, .chip')) {
+          const cs = getComputedStyle(el);
+          const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2;
+          const h = el.getBoundingClientRect().height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+          if (h > lh * 1.6) bad.push(`${t.getAttribute('aria-label')}: "${el.textContent.trim()}" wraps (${Math.round(h)}px > ${Math.round(lh * 1.6)}px)`);
+        }
+        const chip = t.querySelector('.chip');
+        if (chip && t.classList.contains('is-locked')) {
+          const h = getComputedStyle(t, '::after');
+          const hl = tr.right - parseFloat(h.right) - parseFloat(h.width);
+          const ht = tr.top + parseFloat(h.top);
+          const c = chip.getBoundingClientRect();
+          const hit = c.right > hl && c.left < hl + parseFloat(h.width) && c.bottom > ht && c.top < ht + parseFloat(h.height);
+          if (hit) bad.push(`${t.getAttribute('aria-label')}: chip overlaps the handle`);
+        }
+      }
+      return bad;
+    });
+    assert.deepEqual(r, [], r.slice(0, 4).join(' ; '));
+  });
+
 // Every calendar tile ends inside the page wrapper, and no phase heading spills out of its column.
 check('calendar-inside-wrap', { viewports: ['desk', [1024, 768]], state: 'busy', route: 'calendar' },
   async (page) => {

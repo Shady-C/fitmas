@@ -81,23 +81,65 @@ function rulesMatching(re) {
   return out;
 }
 
+// Every declaration inside every rule, as { selector, prop, value }. Nested @media rules count too.
+function ruleDecls() {
+  const out = [];
+  for (const m of allCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    for (const d of m[2].split(';')) {
+      const k = d.match(/^\s*([a-z-]+)\s*:\s*([\s\S]*)$/);
+      if (k) out.push({ selector: m[1].trim(), prop: k[1], value: k[2].replace(/!important/, '').trim() });
+    }
+  }
+  return out;
+}
+const decls = ruleDecls();
+
 test('radii come from three tokens', () => {
-  for (const d of declarations('border-radius')) assert.match(d.value, /^(var\(--radius(-chip|-card)?\)|50%|0|inherit)( (var\(--radius(-chip|-card)?\)|0))*$/, `${d.file}: ${d.value}`);
+  const ok = /^(var\(--radius(-chip|-card)?\)|50%|0|inherit)( (var\(--radius(-chip|-card)?\)|0))*$/;
+  const radii = decls.filter((d) => /^border(-(top|bottom|start|end)-(left|right|start|end))?-radius$/.test(d.prop));
+  assert.ok(radii.length > 0);
+  for (const d of radii) assert.match(d.value, ok, `${d.selector}: ${d.prop}: ${d.value}`);
 });
 test('border widths come from tokens', () => {
-  assert.doesNotMatch(allCss, /\b\d+px (solid|dashed|dotted)\b/);
+  // Any border*/outline* declaration, whatever the shorthand order: no literal width anywhere in it.
+  const literal = /(^|[\s,(])(\d*\.?\d+(px|rem|em|pt|vh|vw)|thin|medium|thick)(?![\w-])/;
+  const hits = decls.filter((d) => /^(border|outline)(-[a-z-]+)?$/.test(d.prop) && !/radius|style|color|image|collapse|spacing|offset/.test(d.prop) && literal.test(d.value));
+  assert.deepEqual(hits.map((d) => `${d.selector}: ${d.prop}: ${d.value}`), []);
 });
 // Spec 4.2: Start, today's door, the player card, the ticket stamp, plus the pagehead rule and the
 // current-tab marker (plan, Task 4). Focus rings have their own width token (--focus-w).
 test('strong borders are rare', () => {
   const n = count(/var\(--bw-strong\)/g);
   assert.ok(n >= 1 && n <= 8, `${n} uses`);
-  const owners = /\.btn-start|\.door-tile\.is-today|\.player|\.stamp|\.pagehead|^nav a$/;
-  for (const r of rulesMatching(/var\(--bw-strong\)/)) assert.match(r.selector, owners, `--bw-strong on ${r.selector}`);
+  const owners = /^(\.btn-start|\.door-tile\.is-today|\.player|\.stamp|\.pagehead|nav a)$/;
+  for (const r of rulesMatching(/var\(--bw-strong\)/)) {
+    for (const sel of r.selector.split(',').map((x) => x.trim())) assert.match(sel, owners, `--bw-strong on ${sel}`);
+  }
 });
-test('dashed and dotted lines are rare', () => assert.ok(count(/\b(dashed|dotted)\b/g) <= 6, `${count(/\b(dashed|dotted)\b/g)} uses`));
-test('the left stripe belongs to the coach', () => {
-  const stripes = rulesMatching(/border-left:\s*6px|border-left:[^;]*var\(--stripe\)/);
-  assert.deepEqual(stripes.map((r) => r.selector), ['.coach']);
+test('dashed and dotted lines are rare and only where meant', () => {
+  assert.ok(count(/\b(dashed|dotted)\b/g) <= 6, `${count(/\b(dashed|dotted)\b/g)} uses`);
+  // Missed door, missed key, locked badge, paused player.
+  const owners = /^(\.door-tile\.is-missed|\.key\.is-missed|\.badge|\.player\.is-paused)$/;
+  for (const r of rulesMatching(/\b(dashed|dotted)\b/)) {
+    for (const sel of r.selector.split(',').map((x) => x.trim())) assert.match(sel, owners, `dashed on ${sel}`);
+  }
+});
+test('the stripe belongs to the coach', () => {
+  const stripes = decls.filter((d) => /^border-(left|right|inline-start|inline-end)(-width)?$/.test(d.prop) && /var\(--(stripe|bw-strong)\)/.test(d.value));
+  assert.deepEqual(stripes.map((d) => d.selector), ['.coach']);
+  assert.ok(decls.every((d) => !/^border-(left|right|inline-start|inline-end)/.test(d.prop) || !/\b6px\b/.test(d.value)));
 });
 test('spacing uses the scale', () => assert.ok(count(/var\(--space-/g) >= 60, `${count(/var\(--space-/g)} uses`));
+test('no bare length in padding, margin or gap', () => {
+  // Genuine optical exceptions, by selector: em-relative nudges that follow the glyph size, a
+  // negative pull for the "next door" arrow, and the visually-hidden clip technique.
+  const optical = new Set(['code', '.sr-only', '.hero .count', 'a.nextdoor::after', '.bignum small', '.pl-side.is-flash', '.timer']);
+  const bad = [];
+  for (const d of decls) {
+    if (!/^(padding|margin)(-[a-z-]+)?$|^(row-|column-)?gap$/.test(d.prop) || optical.has(d.selector)) continue;
+    let v = d.value;
+    for (let i = 0; i < 4; i++) v = v.replace(/(clamp|calc|max|min|env|var)\([^()]*\)/g, '');
+    if (/\d(\.\d+)?(rem|px|em)/.test(v)) bad.push(`${d.selector}: ${d.prop}: ${d.value}`);
+  }
+  assert.deepEqual(bad, []);
+});
