@@ -703,6 +703,63 @@ check('howto-keeps-focus-loaded', { viewports: ['desk'], state: 'busy', demos: t
   assert.ok(await page.evaluate(() => document.activeElement?.matches('.howto-credit a')), 'focus moved when fresh data redrew the sheet');
 });
 
+// ---------- Task 8: bottom tab bar on phones ----------
+
+// Phone: the four links are a bar fixed to the bottom edge, one quarter of the width each; desk keeps the top nav.
+check('tabbar-phone', { viewports: ['short', 'phone', [320, 568], [360, 640], [699, 800]], state: 'busy', route: 'today' },
+  async (page, vp) => {
+    const r = await page.evaluate(() => {
+      const n = document.querySelector('.top nav').getBoundingClientRect();
+      const links = [...document.querySelectorAll('.top nav a')].map((a) => { const b = a.getBoundingClientRect(); return { w: b.width, h: b.height, cur: a.getAttribute('aria-current'), clipped: a.scrollWidth > a.clientWidth }; });
+      const brand = document.querySelector('.top .brand').getBoundingClientRect();
+      const g = document.createElement('div'); g.style.cssText = 'position:fixed;inset:0;visibility:hidden'; document.body.append(g);
+      const cw = g.getBoundingClientRect().width; g.remove();
+      return { n: { t: n.top, b: n.bottom, l: n.left, w: n.width }, links, cw, brandBottom: brand.bottom, tabbar: getComputedStyle(document.documentElement).getPropertyValue('--tabbar-h').trim() };
+    });
+    assert.ok(Math.abs(r.n.b - vp.h) <= 1, `nav bottom ${r.n.b}, viewport ${vp.h}`);
+    assert.equal(r.links.length, 4);
+    for (const l of r.links) {
+      assert.ok(l.h >= 48, `a tab is ${l.h}px tall`);
+      assert.ok(Math.abs(l.w - r.cw / 4) <= 1, `a tab is ${l.w}px wide, a quarter is ${r.cw / 4}`);
+    }
+    assert.equal(r.links.filter((l) => l.cur === 'page').length, 1, 'exactly one tab is the current page');
+    assert.ok(r.n.t > r.brandBottom, 'the bar overlaps the brand row');
+    assert.ok(r.links.every((l) => !l.clipped), `a tab label is wider than its tab: ${JSON.stringify(r.links)}`);
+  });
+
+check('tabbar-desk', { viewports: ['desk', [700, 800], [844, 390]], state: 'busy', route: 'today' },
+  async (page) => {
+    const n = await box(page, '.top nav');
+    assert.ok(n && n.y < 100, `top nav is at y ${n && n.y}`);
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--tabbar-h').trim()), '0px');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).paddingBottom), '0px');
+  });
+
+// Every page: scrolled to the end, the footer ends above the bar; so does a toast.
+check('tabbar-clear', { viewports: ['phone', [320, 568]], state: 'busy', route: ['today', 'calendar', 'day/8', 'progress', 'settings'] },
+  async (page, vp) => {
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    await settle(page);
+    const r = await page.evaluate(() => ({ f: document.querySelector('footer').getBoundingClientRect().bottom, n: document.querySelector('.top nav').getBoundingClientRect().top, y: scrollY, max: document.documentElement.scrollHeight - innerHeight }));
+    assert.ok(Math.abs(r.y - r.max) <= 1, 'did not reach the end of the page');
+    assert.ok(r.f <= r.n + 1, `footer bottom ${r.f} is under the bar (top ${r.n})`);
+    if (vp.route === 'today') {
+      await page.locator('button.swap:not([aria-disabled="true"])').first().click();
+      await page.waitForFunction(() => document.querySelector('#toast')?.textContent.trim());
+      await settle(page);
+      const t = await page.evaluate(() => ({ b: document.querySelector('#toast').getBoundingClientRect().bottom, n: document.querySelector('.top nav').getBoundingClientRect().top }));
+      assert.ok(t.b <= t.n + 1, `toast bottom ${t.b} is under the bar (top ${t.n})`);
+    }
+  });
+
+// The workout hides the bar (the header is hidden with it), and the in-player toast rule still wins.
+check('tabbar-hidden-in-player', { viewports: ['phone', 'short'], state: 'busy', demos: true },
+  async (page) => {
+    await startWorkout(page);
+    assert.equal(await box(page, '.top nav'), null, 'the tab bar is visible in the player');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).paddingBottom), '0px', 'the body still reserves room for the bar');
+  });
+
 // ---------- Task 3: display font and type scale ----------
 
 // No rendered text is smaller than 11px: every element with its own visible text, and every ::before
