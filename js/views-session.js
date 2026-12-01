@@ -7,7 +7,7 @@ import { buildTimeline } from './plan.js';
 import { streak, ranks, totals, badges } from './progress.js';
 import {
   esc, pad2, clock, plural, total, inRange, clampDay, dateOf, dayPlanFor, isTest,
-  rankTitle, page, coachLine, shortDate, allDone,
+  rankTitle, page, coachLine, shortDate, allDone, signInForms,
 } from './views.js';
 
 // ---------- shared model (also used by app.js for in-place updates) ----------
@@ -232,6 +232,18 @@ function benchForm(ctx, n) {
       <button type="submit" class="btn">Save results</button>${msg}</form></section>`;
 }
 
+// An invited visitor who is signed out: the coach asks them to sign in to join the inviter's board.
+function invitePrompt(ctx) {
+  const c = ctx.ui && ctx.ui.cloud;
+  if (!c || c.mode !== 'signed-out' || !c.ready || !c.pendingInvite) return '';
+  const msg = ctx.ui.cloudMsg && ctx.ui.cloudMsg.error ? `<p class="form-msg is-error" role="alert">${esc(ctx.ui.cloudMsg.text)}</p>` : '';
+  const body = `<h2 class="sr-only" id="cloud-h">Sign in</h2>
+    ${coachLine(`Sign in to show up on ${c.pendingInviteName || 'your friend'}’s board.`, 'coach-compact')}
+    ${signInForms(ctx)}${msg}`;
+  return `<section class="invite-prompt stack" aria-labelledby="cloud-h"${ctx.ui.cloudBusy ? ' aria-busy="true"' : ''}>${
+    ctx.ui.cloudBusy ? body.replace(/<button /g, '<button aria-disabled="true" ') : body}</section>`;
+}
+
 export function done(ctx) {
   const n = resultDay(ctx);
   const rec = ctx.state.days[n];
@@ -265,6 +277,7 @@ export function done(ctx) {
       <div><dt>Rank</dt><dd class="recap-rank">${esc(rankTitle(ctx))}</dd></div>
     </dl>
     ${extra}
+    ${invitePrompt(ctx)}
     ${awardsBlock(fresh)}
     <dl class="facts"><div class="facts-wide"><dt>Swaps used</dt><dd>${esc(swaps)}</dd></div></dl>
     <section class="notes" aria-labelledby="notes-h"><h2 class="section-title" id="notes-h">Notes</h2>

@@ -301,6 +301,9 @@ legend{padding:0;margin-bottom:.75rem;font-weight:700}
 .prose>*+*{margin-top:1rem}
 .prose h2{font-size:1.7rem;font-style:italic;color:var(--pine);margin-top:2rem}
 .prose ul{padding-left:1.2rem;margin-bottom:0}
+.joinview h1{font-size:clamp(2.6rem,11vw,5.5rem);line-height:.92}
+.join-streak{font-size:1.2rem}
+.invite-prompt{border-top:2px solid var(--pine);border-bottom:2px solid var(--pine);padding:1.2rem 0}
 .file{position:relative;overflow:hidden}
 .file input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
 .file:focus-within{outline:3px solid var(--focus);outline-offset:4px}

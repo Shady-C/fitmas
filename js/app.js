@@ -7,7 +7,7 @@ import {
   stashBeforeImport, readBeforeImport, clearBeforeImport, undoImportAvailable, snoozeUntil, setBenchmarks,
   resetState, mergeStates,
 } from './store.js';
-import { createCloud } from './cloud.js';
+import { createCloud, joinStart } from './cloud.js';
 import { toISODate, dayStatus, completeDay, dateChangeNeedsConfirm } from './progress.js';
 import { createSession, createCues, wakeLock, planStart, freshStartedOn, MAX_TICK_GAP_MS } from './player.js';
 import { drawStory, storyBlob } from './story.js';
@@ -19,7 +19,7 @@ import {
 const main = document.querySelector('main');
 const toastEl = document.querySelector('#toast');
 const ROUTES = ['today', 'calendar', 'day', 'player', 'done', 'story', 'progress', 'settings'];
-const NAV_FOR = { day: 'calendar', done: 'today', story: 'today', player: 'today', privacy: 'settings' };
+const NAV_FOR = { day: 'calendar', done: 'today', story: 'today', player: 'today', privacy: 'settings', join: 'today' };
 
 // ---------- "now", with ?debug&date=YYYY-MM-DD override ----------
 
@@ -127,7 +127,7 @@ function toast(text, ms = 4500) {
 
 function route() {
   const [name, param = null] = location.hash.replace(/^#\/?/, '').split('/');
-  const known = ROUTES.includes(name) || (name === 'privacy' && cloud.status().mode !== 'off');
+  const known = ROUTES.includes(name) || ((name === 'privacy' || name === 'join') && cloud.status().mode !== 'off');
   return known ? { name, param } : { name: 'today', param: null };
 }
 
@@ -158,6 +158,7 @@ function render({ focus = false, keepFocus = false } = {}) {
   // The player is the whole screen: no site header, nav or footer (it has its own top line).
   document.body.classList.toggle('is-playing', name === 'player' && !!live);
   if (name === 'settings') extra = { undoImport: undoState() };
+  if (name === 'join') extra = { invite: inviteFor(param) };
   const key = keepFocus ? focusKey() : null;
   pendingRender = false;
   let html;
@@ -803,6 +804,7 @@ let cloudBusy = false; // one account call at a time: others are ignored until i
 function cloudRun(fn, okMsg = '', extra = {}, { form = null, then = null } = {}) {
   if (cloudBusy) return;
   cloudBusy = true;
+  const home = route().name; // Settings, or the Done screen's invite prompt
   const section = main.querySelector('#cloud-h')?.parentElement;
   if (section) {
     section.setAttribute('aria-busy', 'true');
@@ -811,16 +813,16 @@ function cloudRun(fn, okMsg = '', extra = {}, { form = null, then = null } = {})
   let ok = false;
   Promise.resolve().then(fn).then(() => {
     ok = true;
-    if (route().name !== 'settings') return;
+    if (route().name !== home) return;
     ui = { ...ui, ...extra, cloudMsg: null };
     if (okMsg) toast(okMsg);
   }, (err) => {
-    if (route().name !== 'settings') return;
+    if (route().name !== home) return;
     const text = String((err && err.message) || 'Something went wrong').replace(/\.+$/, '');
     ui = { ...ui, cloudMsg: { text: `${text}.`, error: true } };
   }).finally(() => {
     cloudBusy = false;
-    if (route().name !== 'settings') return;
+    if (route().name !== home) return;
     if (formBusy(form)) { pendingRender = true; return; }
     render({ keepFocus: true });
     if (ok && then) main.querySelector(then)?.focus();
@@ -838,6 +840,49 @@ function copyInvite() {
   };
   if (!link) return;
   try { navigator.clipboard.writeText(link).then(() => toast('Invite link copied'), fallback); } catch { fallback(); }
+}
+
+// ---------- invites (#join/<code>) ----------
+
+const INVITE_CODE = /^[A-Za-z0-9_-]{10,32}$/;
+let invite = null; // the #join page's invite: { code, loading } then { code, name, streak, daysDone } | { code, unknown } | { code, offline }
+
+// The code is remembered at once (before any sign-in completes), so a magic link that comes back
+// to #join/<code>, even in another browser, still gets the invite accepted. Malformed: no network.
+function inviteFor(code) {
+  if (!INVITE_CODE.test(code || '')) return { code: '', unknown: true };
+  if (invite && invite.code === code) return invite.loading ? null : invite;
+  invite = { code, loading: true };
+  cloud.rememberInvite(code);
+  cloud.invitePreview(code).then((row) => {
+    invite = row ? { code, name: row.display_name, streak: row.current_streak, daysDone: row.days_done } : { code, unknown: true };
+    if (row) cloud.rememberInvite(code, row.display_name); else cloud.forgetInvite(code);
+  }, () => { invite = { code, offline: true }; }).finally(() => {
+    const r = route();
+    if (r.name === 'join' && r.param === code) refreshQuietly();
+  });
+  return null;
+}
+
+// "I'm in": a device with no progress starts today (joinStart). Signed in: accept now, in the
+// background (a failure leaves the code for the next sync). Your own code: accept_invite says false.
+function joinIn() {
+  const { name, param } = route();
+  if (name !== 'join') return;
+  const inv = invite && invite.code === param && !invite.loading ? invite : null;
+  const next = joinStart(PROGRAM, state, now());
+  if (next !== state) {
+    state = next;
+    persist();
+  }
+  if (INVITE_CODE.test(param || '') && !(inv && inv.unknown)) {
+    const who = inv && inv.name;
+    cloud.rememberInvite(param, who);
+    if (cloud.status().user) {
+      cloud.acceptInvite(param).then((ok) => { if (ok) toast(`You’re on ${who || 'your friend'}’s board.`); }, () => {});
+    }
+  }
+  go('today');
 }
 
 const CLOUD_FORMS = {
@@ -895,6 +940,7 @@ const ACTIONS = {
   ...PLAYER_ACTIONS,
   'story-download': downloadStory,
   'story-share': shareStory,
+  'join-in': joinIn,
   start: (el) => startSession(Number(el.dataset.day), false),
   'start-replace': (el) => startSession(Number(el.dataset.day), false, true),
   'start-cancel': () => {
@@ -1101,7 +1147,8 @@ function cloudDirty() {
 
 function cloudView() {
   const st = cloud.status();
-  return st.mode === 'off' ? null : { ...st, inviteLink: cloud.inviteLink(), pendingInvite: cloud.pendingInvite() };
+  return st.mode === 'off' ? null : { ...st, inviteLink: cloud.inviteLink(), pendingInvite: cloud.pendingInvite(),
+    pendingInviteName: cloud.pendingInviteName() };
 }
 
 // 'merge': fold the synced copy into this tab's (edits made while the sync was out survive);

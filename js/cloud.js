@@ -7,6 +7,7 @@
 import { KEY, defaultState, migrate, setAside } from './store.js';
 import { ownerCheck, syncOnce, SyncConflict } from './sync.js';
 import { crewStats, rankCrew } from './crew.js';
+import { toISODate, dateChangeNeedsConfirm } from './progress.js';
 
 export const CLOUD_KEY = 'fitmas.cloud.v1';
 export const SUPABASE_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
@@ -59,6 +60,16 @@ export function statusText(status, now = new Date()) {
   }
 }
 
+// "I'm in" on an invite: a device with no progress (no finished day, no started workout, no Day 1
+// picked) starts today, so today is the visitor's own Day 1. Stamped like a Day 1 move so it wins
+// merges. Anything else keeps its start date. Returns the same object when nothing changes.
+export function joinStart(program, state, now) {
+  if (state.startDate || dateChangeNeedsConfirm(program, state)) return state;
+  return { ...state, startDate: toISODate(now), planAt: now.toISOString(), session: null };
+}
+
+const cleanName = (name) => String(name ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, NAME_MAX).trim();
+
 const unwrap = ({ data, error }) => {
   if (error) throw Object.assign(new Error(error.message || 'Cloud request failed'), { cause: error });
   return data;
@@ -84,9 +95,9 @@ export function createCloud({
   let linkElsewhere = false; // a sign-in link was opened in a browser that did not ask for it
 
   // ---------- local meta, shared by this device's tabs ----------
-  // { rev, dirty, lastSyncAt, pendingInvite, lastEmail, stats }. Always re-read before use, and
+  // { rev, dirty, lastSyncAt, pendingInvite, inviteName, lastEmail, stats }. Always re-read before use, and
   // written field by field, so one tab never clobbers what another tab just stored.
-  const blank = () => ({ rev: null, dirty: false, lastSyncAt: null, pendingInvite: null, lastEmail: null, stats: null });
+  const blank = () => ({ rev: null, dirty: false, lastSyncAt: null, pendingInvite: null, inviteName: null, lastEmail: null, stats: null });
   const str = (v) => (typeof v === 'string' && v ? v : null);
   let memMeta = blank(); // used when storage is unavailable
   function readMeta() {
@@ -99,6 +110,7 @@ export function createCloud({
         dirty: raw.dirty === true,
         lastSyncAt: str(raw.lastSyncAt),
         pendingInvite: str(raw.pendingInvite),
+        inviteName: str(raw.inviteName),
         lastEmail: str(raw.lastEmail),
         stats: str(raw.stats),
       } : blank();
@@ -120,7 +132,7 @@ export function createCloud({
     return s;
   }
   function emit() {
-    const shown = JSON.stringify([status(), profile && profile.invite_code, readMeta().pendingInvite]);
+    const shown = JSON.stringify([status(), profile && profile.invite_code, readMeta().pendingInvite, readMeta().inviteName]);
     if (shown === lastShown) return;
     lastShown = shown;
     for (const fn of listeners) { try { fn(status()); } catch { /* a listener never breaks sync */ } }
@@ -187,7 +199,7 @@ export function createCloud({
     if (!code || !user) return;
     try {
       unwrap(await client.rpc('accept_invite', { code }));
-      if (readMeta().pendingInvite === code) setMeta({ pendingInvite: null });
+      if (readMeta().pendingInvite === code) setMeta({ pendingInvite: null, inviteName: null });
       emit();
     } catch { /* kept for the next sign-in or sync */ }
   }
@@ -353,7 +365,8 @@ export function createCloud({
     await dropSession();
     // The progress stays on this device, no longer tied to the deleted account.
     setState({ ...getState(), cloudOwner: null }, { mode: 'set' });
-    setMeta({ ...blank(), pendingInvite: readMeta().pendingInvite });
+    const { pendingInvite, inviteName } = readMeta();
+    setMeta({ ...blank(), pendingInvite, inviteName });
     setMode('signed-out');
   }
 
@@ -364,7 +377,7 @@ export function createCloud({
   };
 
   async function setDisplayName(name) {
-    const clean = String(name ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, NAME_MAX).trim();
+    const clean = cleanName(name);
     if (!clean) throw new Error('Enter a name');
     const c = await signedInClient();
     unwrap(await c.from('profiles').update({ display_name: clean }).eq('user_id', user.id));
@@ -394,13 +407,23 @@ export function createCloud({
   async function acceptInvite(code) {
     const c = await signedInClient();
     const ok = unwrap(await c.rpc('accept_invite', { code }));
-    if (readMeta().pendingInvite === code) { setMeta({ pendingInvite: null }); emit(); }
+    if (readMeta().pendingInvite === code) { setMeta({ pendingInvite: null, inviteName: null }); emit(); }
     return ok === true;
   }
 
-  function rememberInvite(code) {
+  // name: the inviter's display name from invite_preview, kept so the Done screen can say whose
+  // board the visitor joins. Re-remembering the same code without a name keeps the stored one.
+  function rememberInvite(code, name) {
     if (!on || typeof code !== 'string' || !code) return;
-    setMeta({ pendingInvite: code });
+    const m = readMeta();
+    const given = cleanName(name) || null;
+    setMeta({ pendingInvite: code, inviteName: given || (m.pendingInvite === code ? m.inviteName : null) });
+    emit();
+  }
+
+  function forgetInvite(code) {
+    if (!on || readMeta().pendingInvite !== code) return;
+    setMeta({ pendingInvite: null, inviteName: null });
     emit();
   }
 
@@ -450,7 +473,9 @@ export function createCloud({
     invitePreview,
     acceptInvite,
     rememberInvite,
+    forgetInvite,
     pendingInvite: () => (on ? readMeta().pendingInvite : null),
+    pendingInviteName: () => (on ? readMeta().inviteName : null),
     board,
     nudge,
     removeFriend,

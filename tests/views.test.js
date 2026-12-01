@@ -668,7 +668,7 @@ test('every view renders cleanly with cloud on, in each sign-in state', () => {
     const state = make();
     const plan = buildPlan(P, state.seed);
     for (const cloud of states) {
-      for (const [name, param] of [...ROUTES, ['privacy']]) {
+      for (const [name, param] of [...ROUTES, ['privacy'], ['join', 'inviteAnn01']]) {
         for (const extra of [{}, { cloudSent: true, cloudDeleteArmed: true, cloudForgetArmed: true, cloudBusy: true, cloudMsg: { text: 'No.', error: true } }]) {
           const ctx = views.makeCtx({ program: P, state, now: NOW_C, param: param ?? null, plan, ui: { ...extra, cloud } });
           const html = views[name](ctx);
@@ -679,5 +679,63 @@ test('every view renders cleanly with cloud on, in each sign-in state', () => {
         }
       }
     }
+  }
+});
+
+// ---------- invites ----------
+
+const joinWith = (invite, cloud = cloudUi({ mode: 'signed-out', user: null, inviteLink: '' })) => views.join(views.makeCtx({
+  program: P, state: defaultState(P, 9), now: NOW_C, param: 'inviteAnn01', ui: { invite, cloud },
+}));
+
+test('join page names the inviter and their streak, and offers I\'m in', () => {
+  const html = joinWith({ code: 'inviteAnn01', name: 'Ann', streak: 3, daysDone: 4 });
+  assert.match(html, /<h1[^>]*>Ann invited you to Fitmas/);
+  assert.match(html, /Ann is on a 3-day streak/);
+  assert.match(html, /<button[^>]*data-act="join-in"[^>]*>I&#39;m in<\/button>|<button[^>]*data-act="join-in"[^>]*>I’m in<\/button>/);
+  assert.match(joinWith({ code: 'inviteAnn01', name: 'Ann', streak: 1, daysDone: 1 }), /Ann is on a 1-day streak/);
+  const zero = joinWith({ code: 'inviteAnn01', name: 'Ann', streak: 0, daysDone: 0 });
+  assert.ok(!/0-day|0 days? streak/.test(zero), zero);
+  assert.match(zero, /Ann is just getting started/);
+  const evil = joinWith({ code: 'inviteAnn01', name: '<img src=x onerror=alert(1)>', streak: 2, daysDone: 2 });
+  assert.ok(!evil.includes('<img src=x'), 'name escaped');
+  assert.match(evil, /&lt;img src=x onerror=alert\(1\)&gt; invited you/);
+});
+
+test('join page for an unknown code is friendly and still offers to start', () => {
+  const html = joinWith({ code: 'inviteAnn01', unknown: true });
+  assert.match(html, /<h1/);
+  assert.match(html, /data-act="join-in"[^>]*>Start Fitmas</);
+  assert.ok(!html.includes('invited you to'), html);
+  assert.match(html, /no longer works|doesn&#39;t work|does not work/);
+});
+
+test('join page while loading or offline never claims the code is unknown, and still offers I\'m in', () => {
+  for (const invite of [null, { code: 'inviteAnn01', offline: true }]) {
+    const html = joinWith(invite);
+    assert.match(html, /<h1/);
+    assert.match(html, /data-act="join-in"/);
+    assert.ok(!/no longer works|does not work/.test(html), html);
+    assert.ok(!html.match(BAD), html);
+  }
+  assert.match(joinWith(null), /aria-busy="true"/);
+});
+
+test('done screen asks to sign in to show up on the inviter\'s board only when signed out with a pending invite', () => {
+  const state = busyState();
+  const doneWith = (cloud, extra = {}) => views.done(views.makeCtx({ program: P, state, now: at('2026-12-06'), param: '6', ui: { cloud, ...extra } }));
+  const out = cloudUi({ mode: 'signed-out', user: null, at: null, inviteLink: '', pendingInvite: 'inviteBob01', pendingInviteName: 'Bob' });
+  const html = doneWith(out);
+  assert.match(html, /Sign in to show up on Bob(&#39;|’)s board/);
+  assert.match(html, /<form[^>]*data-act="cloud-email"[\s\S]*?name="email"/);
+  assert.match(html, /data-act="cloud-google"/);
+  assert.match(doneWith(out, { cloudSent: true }), /data-act="cloud-code"/);
+  const evil = doneWith({ ...out, pendingInviteName: '<b>x</b>' });
+  assert.ok(!evil.includes('<b>x</b>'));
+  assert.match(doneWith({ ...out, pendingInviteName: null }), /Sign in to show up on your friend(&#39;|’)s board/);
+  for (const c of [null, { ...out, pendingInvite: null }, cloudUi({ pendingInvite: 'inviteBob01', pendingInviteName: 'Bob' }),
+    { ...out, mode: 'offline' }, { ...out, ready: false }]) {
+    const h = doneWith(c);
+    assert.ok(!h.includes('show up on') && !h.includes('cloud-email'), JSON.stringify(c));
   }
 });

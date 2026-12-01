@@ -624,6 +624,18 @@ function codeForm(c) {
     <button type="submit" class="btn">Sign in with code</button></form>`;
 }
 
+// Email link (then the 6-digit code), and Google. Also on the Done screen for invited visitors.
+export function signInForms(ctx) {
+  const c = ctx.ui.cloud;
+  const sent = ctx.ui.cloudSent ? '<p class="form-msg is-ok" role="status">Check your email for a sign-in link.</p>' : '';
+  const elsewhere = c.linkElsewhere
+    ? '<p class="form-msg is-error" role="alert">That link was opened in a different browser. Open it in the browser where you asked for it, or enter the code from the email.</p>' : '';
+  return `<form class="controls" data-act="cloud-email"><label class="field grow"><span>Email</span><input type="email" name="email" autocomplete="email" value="${esc(c.lastEmail || '')}" required></label>
+        <button type="submit" class="btn">Email me a link</button></form>
+      ${sent}${elsewhere}${ctx.ui.cloudSent || c.linkElsewhere ? codeForm(c) : ''}
+      <div class="controls"><button type="button" class="btn outline" data-act="cloud-google">Continue with Google</button></div>`;
+}
+
 function cloudSection(ctx) {
   const c = ctx.ui.cloud;
   const ui = ctx.ui;
@@ -636,14 +648,8 @@ function cloudSection(ctx) {
       <div class="controls"><button type="button" class="btn" data-act="cloud-set-aside">Set it aside and load mine</button>
       <button type="button" class="btn outline" data-act="cloud-signout">Sign out</button></div></div>`;
   } else if (!c.user) {
-    const sent = ui.cloudSent ? '<p class="form-msg is-ok" role="status">Check your email for a sign-in link.</p>' : '';
-    const elsewhere = c.linkElsewhere
-      ? '<p class="form-msg is-error" role="alert">That link was opened in a different browser. Open it in the browser where you asked for it, or enter the code from the email.</p>' : '';
     body = `<p>Sign in to keep your progress on all your devices and see your friends' streaks. Optional: Fitmas works without an account.</p>
-      <form class="controls" data-act="cloud-email"><label class="field grow"><span>Email</span><input type="email" name="email" autocomplete="email" value="${esc(c.lastEmail || '')}" required></label>
-        <button type="submit" class="btn">Email me a link</button></form>
-      ${sent}${elsewhere}${ui.cloudSent || c.linkElsewhere ? codeForm(c) : ''}
-      <div class="controls"><button type="button" class="btn outline" data-act="cloud-google">Continue with Google</button></div>`;
+      ${signInForms(ctx)}`;
   } else {
     const u = c.user;
     const name = String(u.name || '').trim();
@@ -788,6 +794,38 @@ export function privacy(ctx) {
         <li>GitHub Pages hosts ${t}, a static website.</li></ul>
       <p><a class="btn outline" href="#settings">Back to Settings</a></p>
     </div>`, 'privacyview');
+}
+
+// ---------- invite (#join/<code>, route only when PROGRAM.cloud is set) ----------
+// ui.invite: null while loading, { code, name, streak, daysDone }, { code, unknown: true } or
+// { code, offline: true } (the preview could not be fetched: say nothing about the code).
+
+export function join(ctx) {
+  const inv = ctx.ui.invite || null;
+  const t = esc(ctx.program.title);
+  const btn = (label) => `<button type="button" class="btn" data-act="join-in">${label}</button>`;
+  const pitch = `<p>${esc(Cap(countWord(total(ctx))))} days of home workouts, ${esc(countWord(Math.round(daySeconds(ctx.program, 1).total / 60)))} minutes each. No account needed: your progress stays on this device unless you sign in.</p>`;
+  let body;
+  if (inv && inv.unknown) {
+    body = `<p class="kicker">${t} · Invite</p><h1>This invite link no longer works.</h1>
+      <p>It may have been replaced by a newer link. Ask your friend for a fresh one, or start on your own now.</p>
+      ${pitch}<div class="controls">${btn(`Start ${t}`)}</div>`;
+  } else if (inv && inv.name) {
+    const name = esc(inv.name);
+    const s = Number(inv.streak) || 0;
+    const line = s >= 1 ? `${name} is on a ${s}-day streak.` : `${name} is just getting started.`;
+    const done = Number(inv.daysDone) || 0;
+    body = `<p class="kicker">${t} · Invite</p><h1>${name} invited you to ${t}.</h1>
+      <p class="join-streak"><b>${line}</b>${done ? ` <span class="muted">${plural(done, 'day')} done.</span>` : ''}</p>
+      ${pitch}<div class="controls">${btn('I’m in')}</div>
+      <p class="fine">Today is your Day 1, unless you already started. Sign in later to show up on ${name}’s board.</p>`;
+  } else {
+    const loading = !inv;
+    body = `<p class="kicker">${t} · Invite</p><h1>You’re invited to ${t}.</h1>
+      <p${loading ? ' role="status"' : ''}>${loading ? 'Opening your invite…' : 'The invite details could not load right now. You can still join.'}</p>
+      ${pitch}<div class="controls">${btn('I’m in')}</div>`;
+  }
+  return page(`<div class="narrow stack joinview"${!inv ? ' aria-busy="true"' : ''}>${body}</div>`, 'joinpage');
 }
 
 // ---------- player, done, story ----------

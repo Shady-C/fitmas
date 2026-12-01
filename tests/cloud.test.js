@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PROGRAM } from '../js/program.js';
 import { KEY, defaultState, mergeStates, save, peek } from '../js/store.js';
-import { createCloud, statusText, CLOUD_KEY } from '../js/cloud.js';
+import { createCloud, statusText, CLOUD_KEY, joinStart } from '../js/cloud.js';
 
 const CFG = { ...PROGRAM, cloud: { url: 'https://proj.supabase.test', anonKey: 'anon-key' } };
 const NOW = new Date('2026-12-05T12:00:00.000Z');
@@ -545,4 +545,79 @@ test('a sign-in link opened in another browser is flagged and its code stripped'
   await k.cloud.syncNow();
   assert.equal(k.cloud.status().linkElsewhere, false);
   assert.deepEqual(none, []);
+});
+
+// ---------- invites (#join/<code>) ----------
+
+test('join-in on a device with no progress makes today Day 1; progress or a chosen Day 1 keeps it', () => {
+  const now = new Date(2026, 11, 9, 23, 30); // local late evening: the local date, not UTC's
+  const fresh = defaultState(PROGRAM, 5);
+  const joined = joinStart(PROGRAM, fresh, now);
+  assert.equal(joined.startDate, '2026-12-09');
+  assert.equal(joined.planAt, now.toISOString());
+  assert.equal(fresh.startDate, null, 'the input is not changed');
+  const done = withDays(5, [1], { startDate: null });
+  assert.equal(joinStart(PROGRAM, done, now), done);
+  const chosen = { ...defaultState(PROGRAM, 5), startDate: '2026-12-03' };
+  assert.equal(joinStart(PROGRAM, chosen, now), chosen);
+  const started = { ...defaultState(PROGRAM, 5), session: { day: 1, index: 2, remaining: 10, startedOn: '2026-12-01', practice: false } };
+  assert.equal(joinStart(PROGRAM, started, now), started);
+});
+
+test('a remembered invite keeps the inviter name until it is accepted, replaced or forgotten', async () => {
+  const client = stubClient({ session: null });
+  const h = harness({ client });
+  h.cloud.rememberInvite('inviteBob01');
+  assert.equal(h.cloud.pendingInviteName(), null);
+  h.cloud.rememberInvite('inviteBob01', `  Bob\u0007 ${'y'.repeat(40)}`);
+  assert.equal(h.cloud.pendingInviteName(), `Bob ${'y'.repeat(26)}`);
+  h.cloud.rememberInvite('inviteBob01'); // the page is opened again: the name stays
+  assert.equal(meta(h).inviteName, `Bob ${'y'.repeat(26)}`);
+  h.cloud.rememberInvite('inviteCy001'); // another invite: the old name goes
+  assert.equal(h.cloud.pendingInviteName(), null);
+  h.cloud.rememberInvite('inviteCy001', 'Cy');
+  h.cloud.forgetInvite('inviteOther');
+  assert.equal(h.cloud.pendingInvite(), 'inviteCy001');
+  h.cloud.forgetInvite('inviteCy001');
+  assert.equal(h.cloud.pendingInvite(), null);
+  assert.equal(h.cloud.pendingInviteName(), null);
+  const off = harness({ program: PROGRAM });
+  off.cloud.rememberInvite('inviteBob01', 'Bob');
+  assert.equal(off.cloud.pendingInvite(), null);
+  assert.equal(off.cloud.pendingInviteName(), null);
+});
+
+test('the stored invite is accepted on sign-in by code, and cleared with its name', async () => {
+  const client = stubClient({ session: null, progress: null });
+  const h = harness({ client });
+  h.cloud.rememberInvite('inviteBob01', 'Bob');
+  await h.cloud.syncNow();
+  await h.cloud.verifyEmailCode('a@example.test', '123456');
+  await tick();
+  assert.deepEqual(rpcCalls(h, 'accept_invite').map((c) => c[2].code), ['inviteBob01']);
+  assert.equal(h.cloud.pendingInvite(), null);
+  assert.equal(h.cloud.pendingInviteName(), null);
+});
+
+test('redirect keeps the invite code', async () => {
+  const client = stubClient({ session: null });
+  const h = harness({ client });
+  h.cloud.rememberInvite('inviteBob01', 'Bob');
+  await h.cloud.signInEmail('a@example.test'); // the Done-screen and Settings forms pass no hash
+  const otp = client.calls.filter((c) => c[0] === 'otp').at(-1)[1];
+  assert.equal(otp.options.emailRedirectTo, 'https://x.test/fitmas/#join/inviteBob01');
+  await h.cloud.signInEmail('a@example.test', '#join/inviteBob01');
+  assert.equal(client.calls.filter((c) => c[0] === 'otp').at(-1)[1].options.emailRedirectTo, 'https://x.test/fitmas/#join/inviteBob01');
+});
+
+test('accepting your own invite returns false without throwing and clears it', async () => {
+  const client = signedIn({ progress: null });
+  const rpc = client.rpc.bind(client);
+  client.rpc = async (name, args) => (name === 'accept_invite' ? (client.calls.push(['rpc', name, args]), { data: false, error: null }) : rpc(name, args));
+  const h = harness({ client });
+  await h.cloud.syncNow();
+  h.cloud.rememberInvite('inviteAnn01', 'Ann');
+  assert.equal(await h.cloud.acceptInvite('inviteAnn01'), false);
+  assert.equal(h.cloud.pendingInvite(), null);
+  assert.equal(h.cloud.pendingInviteName(), null);
 });
