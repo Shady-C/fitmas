@@ -104,9 +104,10 @@ export function makeCoach(ctx) {
   };
 }
 
-export function makeCtx({ program, state, now, param = null, plan = null, ui = {} }) {
+// demos: null (feature off) or { get, still, bad } for exercise demos (see views-demo.js).
+export function makeCtx({ program, state, now, param = null, plan = null, ui = {}, demos = null }) {
   const ctx = {
-    program, state, now, param, ui,
+    program, state, now, param, ui, demos,
     plan: plan || buildPlan(program, state.seed),
     dayN: dayNumber(startDateOf(program, state), now),
   };
@@ -166,10 +167,14 @@ function blockSeconds(ctx, dp) {
   };
 }
 
-function moveRow(idx, { pattern = '', name, meta = '', right = '' }) {
+// With exercise demos on, the name opens the move's "How to" sheet (ref: see plan.moveByRef).
+function moveRow(idx, { pattern = '', name, meta = '', right = '', ref = null }) {
+  const label = ref
+    ? `<button type="button" class="move-name move-howto" data-act="howto" data-ref="${esc(ref)}">${esc(name)}<span class="sr-only">: how to</span></button>`
+    : `<span class="move-name">${esc(name)}</span>`;
   return `<li class="move"><span class="move-idx" aria-hidden="true">${pad2(idx)}</span>
     <div class="move-main">${pattern ? `<span class="move-pattern">${esc(pattern)}</span>` : ''}
-      <span class="move-name">${esc(name)}</span>${meta ? `<span class="move-meta">${esc(meta)}</span>` : ''}</div>
+      ${label}${meta ? `<span class="move-meta">${esc(meta)}</span>` : ''}</div>
     ${right}</li>`;
 }
 
@@ -198,24 +203,25 @@ function runSheet(ctx, n, mode = 'plain') {
   const head = (title, seconds, note) => `<header class="block-head"><h3>${title}</h3>`
     + `<span class="block-note">${esc(note)}</span><span class="block-time">${clock(seconds)}</span></header>`;
   const secs = (s) => `<span class="move-secs">${clock(s)}</span>`;
+  const ref = (r) => (ctx.demos ? r : null);
   let i = 0;
-  const warm = p.warmup.map((m) => moveRow(++i, { name: m.name, right: secs(m.seconds) })).join('');
+  const warm = p.warmup.map((m, k) => moveRow(++i, { name: m.name, right: secs(m.seconds), ref: ref(`warmup:${k}`) })).join('');
   const strength = dp.strength.map((id, k) => {
     const e = exerciseById(p, id);
     return moveRow(++i, {
       pattern: p.patterns[k].label, name: e.name, meta: e.perSide ? 'Switch sides halfway' : '',
-      right: swapControl(ctx, n, `s${k}`, e.name, mode),
+      right: swapControl(ctx, n, `s${k}`, e.name, mode), ref: ref(`ex:${id}`),
     });
   }).join('');
   const hiit = dp.hiit.map((id, k) => {
     const e = exerciseById(p, id);
     return moveRow(++i, {
       pattern: dp.light ? 'Gentle cardio' : `Interval ${k === 0 ? 'A' : 'B'}`, name: e.name,
-      meta: e.perSide ? 'Switch sides halfway' : '', right: swapControl(ctx, n, `h${k}`, e.name, mode),
+      meta: e.perSide ? 'Switch sides halfway' : '', right: swapControl(ctx, n, `h${k}`, e.name, mode), ref: ref(`ex:${id}`),
     });
   }).join('');
-  const mob = p.mobility.map((m) => moveRow(++i, {
-    name: m.name, meta: m.perSide ? 'Switch sides halfway' : '', right: secs(m.seconds),
+  const mob = p.mobility.map((m, k) => moveRow(++i, {
+    name: m.name, meta: m.perSide ? 'Switch sides halfway' : '', right: secs(m.seconds), ref: ref(`mobility:${k}`),
   })).join('');
   const hiitRounds = p.hiitSlots / dp.hiit.length;
   return `<div class="sheet">

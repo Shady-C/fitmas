@@ -5,6 +5,7 @@
 
 import { buildTimeline } from './plan.js';
 import { streak, ranks, totals, badges } from './progress.js';
+import { demoBand } from './views-demo.js';
 import {
   esc, pad2, clock, plural, total, inRange, clampDay, dateOf, dayPlanFor, isTest,
   rankTitle, page, coachLine, shortDate, allDone,
@@ -183,12 +184,17 @@ export function player(ctx) {
   // One screen, no scrolling: the controls sit at the bottom, the clock takes what is left, and
   // short screens drop the cue and coach line first (css). .pl-flash is the full-player flash on
   // a segment change; app.js toggles it, so it is not a [data-part].
-  const cls = ['player', isRest ? 'is-rest' : 'is-work', `is-${status}`, ui.confirmQuit ? 'is-confirm' : ''].filter(Boolean).join(' ');
+  // Exercise demos (only when ctx.demos is set): the current move's clip at work, the next
+  // move's at rest. data-key lets app.js keep the same <video> while the clip stays the same.
+  const band = ctx.demos ? demoBand(ctx.demos, isRest ? next : seg, { rest: isRest, status }) : null;
+  const demoPart = band ? `<div class="pl-demo" data-part="demo" data-key="${band.key}">${band.html}</div>
+    ` : '';
+  const cls = ['player', isRest ? 'is-rest' : 'is-work', `is-${status}`, ui.confirmQuit ? 'is-confirm' : '', band && band.has ? 'has-demo' : ''].filter(Boolean).join(' ');
   return `<section class="wrap page playerpage"><div class="${cls}" data-player>
     <i class="pl-flash" aria-hidden="true"></i>
     <div class="pl-top" data-part="top">${top}</div>
     <div class="pl-live" data-part="live" aria-live="polite">${live}</div>
-    <div class="pl-cuebox" data-part="cue">${cue}</div>
+    ${demoPart}<div class="pl-cuebox" data-part="cue">${cue}</div>
     <div class="pl-clock" data-part="clock">${paused}<p class="timer" role="timer" data-timer>${mmss(remaining)}</p></div>
     <div class="pl-nextbox" data-part="next">${nextHtml}</div>
     <div class="pl-coach" data-part="coach">${coachLine(line, 'coach-compact')}</div>
