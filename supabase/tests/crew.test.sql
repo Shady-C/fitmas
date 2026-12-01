@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(80);
+select plan(94);
 
 -- ---------------------------------------------------------------------------
 -- Fixtures. alice < bob < ... in uuid order, so friendships (user_a, user_b) read naturally.
@@ -97,8 +97,17 @@ select ok(
      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public'
       and p.proname in ('invite_preview', 'accept_invite', 'save_progress', 'crew_board', 'send_nudge',
-                        'unseen_nudges', 'regenerate_invite', 'delete_my_account', 'handle_new_user')),
+                        'unseen_nudges', 'regenerate_invite', 'delete_my_account', 'handle_new_user',
+                        'delete_pair_nudges')),
   'every security definer RPC pins search_path');
+
+select ok(
+  exists (select 1 from public.time_zones where name = 'Pacific/Auckland')
+  and exists (select 1 from public.time_zones where name = 'UTC')
+  and exists (select 1 from public.time_zones where name = 'Etc/GMT+12'),
+  'time_zones is seeded with IANA names and UTC');
+select is(public.local_today('XYZ+5'), (now() at time zone 'UTC')::date,
+  'local_today treats a zone outside the allowlist as UTC');
 
 -- ---------------------------------------------------------------------------
 -- Signed out (anon)
@@ -111,6 +120,7 @@ select throws_ok('select * from public.progress', '42501', null, 'anon cannot re
 select throws_ok('select * from public.crew_stats', '42501', null, 'anon cannot read crew_stats');
 select throws_ok('select * from public.friendships', '42501', null, 'anon cannot read friendships');
 select throws_ok('select * from public.nudges', '42501', null, 'anon cannot read nudges');
+select throws_ok('select * from public.time_zones', '42501', null, 'anon cannot read time_zones');
 select throws_ok('select * from public.crew_board()', '42501', null, 'anon cannot call crew_board');
 select throws_ok($$select public.save_progress('{}'::jsonb, null)$$, '42501', null, 'anon cannot call save_progress');
 select throws_ok($$select public.accept_invite('abc')$$, '42501', null, 'anon cannot call accept_invite');
@@ -188,7 +198,14 @@ update public.profiles set display_name = 'Alice' where user_id = auth.uid();
 
 select throws_ok(
   $$update public.crew_stats set tz = 'Mars/Olympus_Mons' where user_id = auth.uid()$$,
-  '23514', null, 'crew_stats rejects an unknown time zone');
+  '23503', null, 'crew_stats rejects an unknown time zone');
+select throws_ok(
+  $$update public.crew_stats set tz = 'XYZ+5' where user_id = auth.uid()$$,
+  '23503', null, 'crew_stats rejects a POSIX tz string outside the allowlist');
+select throws_ok('select * from public.time_zones', '42501', null, 'signed-in user cannot read time_zones');
+select throws_ok(
+  $$insert into public.time_zones (name) values ('XYZ+5')$$,
+  '42501', null, 'signed-in user cannot add time zones');
 select throws_ok(
   $$update public.crew_stats set today_status = 'crushing_it' where user_id = auth.uid()$$,
   '23514', null, 'crew_stats rejects an unknown today_status');
@@ -256,6 +273,21 @@ select throws_ok(
   $$insert into public.nudges (from_user, to_user, voice_line_key, sender_date) values (auth.uid(), '00000000-0000-0000-0000-00000000000b', 'savage:3', current_date + 1)$$,
   '42501', null, 'no direct nudge insert');
 
+-- Flipping your own tz to a zone where the date differs must not buy a second nudge.
+select is(public.send_nudge('00000000-0000-0000-0000-00000000000d', 'savage:2'), true, 'alice nudges dave');
+update public.crew_stats set tz = 'Etc/GMT+12' where user_id = auth.uid();
+select is(public.send_nudge('00000000-0000-0000-0000-00000000000d', 'savage:3'), false,
+  'changing tz to a new local date does not allow a second nudge within 20 hours');
+update public.crew_stats set tz = 'Etc/GMT-14' where user_id = auth.uid();
+reset role;
+-- A nudge to gus 21 hours ago, on alice's previous local day.
+insert into public.nudges (from_user, to_user, voice_line_key, sender_date, created_at) values
+  ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000010', 'savage:0',
+   (now() at time zone 'Etc/GMT-14')::date - 1, now() - interval '21 hours');
+set local role authenticated;
+select is(public.send_nudge('00000000-0000-0000-0000-000000000010', 'savage:1'), true,
+  'a nudge 21 hours after the last one on a new day is allowed');
+
 -- bob -> alice, then bob reads his inbox
 set local request.jwt.claims to '{"sub":"00000000-0000-0000-0000-00000000000b","role":"authenticated"}';
 select is(public.send_nudge('00000000-0000-0000-0000-00000000000a', 'clean:0'), true, 'nudges go both ways');
@@ -318,6 +350,26 @@ select results_eq(
   $$select current_streak, finished from public.crew_board() where display_name = 'Erin'$$,
   $$values (30, true)$$,
   'finished never decays');
+
+-- Removing a friend removes the pair's nudges (alice <-> dave), and only theirs.
+set local request.jwt.claims to '{"sub":"00000000-0000-0000-0000-00000000000d","role":"authenticated"}';
+select is((select count(*)::int from public.nudges), 1, 'dave sees the nudge from alice while friends');
+set local request.jwt.claims to '{"sub":"00000000-0000-0000-0000-00000000000a","role":"authenticated"}';
+delete from public.friendships where user_b = '00000000-0000-0000-0000-00000000000d';
+set local request.jwt.claims to '{"sub":"00000000-0000-0000-0000-00000000000d","role":"authenticated"}';
+select is_empty($$select * from public.nudges$$, 'after removal dave reads no nudges from alice');
+select is_empty($$select * from public.crew_board() where not is_self$$, 'after removal dave''s board has no alice');
+reset role;
+select is(
+  (select count(*)::int from public.nudges
+    where '00000000-0000-0000-0000-00000000000d' in (from_user, to_user)), 0,
+  'removing a friendship deletes the pair''s nudges');
+select is(
+  (select count(*)::int from public.nudges
+    where from_user = '00000000-0000-0000-0000-00000000000a' and to_user = '00000000-0000-0000-0000-00000000000b'), 1,
+  'other pairs keep their nudges');
+set local role authenticated;
+set local request.jwt.claims to '{"sub":"00000000-0000-0000-0000-00000000000a","role":"authenticated"}';
 
 -- ---------------------------------------------------------------------------
 -- regenerate_invite

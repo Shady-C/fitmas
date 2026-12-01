@@ -9,37 +9,29 @@
 -- Helpers (not callable by clients unless noted)
 -- ---------------------------------------------------------------------------
 
--- True when `t` is a time zone Postgres understands (IANA names, 'UTC', ...).
--- Used by a check constraint, so it stays executable by authenticated.
-create function public.is_valid_tz(t text)
-returns boolean
-language plpgsql
-stable
-set search_path = ''
-as $$
-begin
-  if t is null or char_length(t) > 64 then
-    return false;
-  end if;
-  perform pg_catalog.now() at time zone t;
-  return true;
-exception when others then
-  return false;
-end;
-$$;
+-- Known time zones. crew_stats.tz must be one of these: arbitrary POSIX strings
+-- ('XYZ+5') would each be parsed and cached per backend forever, so a client could
+-- pin a lot of memory by writing many distinct ones. Not readable by clients.
+create table public.time_zones (
+  name text primary key
+);
+insert into public.time_zones (name)
+select distinct name from pg_catalog.pg_timezone_names
+union
+select 'UTC';
+alter table public.time_zones enable row level security;
+revoke all on public.time_zones from public, anon, authenticated;
 
--- Today's date in a time zone; UTC when the zone is missing or unknown.
+-- Today's date in a known time zone; UTC when the zone is missing or not in time_zones.
+-- Only allowlisted names ever reach `at time zone`.
 create function public.local_today(tz text)
 returns date
-language plpgsql
+language sql
 stable
 set search_path = ''
 as $$
-begin
-  return (pg_catalog.now() at time zone coalesce(tz, 'UTC'))::date;
-exception when others then
-  return (pg_catalog.now() at time zone 'UTC')::date;
-end;
+  select (pg_catalog.now() at time zone
+          coalesce((select z.name from public.time_zones z where z.name = local_today.tz), 'UTC'))::date
 $$;
 
 -- Random 12-char URL-safe code (72 random bits taken from the random parts of two v4 UUIDs).
@@ -107,7 +99,7 @@ create table public.crew_stats (
   today_status text not null default 'not_started'
     check (today_status in ('done', 'in_progress', 'not_yet', 'not_started')),
   today_at timestamptz,
-  tz text not null default 'UTC' check (public.is_valid_tz(tz)),  -- IANA zone
+  tz text not null default 'UTC' references public.time_zones (name),  -- IANA zone
   updated_at timestamptz not null default now()
 );
 
@@ -187,6 +179,26 @@ create policy nudges_party_select on public.nudges
 create policy nudges_receiver_update on public.nudges
   for update to authenticated
   using (to_user = (select auth.uid())) with check (to_user = (select auth.uid()));
+
+-- Removing a friendship removes the pair's nudges, so neither side keeps
+-- reading the other's nudge history (to_user, seen_at) afterwards.
+create function public.delete_pair_nudges()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  delete from public.nudges n
+  where (n.from_user = old.user_a and n.to_user = old.user_b)
+     or (n.from_user = old.user_b and n.to_user = old.user_a);
+  return null;
+end;
+$$;
+
+create trigger friendships_delete_nudges
+  after delete on public.friendships
+  for each row execute function public.delete_pair_nudges();
 
 -- ---------------------------------------------------------------------------
 -- New user -> profile
@@ -402,7 +414,8 @@ as $$
   order by c.is_self desc, p.display_name
 $$;
 
--- Poke a friend. At most one per sender -> receiver per sender's local date.
+-- Poke a friend. At most one per sender -> receiver per sender's local date,
+-- and never within 20 hours of the previous one.
 -- True when sent; false when not friends or already nudged today.
 create function public.send_nudge(to_user uuid, line_key text)
 returns boolean
@@ -427,6 +440,16 @@ begin
   if not exists (
     select 1 from public.friendships f
     where f.user_a = least(me, send_nudge.to_user) and f.user_b = greatest(me, send_nudge.to_user)
+  ) then
+    return false;
+  end if;
+  -- Serialise sends for this pair so the checks below cannot race.
+  perform pg_advisory_xact_lock(hashtextextended(me::text || '>' || send_nudge.to_user::text, 0));
+  -- Changing your tz must not buy a second nudge: also refuse within 20 hours of the last one.
+  if exists (
+    select 1 from public.nudges n
+    where n.from_user = me and n.to_user = send_nudge.to_user
+      and n.created_at > now() - interval '20 hours'
   ) then
     return false;
   end if;
@@ -512,8 +535,8 @@ $$;
 -- ---------------------------------------------------------------------------
 
 revoke all on function
-  public.is_valid_tz(text),
   public.local_today(text),
+  public.delete_pair_nudges(),
   public.new_invite_code(),
   public.touch_updated_at(),
   public.handle_new_user(),
@@ -526,9 +549,6 @@ revoke all on function
   public.regenerate_invite(),
   public.delete_my_account()
   from public, anon, authenticated;
-
--- Evaluated by crew_stats' check constraint as the writing user.
-grant execute on function public.is_valid_tz(text) to authenticated;
 
 grant execute on function public.invite_preview(text) to anon, authenticated;
 
