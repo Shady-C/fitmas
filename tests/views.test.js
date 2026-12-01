@@ -646,6 +646,9 @@ test('rank label shows progress until a rank is earned, for any program', () => 
     assert.equal(views.rankEarned(earned), first.name);
     assert.equal(views.rankLabel(earned), first.name);
     assert.equal(views.rankTitle, undefined, 'rankTitle is gone');
+    // Today's meta line says what the name is: a rank, or progress to the first one.
+    assert.equal(views.rankMeta(fresh), `First rank 0/${first.of}`);
+    assert.equal(views.rankMeta(earned), `Rank: ${first.name}`);
   }
 });
 
@@ -673,7 +676,9 @@ test('today: one meta line for streak, best and rank; the backup notice comes af
   const html = views.today(ctx);
   const lines = html.match(/<p class="status[^"]*">[^<]*<\/p>/g) || [];
   assert.equal(lines.length, 1, 'exactly one status line on an open day');
-  assert.match(lines[0], new RegExp(`Streak 4 · Best 4 · ${views.rankLabel(ctx)}`));
+  // Each part keeps together and a wrapped line never starts with a dot: it breaks only after "· ".
+  assert.match(lines[0], />Streak\u00a04\u00a0· Best\u00a04\u00a0· First\u00a0rank\u00a04\/5</);
+  assert.doesNotMatch(lines[0], /Foundation/, 'no bare rank name beside the ticket\'s phase');
   assert.doesNotMatch(html, /class="statline"|<dt>Rank<\/dt>/, 'the stat strip is gone');
   const at_ = (s) => html.indexOf(s);
   assert.ok(at_('class="ticket') < at_('btn-start') && at_('btn-start') < at_('class="status') && at_('class="status') < at_('class="coach') && at_('class="coach') < at_('class="runsheet"'), 'order: ticket, Start, meta, coach, run sheet');
@@ -891,4 +896,43 @@ test('over screen uses the svg ornament', () => {
   assert.match(html, /assets\/ornament\.svg/);
   assert.doesNotMatch(html, /ornament\.jpg/);
   assert.match(html, /<img class="sticker" src="assets\/ornament\.svg" width="\d+" height="\d+" alt="">/, 'decorative: empty alt, real size');
+});
+
+// ---------- critique 3: labelled rank and polish ----------
+
+test('progress: the streak box says "Best streak", not a bare "Best"', () => {
+  const html = views.progress(views.makeCtx({ program: P, state: busyState(), now: at('2026-12-08'), plan: buildPlan(P, busyState().seed) }));
+  const box = html.match(/<section class="streakbox"[\s\S]*?<\/section>/)[0];
+  assert.match(box, /<p class="kicker">Best streak<\/p>/);
+  assert.doesNotMatch(box, /<p class="kicker">Best<\/p>/);
+});
+
+test('over: the kicker carries the dates, not the brand; the stats are a card slab like the done screen', () => {
+  const st = defaultState(P, 5);
+  const html = views.today(views.makeCtx({ program: P, state: st, now: at('2027-01-05'), plan: buildPlan(P, 5) }));
+  const kicker = html.match(/<div class="heroCopy">\s*<p class="kicker">([^<]*)<\/p>/)[1];
+  assert.doesNotMatch(kicker, new RegExp(P.title), 'the header already says the brand');
+  assert.match(kicker, /^Dec 1 – Dec 30 · Over$/);
+  assert.match(html, /<dl class="bigstats recap-stats">/);
+  assert.doesNotMatch(html, /class="dark band"/, 'no full-bleed band');
+});
+
+test('settings: the toggles carry no visible On/Off text (the switch and the checkbox say it)', () => {
+  const html = views.settings(views.makeCtx({ program: P, state: defaultState(P, 5), now: at('2026-12-08'), plan: buildPlan(P, 5) }));
+  assert.doesNotMatch(html, /toggle-state/);
+  assert.match(html, /<input type="checkbox"[^>]*name="sound"/);
+});
+
+test('avatar is a shared piece for Crew: no screen renders it yet', () => {
+  for (const make of [() => defaultState(P, 777), busyState]) {
+    const state = make();
+    const plan = buildPlan(P, state.seed);
+    for (const iso of DATES) {
+      for (const [name, param] of [['today'], ['calendar'], ['progress'], ['settings'], ['day', '8'], ['done', '1'], ['story', '1'], ['player']]) {
+        let html = '';
+        try { html = views[name](views.makeCtx({ program: P, state, now: at(iso), param: param ?? null, plan })); } catch { continue; }
+        assert.doesNotMatch(html, /class="avatar/, `${name} on ${iso}`);
+      }
+    }
+  }
 });

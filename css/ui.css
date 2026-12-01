@@ -48,6 +48,8 @@
 
 /* ---------- avatar ---------- */
 .avatar{display:grid;place-items:center;flex-shrink:0;width:2.25rem;height:2.25rem;border-radius:50%;background:var(--pine-tint);color:var(--pine);font-family:var(--body);font-size:var(--t-small);font-weight:800;line-height:1;text-transform:uppercase}
+/* On a pine surface (a Crew card on pine): a raised pine disc with cream initials. */
+.avatar-pine{background:var(--pine-soft);color:var(--cream)}
 
 /* ---------- status line ---------- */
 .status{--dot:.5rem;display:flex;font-variant-numeric:tabular-nums;align-items:flex-start;gap:var(--space-2);font-size:var(--t-small);font-weight:700;color:var(--ink)}
@@ -55,6 +57,9 @@
 .status.is-wait::before{background:var(--muted)}
 .status.is-off::before{background:var(--cranberry-deep)}
 .status.is-plain::before{display:none}
+/* On pine surfaces the text is cream and "done" (ok) is a lime dot; the pine one would vanish. */
+:is(.card-pine,.dark) .status{color:var(--cream)}
+:is(.card-pine,.dark) .status.is-ok::before{background:var(--lime)}
 
 /* ---------- sheet ---------- */
 /* <dialog class="sheet"><div class="sheet-inner"> bar, body, optional foot </div></dialog>.

@@ -252,8 +252,10 @@ every screen, the player and the How to sheet. Add a check with `check(...)` in 
   width. Screens use these; they do not invent sizes or colours.
 - **Shared pieces** (`css/ui.css` and `js/views-ui.js`): `chip`, `card` (with `card-note` and the
   one-line `card-note-row`), `lrow` (the list row), `avatar`, `status` and `sheet` (the bottom
-  sheet / dialog). Screens place them and do not restyle them. Drawn icons and the tree mark are in
-  `js/icons.js`.
+  sheet / dialog). Screens place them and do not restyle them. On pine surfaces, `avatar(name, { pine: true })`
+  gives a pine-soft disc with cream initials and a `status` line inside `.card-pine` or `.dark` turns
+  cream with a lime "done" dot; both are ready for Crew and not rendered anywhere yet. Drawn icons and
+  the tree mark are in `js/icons.js`.
 - **Two guards.** `tests/css-budget.test.js` (part of `npm test`) fails when the stylesheets drift:
   off-scale font sizes, new colours, borders or radii outside the tokens, box shadows.
   `tools/ui-check.mjs` (a real browser, see above) checks layout, 44px tap targets and focus rings

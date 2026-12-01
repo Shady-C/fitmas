@@ -88,6 +88,15 @@ export function rankLabel(ctx) {
   return next ? `${next.name} ${next.count}/${next.of}` : '';
 }
 
+// Today's meta line names what the rank part is, so it never reads like a phase name beside the
+// ticket's phase: 'Rank: Foundation' once earned, 'First rank 4/5' before. Never 'Unranked'.
+export function rankMeta(ctx) {
+  const earned = rankEarned(ctx);
+  if (earned) return `Rank: ${earned}`;
+  const first = ranks(ctx.program, ctx.state)[0];
+  return first ? `First rank ${first.count}/${first.of}` : '';
+}
+
 // ---------- context ----------
 
 // Placeholders: {day}, {total}, {phase}, {streak} (a number) and {left} (calendar days after
@@ -162,9 +171,12 @@ function ticket(ctx, n, { stamp = '', title = 'h2', kicker = '' } = {}) {
 }
 
 // One quiet line under the Start button. A neutral status: the dot means ok/wait/off, and none of those apply.
+// Each part keeps together (no-break spaces inside it and before each dot), so a narrow phone wraps
+// it only after a "· " and a line never starts with a dot.
 function metaLine(ctx) {
   const c = streak(ctx.program, ctx.state, ctx.now);
-  return status(`Streak ${c.current} · Best ${c.best} · ${rankLabel(ctx)}`, 'plain');
+  const keep = (t) => t.replace(/ /g, '\u00a0');
+  return status([`Streak ${c.current}`, `Best ${c.best}`, rankMeta(ctx)].filter(Boolean).map(keep).join('\u00a0· '), 'plain');
 }
 
 function blockSeconds(ctx, dp) {
@@ -397,22 +409,22 @@ function over(ctx) {
   const every = allDone(ctx);
   return `<div class="wrap hero over">
     <div class="heroCopy">
-      <p class="kicker">${esc(ctx.program.title)} · ${esc(ctx.program.subtitle)} · ${every ? 'Complete' : 'Over'}</p>
+      <p class="kicker">${shortDate(startOf(ctx))} – ${shortDate(dateOf(ctx, total(ctx)))} · ${every ? 'Complete' : 'Over'}</p>
       <h1>${every ? 'Challenge complete.' : "Time's up."}</h1>
       <p>${t.workouts === total(ctx) ? `All ${total(ctx)} workouts done.` : `${plural(t.workouts, 'door')} opened. ${plural(shut, 'door')} stayed shut.`}</p>
       <div class="controls"><a class="btn" href="#progress">Full progress</a><a class="btn outline" href="#calendar">Calendar</a></div>
     </div>
     <img class="sticker" src="assets/ornament.svg" width="200" height="240" alt="">
   </div>
-  <section class="dark band"><div class="wrap stack">
+  <section class="wrap stack over-stats">
     ${coachLine(endLine(ctx, 'over'))}
-    <dl class="bigstats">
+    <dl class="bigstats recap-stats">
       <div><dt>Workouts</dt><dd>${t.workouts}<small>/${total(ctx)}</small></dd></div>
       <div><dt>Trained</dt><dd>${Math.floor(t.minutes / 60)}<small>h</small> ${pad2(t.minutes % 60)}<small>m</small></dd></div>
       <div><dt>Best streak</dt><dd>${s.best}</dd></div>
       <div><dt>Ranks</dt><dd>${earned}<small>/${ctx.program.phases.length}</small></dd></div>
     </dl>
-  </div></section>`;
+  </section>`;
 }
 
 // ---------- calendar ----------
@@ -552,7 +564,7 @@ export function progress(ctx) {
   const streakBox = `<section class="streakbox" aria-labelledby="streak-h">
     <h2 class="sr-only" id="streak-h">Streak</h2>
     <div><p class="kicker">Streak</p><p class="bignum">${s.current}</p><p>${s.current === 1 ? 'day' : 'days'} on time, in a row</p></div>
-    <div><p class="kicker">Best</p><p class="bignum">${s.best}</p><p>${plural(t.workouts, 'workout')} done${lateCount ? `, ${lateCount} late` : ''}</p></div>
+    <div><p class="kicker">Best streak</p><p class="bignum">${s.best}</p><p>${plural(t.workouts, 'workout')} done${lateCount ? `, ${lateCount} late` : ''}</p></div>
   </section>`;
 
   // One list row per rank: number, name, phase days; count/of at the end; a hairline bar under it.
@@ -673,8 +685,7 @@ export function settings(ctx) {
   const toggle = (name, label, hint) => `<label class="toggle">
       <input type="checkbox" role="switch" name="${name}"${st.settings[name] ? ' checked' : ''}>
       <span class="toggle-track" aria-hidden="true"></span>
-      <span class="toggle-label">${label}<small>${hint}</small></span>
-      <span class="toggle-state" aria-hidden="true">${st.settings[name] ? 'On' : 'Off'}</span></label>`;
+      <span class="toggle-label">${label}<small>${hint}</small></span></label>`;
   const start = startOf(ctx);
   const min = dateMin(p);
   const max = dateMax(p);

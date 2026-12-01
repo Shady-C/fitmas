@@ -25,7 +25,7 @@ h3{font-size:var(--t-d2)}
 .pagehead-meta b,.intervals b,.block-time,.move-idx,.phase-no,.shut-date,.rung-no,.bignum,.split3 dd,.delta,.history-day,.empty-title,.bigstats dd,.pl-side.is-flash,.bench-row input{font-family:var(--display);font-weight:700;font-style:normal;line-height:1}
 /* Numbers that change or sit in columns keep their width. */
 .pagehead-meta b,.intervals b,.block-time,.move-idx,.phase-no,.rung-no,.bignum,.split3 dd,.delta,.history-day,.bigstats dd,.bench-row input,.number,.timer,.door-tile b,.pl-meta b,.phase-int,.move-secs,.btn-start-time{font-variant-numeric:tabular-nums}
-.t-label,.kicker,.block-note,.swap,.facts dt,.split3 dt,.count-pill,.table thead th,.toggle-state,.field,.bigstats dt,.pl-who,.pl-meta,.pl-label,.pl-upnext-at,.pl-side,.pl-quit,.pl-howto,.pl-clip-play,.sheet-close,.howto-muscles b,.howto-note b,.award .award-kind,
+.t-label,.kicker,.block-note,.swap,.facts dt,.split3 dt,.count-pill,.table thead th,.field,.bigstats dt,.pl-who,.pl-meta,.pl-label,.pl-upnext-at,.pl-side,.pl-quit,.pl-howto,.pl-clip-play,.sheet-close,.howto-muscles b,.howto-note b,.award .award-kind,
 .t-micro,.brand small,.move-pattern,.swap-note,.door-tile small,.badge-state{font-family:var(--body);font-size:var(--t-label);font-weight:800;font-style:normal;letter-spacing:var(--track);text-transform:uppercase}
 .t-micro,.brand small,.move-pattern,.swap-note,.door-tile small,.badge-state{font-size:var(--t-micro)}
 a{color:inherit;text-underline-offset:.2em}
@@ -367,7 +367,6 @@ legend{padding:0;margin-bottom:var(--space-3);font-weight:700}
 .toggle input:focus-visible+.toggle-track{outline:var(--focus-w) solid var(--focus);outline-offset:3px}
 .toggle-label{font-weight:700;line-height:1.25}
 .toggle-label small{display:block;font-weight:500;font-size:var(--t-small);color:var(--muted)}
-.toggle-state{margin-left:auto;min-width:2rem;text-align:right}
 .field{display:inline-flex;flex-direction:column;gap:var(--space-1);color:var(--muted)}
 .field input{min-height:48px;border:var(--bw) solid var(--pine);border-radius:var(--radius);background:var(--paper);padding:var(--space-2) var(--space-3);font-size:var(--t-body);letter-spacing:0;text-transform:none;color:var(--ink);font-weight:600}
 .file{position:relative;overflow:hidden}
@@ -589,6 +588,8 @@ html:has(dialog[open]){overflow:hidden}
 /* ---------- result (done) ---------- */
 .recapview h1{line-height:.9}
 .recap-stats{border-radius:var(--radius-card);overflow:hidden;color:var(--cream)}
+/* The Over screen's stats: the same card slab as the done screen, inside the page column. */
+.over-stats{padding-bottom:var(--space-8)}
 .recap-stats .recap-rank{font-size:var(--t-d2);line-height:1.05;text-transform:uppercase;padding-top:var(--space-2)}
 .awardlist{list-style:none;margin:0;padding:0;display:grid;gap:var(--space-2)}
 /* The icon column is the icon's own width, so a 48px or 24px icon never floats in a wide column. */
@@ -683,10 +684,13 @@ textarea{font:inherit;color:var(--ink);width:100%;min-height:7rem;border:var(--b
   nav a{font-size:var(--t-body);padding:0 var(--space-1);min-height:4.6rem}
   .phases{grid-template-columns:repeat(3,1fr);gap:var(--space-6) var(--space-4)}
   .doorgrid{grid-template-columns:1fr;gap:var(--space-2)}
-  .door-tile{flex-direction:row;align-items:center;min-height:4.1rem;padding:var(--space-2) var(--space-5) var(--space-2) var(--space-3)}
-  .door-info{align-items:flex-end;text-align:right}
-  .door-info .chip{align-self:flex-end}
-  .door-tile.is-locked .door-info::after{position:static;order:-1}
+  /* One bottom line on every tile: the number left, the date right (the lock just before it), a
+     Light/Test chip above the date. Tiles with and without a chip line up. */
+  .door-tile{flex-direction:row;align-items:flex-end;min-height:4.1rem;padding:var(--space-2) var(--space-4) var(--space-3) var(--space-3)}
+  .door-info{display:grid;grid-template-columns:auto auto;align-items:center;justify-items:end;gap:var(--space-1);text-align:right}
+  .door-info .chip{grid-column:1 / -1;align-self:auto}
+  .door-info small{grid-column:2;order:2}
+  .door-tile.is-locked .door-info::after{position:static;grid-column:1;order:1}
   .progress-top{grid-template-columns:1.6fr 1fr}
   .streakbox{grid-template-columns:1fr}
   .streakbox>div+div{border-left:0;border-top:var(--bw-hair) solid var(--line)}

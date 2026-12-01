@@ -40,6 +40,7 @@ test('chip kinds', () => {
 });
 test('avatar and status', () => {
   assert.equal(avatar('Sam Lee'), '<span class="avatar" aria-hidden="true">SL</span>');
+  assert.equal(avatar('Sam Lee', { pine: true }), '<span class="avatar avatar-pine" aria-hidden="true">SL</span>', 'the pine-surface variant');
   assert.equal(status('Saved'), '<p class="status is-ok">Saved</p>');
   assert.match(status('Waiting', 'wait'), /status is-wait/);
 });

@@ -1536,7 +1536,7 @@ check('today-room-for-crew', { viewports: ['phone'], state: ['fresh', 'busy-done
   });
 
 // The meta line and notices: one line on a phone (the backup note is two rows: its reason, then its actions), never wider than the screen at 320; links keep 44px hit areas.
-check('today-meta-and-notes', { viewports: ['phone', [320, 568], 'desk'], state: ['fresh', 'busy', 'busy-done', 'missed'], route: 'today' },
+check('today-meta-and-notes', { viewports: ['phone', [320, 568], 'desk'], state: ['fresh', 'busy', 'busy-done', 'missed', 'rank-long'], route: 'today' },
   async (page, vp) => {
     const r = await page.evaluate(() => {
       const over = Math.max(0, document.documentElement.scrollWidth - innerWidth);
@@ -1553,6 +1553,20 @@ check('today-meta-and-notes', { viewports: ['phone', [320, 568], 'desk'], state:
       if (vp.w >= 390) assert.ok(l.h < l.lh * 1.5, `status line wraps at ${vp.w}: ${l.text} (${l.h}px)`);
     }
     assert.ok(r.dots.every((d) => d === 'none'), 'the plain meta line has no dot');
+    // The meta line labels its rank part and wraps cleanly: a part never splits, a line never starts with a dot.
+    const meta = await page.evaluate(() => {
+      const el = [...document.querySelectorAll('.status.is-plain')].find((e) => /Streak/.test(e.textContent));
+      if (!el) return null;
+      const node = el.firstChild; const text = node.textContent; const tops = [];
+      for (let i = 0; i < text.length; i++) { const rg = document.createRange(); rg.setStart(node, i); rg.setEnd(node, i + 1); const q = rg.getClientRects()[0]; tops.push(q ? Math.round(q.top) : null); }
+      const parts = []; let at = 0;
+      for (const p of text.split('\u00a0· ')) { parts.push({ p, tops: new Set(tops.slice(at, at + p.length + 2).filter((t) => t !== null)) }); at += p.length + 3; }
+      return { text, split: parts.filter((x) => x.tops.size > 1).map((x) => x.p) };
+    });
+    assert.ok(meta, 'no streak meta line');
+    assert.match(meta.text, /(Rank:\s|First\srank\s\d+\/\d+)/, `the rank part is not labelled: ${meta.text}`);
+    assert.doesNotMatch(meta.text, /Unranked/);
+    assert.deepEqual(meta.split, [], `the meta line splits inside a part: ${meta.split.join(' ; ')}`);
     for (const l of r.links) assert.ok(l.h >= 44 && l.w >= 44, `${l.text}: link hit area ${l.w}x${l.h}`);
     for (const n of r.notes) assert.ok(n.sw <= n.cw + 1, `${n.cls} overflows`);
     if (vp.w >= 390 && vp.w < 700 && vp.state !== 'fresh') for (const n of r.notes) assert.ok(n.h <= (n.cls.includes('backup') ? 68 : 56), `${n.cls} is ${n.h}px tall`); // the backup note is two rows on a phone (text, then actions)

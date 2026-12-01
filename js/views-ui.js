@@ -3,6 +3,9 @@
 // arguments, inserted as raw markup, are those ending in `Html` (leadHtml, endHtml, noteHtml, bodyHtml,
 // footerHtml) and `closeAttr`. Callers must never pass user text to those.
 // No DOM access, so they render in Node. Styles live in css/ui.css.
+// On pine surfaces: avatar(name, { pine: true }) is the pine variant (.avatar-pine), and a status line
+// inside .card-pine or .dark turns cream with a lime "done" dot. Both are for Crew; no screen renders
+// an avatar yet.
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
@@ -38,7 +41,7 @@ export function initials(name) {
   return pickWords.map(firstChar).join('') || '?';
 }
 
-export const avatar = (name) => `<span class="avatar" aria-hidden="true">${esc(initials(name))}</span>`;
+export const avatar = (name, { pine = false } = {}) => `<span class="avatar${pine ? ' avatar-pine' : ''}" aria-hidden="true">${esc(initials(name))}</span>`;
 
 // List row. With `href` the title is the link and its ::after stretches over the whole row.
 // `noteHtml` is a full-width line under the row. `wrap: true` lets the title take two lines

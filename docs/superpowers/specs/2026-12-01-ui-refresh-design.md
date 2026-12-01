@@ -259,3 +259,8 @@ Deliberate differences from the text above:
 - The clip's frame (`--bw` currentColor) appears with its first frame of video (`.has-frame` on `loadeddata`); until then the box is a borderless pine-soft (pine-tint at rest) placeholder of the same size with the How to button.
 - The screen-dim note covers the cue (same box) instead of replacing it, so pausing never resizes the clip.
 - The disabled Back button stays opaque (its label dims, its edge is pine-soft / `--line`), so its focus ring keeps full contrast.
+- Today's meta line labels the rank part (`rankMeta` next to `rankLabel`): "Rank: Foundation" once earned, "First rank 4/5" before. Each part is kept together with no-break spaces, so a narrow phone wraps it only after a "· ". The Progress streak box says "Best streak".
+- The Over screen's stats are the done screen's card slab (`bigstats recap-stats`) inside the page column, with the coach line on cream above it; its kicker is the date range plus "Over"/"Complete" instead of the brand.
+- The Settings toggles have no visible On/Off text: the switch's fill and knob show the state, the checkbox (`role="switch"`) tells screen readers.
+- On desktop every door tile shares one bottom line: number left, date right with the lock just before it, a Light/Test chip above the date.
+- `avatar(name, { pine: true })` (`.avatar-pine`) and a status line inside `.card-pine`/`.dark` (cream text, lime "done" dot) exist for Crew; no screen renders an avatar yet.
