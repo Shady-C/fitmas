@@ -394,20 +394,28 @@ legend{padding:0;margin-bottom:var(--space-3);font-weight:700}
 /* Work: pine card, lime timer. Rest: cream card, pine timer. Paused: dashed edge, dimmed timer.
    One screen, never scrolls: on #player the site header, nav and footer are hidden (body.is-playing),
    the card is exactly the viewport tall, the controls sit at the bottom above the safe area, and the
-   clock takes whatever height is left. Short screens drop the coach line, then the cue.
+   clock takes whatever height is left. When it is too short, app.js (fitPlayer) gives way above
+   the timer in this order: the clip, then the coach line, and the cue last.
    Bottom-anchored: the timer sits at the foot of the clock, right above the next-up line, so what
    comes and goes above it (the clip, the coach line, a longer cue) never moves the timer or next-up.
    DOM order is fixed (app.js swaps [data-part]s in place); the visual order is set here. The clip
    and the coach line share one slot under the move name: a clip hides the coach line. */
 body.is-playing .top,body.is-playing footer{display:none}
-/* Control row height; the toast rides just above it. */
-:root{--pl-ctl-h:4.75rem}
-@media (max-height:700px){:root{--pl-ctl-h:4rem}}
-body.is-playing .toast{top:auto;bottom:calc(var(--pl-ctl-h) + var(--space-6) + env(safe-area-inset-bottom));pointer-events:none}
+/* In the player the toast sits in the slot under the move name, as wide as the clip; app.js
+   (placeToast) sets its top, width and line cap so it never reaches the timer, next-up, the controls,
+   Quit or the clip's How to button. On the pine work screen it turns cream so it reads as a toast. */
+body.is-playing .toast{top:var(--pl-toast-top,auto);bottom:auto;width:var(--pl-toast-w,min(100% - 2rem,30rem));padding:var(--space-2) var(--space-3);font:700 var(--t-body)/1.3 var(--body);text-wrap:pretty;pointer-events:none;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--pl-toast-lines,2);overflow:hidden}
+body.is-playing .toast:empty{display:none}
+body.is-playing:has(.player.is-work) .toast{background:var(--cream);color:var(--pine)}
 .playerpage{padding:var(--space-1) 0}
 .player{position:relative;max-width:46rem;margin:auto;border-radius:var(--radius-card);text-align:center;display:flex;flex-direction:column;gap:clamp(.3rem,1.4vh,.85rem);border:var(--bw-strong) solid var(--pine);overflow:hidden;
   height:calc(100vh - 2 * var(--space-1));height:calc(100dvh - 2 * var(--space-1));
-  padding:max(var(--space-2),env(safe-area-inset-top)) clamp(.7rem,4vw,2rem) max(var(--space-2),env(safe-area-inset-bottom))}
+  padding:max(var(--space-2),env(safe-area-inset-top)) clamp(.7rem,4vw,2rem) max(var(--space-2),env(safe-area-inset-bottom));
+  /* The media slot under the move name: the clip, or on a move without one the coach line. Its height
+     is a function of the viewport only (27% of it, at most 3:4 of the card's width); app.js may only
+     shrink the clip inside it. */
+  container-type:inline-size;--clip-h:27vh;--clip-h:27dvh;--slot-h:min(var(--clip-h),75cqi)}
 .player>*{flex:none;min-width:0}
 .pl-top{order:1}.pl-live{order:2}.pl-demo,.pl-coach{order:3}.pl-cuebox{order:4}.pl-clock{order:5}.pl-nextbox{order:6}.pl-quitbox{order:7}.pl-controls{order:8}
 .player.is-work{background:var(--pine);color:var(--cream)}
@@ -440,10 +448,14 @@ body.is-playing .toast{top:auto;bottom:calc(var(--pl-ctl-h) + var(--space-6) + e
 .pl-side.is-flash{display:block;width:100%;font-size:var(--t-d1);letter-spacing:0;padding:.3em .4em;background:var(--cranberry);color:var(--cream);border-radius:var(--radius)}
 .pl-side.is-flash .pl-side-sub{display:none}
 .pl-side-sub{font-weight:700;opacity:.85}
+.pl-cuebox{position:relative}
 .pl-cue{text-wrap:pretty;font-size:var(--t-body);line-height:1.35;max-width:38ch;margin:0 auto;font-weight:600}
 .is-work .pl-cue{color:var(--cream)}
 .pl-note{font-size:var(--t-small);font-weight:700;line-height:1.3;max-width:34ch;margin:0 auto;padding:var(--space-2) var(--space-3);background:var(--pine-soft);border-radius:var(--radius)}
 .is-rest .pl-note{background:var(--cream-deep)}
+/* Paused with the screen-dim note: it covers the cue (same box) instead of taking room of its own. */
+.pl-note:not(:only-child){position:absolute;left:0;right:0;top:50%;translate:0 -50%;padding:var(--space-1) var(--space-3);line-height:1.25}
+.pl-note~.pl-cue{visibility:hidden}
 .pl-clock{flex:1 1 0;min-height:0;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;container-type:inline-size}
 .timer{font-size:clamp(3.4rem,min(27vw,21vh),15rem);font-size:min(clamp(3.4rem,min(27vw,21dvh),15rem),calc(100cqi / 3.35));line-height:.86;white-space:nowrap;padding:.04em .12em;border-radius:var(--radius)}
 .is-work .timer{color:var(--lime)}
@@ -461,8 +473,19 @@ body.is-playing .toast{top:auto;bottom:calc(var(--pl-ctl-h) + var(--space-6) + e
 .pl-next .chip{vertical-align:.12em;margin-right:var(--space-2)}
 .pl-coach{display:flex;justify-content:center;text-align:left}
 .pl-coach .coach p{font-size:var(--t-title)}
-.is-work .coach{border-left-color:var(--lime)}
-.is-work .coach p{color:var(--cream)}
+.is-work .pl-coach .coach{border-left-color:var(--lime)}
+.is-work .pl-coach .coach p{color:var(--cream)}
+/* Tall screens: on a move without a clip the coach line takes the clip's slot (same height, centred,
+   a larger quote), so the cue lands where it does under a clip. */
+@media (min-height:741px){
+  .pl-coach{min-height:var(--slot-h);align-items:center}
+  .pl-coach .coach p{font-size:var(--t-d2)}
+}
+/* Tall screens also get a looser rhythm and a larger cue, so the height is used, not left as one band. */
+@media (min-height:741px){
+  .player{gap:var(--space-4)}
+  .pl-cue{font-size:var(--t-title)}
+}
 .pl-controls{display:grid;grid-template-columns:1fr 1.7fr 1fr;gap:var(--space-2);margin-top:auto}
 .pl-btn{min-height:4rem;border-radius:var(--radius);border:var(--bw) solid currentColor;background:transparent;font:800 var(--t-title)/1 var(--body);text-transform:uppercase;letter-spacing:var(--track);padding:0 var(--space-1);white-space:nowrap;min-width:0;container-type:inline-size;overflow:hidden}
 /* About .9em per tracked bold capital covers the widest body faces. */
@@ -472,7 +495,12 @@ body.is-playing .toast{top:auto;bottom:calc(var(--pl-ctl-h) + var(--space-6) + e
   .pl-chev{display:none}
   .pl-side-btn .pl-btn-t{--len:4}
 }
-.pl-btn[aria-disabled=true]{opacity:.4;cursor:default}
+/* Disabled: the label dims and the edge goes quiet, but the button itself stays opaque so its focus
+   ring keeps full contrast. */
+.pl-btn[aria-disabled=true]{cursor:default}
+.pl-btn[aria-disabled=true] .pl-btn-t{opacity:.4}
+.is-work .pl-btn[aria-disabled=true]{border-color:var(--pine-soft)}
+.is-rest .pl-btn[aria-disabled=true]{border-color:var(--line)}
 .pl-main{min-height:4.75rem;font-size:var(--t-d2)}
 .is-work .pl-main{background:var(--lime);color:var(--pine);border-color:var(--lime)}
 .is-rest .pl-main{background:var(--pine);color:var(--cream);border-color:var(--pine)}
@@ -486,17 +514,17 @@ body.is-playing .toast{top:auto;bottom:calc(var(--pl-ctl-h) + var(--space-6) + e
 .pl-confirm .btn.outline{color:var(--pine)}
 /* While asking to quit, the confirm takes the space of the cue, next line and coach line. */
 .player.is-confirm .pl-cuebox,.player.is-confirm .pl-nextbox,.player.is-confirm .pl-coach{display:none}
-@media (max-height:740px){
+/* The coach line shows down to 667px tall (app.js drops it sooner when the timer needs the room). */
+@media (max-height:666.98px){
   .pl-coach{display:none}
   .pl-confirm .coach{display:none}
 }
+.player.no-coach .pl-coach{display:none}
+.player.no-cue .pl-cuebox{display:none}
 @media (max-height:700px){
   .pl-btn{min-height:3.5rem}
   .pl-main{min-height:4rem}
   .pbar{height:.65rem}
-}
-@media (max-height:620px){
-  .pl-cue{display:none}
 }
 @media (max-height:560px){
   .pl-nextbox,.pl-meta,.is-work .pl-label,.pl-upnext-at{display:none}
@@ -504,11 +532,16 @@ body.is-playing .toast{top:auto;bottom:calc(var(--pl-ctl-h) + var(--space-6) + e
 
 /* ---------- exercise demos: the player's clip band ---------- */
 /* Layout A: the clip sits under the move name (at rest, under "Next"), the cue under the clip.
-   Its height is capped so the timer keeps its size; app.js adds .no-room when the clock box
-   would still be too short (it measures), and very short screens never show it. */
-.pl-demo{--clip-h:27vh;--clip-h:27dvh;display:flex;justify-content:center}
+   Its slot height is capped so the timer keeps its size; app.js shrinks it or adds .no-room when
+   the clock box would still be too short (it measures), and very short screens never show it. */
+.pl-demo{display:flex;justify-content:center}
 .pl-demo:empty{display:none}
-.pl-clip{container-type:inline-size;position:relative;margin:0;width:min(100%,calc(var(--clip-h) * var(--ar,1.7778)));aspect-ratio:var(--ar,1.7778);border:var(--bw) solid currentColor;border-radius:var(--radius);overflow:hidden;background:var(--pine-soft)}
+/* Height first (the slot, or less when app.js shrinks it), then as wide as the clip's own shape allows
+   inside the card: a wide clip on a narrow phone is cropped to no squarer than 4:3 (object-fit:cover;
+   the footage is centred on the athlete). Until the first frame it is a quiet placeholder with the
+   How to button; the frame comes with the footage (.has-frame, app.js), and the box never changes size. */
+.pl-clip{container-type:inline-size;position:relative;margin:0;height:min(var(--clip-h),75cqi);width:min(100cqi,calc(min(var(--clip-h),75cqi) * var(--ar,1.7778)));border:var(--bw) solid transparent;border-radius:var(--radius);overflow:hidden;background:var(--pine-soft)}
+.pl-clip.has-frame{border-color:currentColor}
 .is-rest .pl-clip{background:var(--pine-tint)}
 .pl-video{display:block;width:100%;height:100%;object-fit:cover}
 /* Buttons on footage: cream with a pine edge in both states (lime stays the Pause colour). Focus over

@@ -305,33 +305,75 @@ function syncClip() {
   if (!stillClips() && !v.closest('.no-room')) v.play().catch(() => {});
 }
 
-// The clip never squeezes the clock. If the clock box is too short for the timer, the clip
-// gives up the difference (down to MIN_CLIP_PX tall); below that it is hidden (.no-room) and
-// paused. Runs after every player render and on resize, before the browser paints.
+// The timer never gives way: the clock box must hold it (and the clock is bottom-anchored, so the
+// timer sits still whatever comes and goes above it). When the clock box is too short, the parts
+// above it give way in this order: the clip shrinks (down to MIN_CLIP_PX tall) and then hides
+// (.no-room, paused), then the coach line's slot shrinks to the quote and the line goes
+// (.no-coach), and the cue goes last (.no-cue): an instruction matters more than decoration.
+// Runs after every player render and on resize, before the browser paints. Very short screens
+// drop next-up and the clip in css (viewport rules only).
 const MIN_CLIP_PX = 120;
 function fitPlayer() {
   const p = main.querySelector('[data-player]');
-  const band = p && p.querySelector('.pl-demo');
-  if (!band) return;
-  p.classList.remove('no-room');
-  band.style.removeProperty('--clip-h');
-  const clip = band.querySelector('.pl-clip');
+  if (!p) return;
+  p.classList.remove('no-room', 'no-coach', 'no-cue');
+  const band = p.querySelector('.pl-demo');
+  if (band) band.style.removeProperty('--clip-h');
+  const coachSlot = p.querySelector('.pl-coach');
+  if (coachSlot) coachSlot.style.removeProperty('--slot-h');
   const clock = p.querySelector('.pl-clock');
-  if (!clip || !clock || !p.classList.contains('has-demo')) return;
-  // The clock is bottom-anchored, so overflow spills upward over the clip: measure what it holds instead.
-  const need = [...clock.children].reduce((sum, el) => {
-    const cs = getComputedStyle(el);
-    if (cs.position === 'absolute') return sum;
-    return sum + el.offsetHeight + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom);
-  }, 0);
-  const short = need + 4 - clock.clientHeight;
-  if (short <= 0) return;
-  const h = clip.getBoundingClientRect().height - short - 2;
-  if (h >= MIN_CLIP_PX) band.style.setProperty('--clip-h', `${Math.floor(h)}px`);
-  else {
-    p.classList.add('no-room');
-    clip.querySelector('video')?.pause();
+  if (clock) {
+    // The clock overflows upward when it is too short: measure what it holds instead.
+    const short = () => [...clock.children].reduce((sum, el) => {
+      const cs = getComputedStyle(el);
+      if (cs.position === 'absolute') return sum;
+      return sum + el.offsetHeight + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom);
+    }, 0) + 4 - clock.clientHeight;
+    const clip = band && band.querySelector('.pl-clip');
+    const gone = (el) => !el || !el.getClientRects().length;
+    if (short() > 0 && clip && !gone(clip) && p.classList.contains('has-demo')) {
+      const h = clip.getBoundingClientRect().height - short() - 2;
+      if (h >= MIN_CLIP_PX) band.style.setProperty('--clip-h', `${Math.floor(h)}px`);
+      else {
+        p.classList.add('no-room');
+        clip.querySelector('video')?.pause();
+      }
+    }
+    const coach = p.querySelector('.pl-coach .coach');
+    if (short() > 0 && !gone(coach)) { // first the coach line's slot shrinks towards the quote itself
+      coachSlot.style.setProperty('--slot-h', `${Math.max(0, Math.floor(coachSlot.getBoundingClientRect().height - short() - 2))}px`);
+    }
+    if (short() > 0 && !gone(coach)) p.classList.add('no-coach');
+    if (short() > 0) p.classList.add('no-cue');
   }
+  placeToast(p);
+}
+
+// In the player the toast sits in the slot under the move name (over the clip's top or the coach
+// line and cue), never over the timer, next-up, the controls, Quit or the clip's How to button. Its
+// top, width and line cap follow the layout; css reads them (body.is-playing .toast).
+function placeToast(p) {
+  const rect = (sel) => { const el = p.querySelector(sel); return el && el.getClientRects().length && el.offsetHeight ? el.getBoundingClientRect() : null; };
+  const top = rect('.pl-top'); const liveBox = rect('.pl-live'); const timer = rect('[data-timer]'); const howto = rect('.pl-howto');
+  if (!top || !liveBox || !timer) return;
+  const gap = 8;
+  const cs = getComputedStyle(toastEl);
+  const lh = parseFloat(cs.lineHeight) || 21;
+  const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+  const floor = Math.min(timer.top, howto ? howto.top : Infinity) - gap;
+  // Its top edge lines up with the slot's first part (the clip, the coach line or the cue).
+  const slot = rect('.pl-clip') || rect('.pl-coach .coach') || rect('.pl-cuebox');
+  let y = slot && slot.top < floor ? slot.top : liveBox.bottom + gap;
+  // No room for a line under the name (landscape phones): the toast covers the name instead.
+  if (floor - y < lh + pad) y = top.bottom + gap;
+  const lines = Math.max(1, Math.min(3, Math.floor((floor - y - pad) / lh)));
+  const ps = getComputedStyle(p);
+  const inner = p.clientWidth - parseFloat(ps.paddingLeft) - parseFloat(ps.paddingRight);
+  const clip = rect('.pl-clip');
+  const s = document.body.style;
+  s.setProperty('--pl-toast-top', `${Math.round(y)}px`);
+  s.setProperty('--pl-toast-w', `${Math.round(clip ? clip.width : Math.min(inner, 480))}px`);
+  s.setProperty('--pl-toast-lines', String(lines));
 }
 
 let fitFrame = 0;
@@ -339,6 +381,13 @@ window.addEventListener('resize', () => {
   cancelAnimationFrame(fitFrame);
   fitFrame = requestAnimationFrame(() => { if (onPlayer()) { fitPlayer(); syncClip(); } });
 });
+
+// The clip's frame appears with its first frame of video: until then it is a quiet placeholder of the
+// same size, so nothing moves when it loads and no empty framed box shows.
+main.addEventListener('loadeddata', (e) => {
+  const v = e.target;
+  if (v && v.tagName === 'VIDEO' && v.dataset.demoClip) v.closest('.pl-clip')?.classList.add('has-frame');
+}, true);
 
 // A clip that cannot play (offline, blocked, unsupported) is dropped: the move shows its cue.
 main.addEventListener('error', (e) => {

@@ -266,9 +266,9 @@ export async function skip(page) {
 }
 
 // Skip until the player shows a segment matching `want`: 'work' | 'rest' | 'clip' (a work segment
-// with a demo clip). Returns false (and stays put) after `max` skips.
+// with a demo clip) | 'noclip' (a work segment without one). Returns false (and stays put) after `max` skips.
 export async function skipTo(page, want, max = 40) {
-  const sel = { work: '.player.is-work', rest: '.player.is-rest', clip: '.player.is-work.has-demo' }[want];
+  const sel = { work: '.player.is-work', rest: '.player.is-rest', clip: '.player.is-work.has-demo', noclip: '.player.is-work:not(.has-demo)' }[want];
   assert.ok(sel, `skipTo: unknown segment kind ${want}`);
   await demosQuiet(page);
   for (let i = 0; i <= max; i++) {
@@ -455,18 +455,44 @@ check('player-no-scroll', { viewports: ['phone', 'short', 'desk', [320, 568], [3
 
 const hit = (a, b) => a && b && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-// The skip toast in the player never covers Quit, the top rows, the How to button or the controls.
-check('toast-clear-of-quit', { viewports: ['phone', 'short', 'desk'], state: 'busy', demos: true, toastShots: true },
+// The longest line a toast can carry inside the player: the coach's Skip lines (every voice) and the
+// one storage warning that can fire mid-workout (js/app.js persist()).
+const { PROGRAM: PROG } = await import(new URL('../js/program.js', import.meta.url));
+const PLAYER_TOASTS = [...Object.values(PROG.coach).flatMap((v) => v.skip), 'Could not save on this device. Export a backup from Settings.'];
+const LONGEST_TOAST = PLAYER_TOASTS.reduce((a, b) => (b.length > a.length ? b : a));
+
+// The toast in the player (after Skip) never covers the timer, next-up, the controls, Quit, the top strip
+// or the clip's How to button, carries the longest line in full, and never takes a tap. Checked on a move
+// with a clip and one without, after a real Skip, then with the longest line swapped in.
+check('toast-clear-in-player', { viewports: [[320, 568], 'short', 'phone', 'desk'], state: 'busy', demos: true, toastShots: true, shots: 'own' },
   async (page) => {
     await startWorkout(page);
-    assert.ok(await skipTo(page, 'clip'), 'no clip segment reached');
-    await skip(page);
-    await page.waitForTimeout(350); // the toast slides in for 200ms
-    const t = await box(page, '#toast');
-    assert.ok(t, 'no toast is showing after Skip');
-    for (const sel of ['[data-act="pl-quit"]', '.pl-top', '.pl-howto', '.pl-controls']) {
-      const b = await box(page, sel);
-      assert.ok(!hit(t, b), `toast ${JSON.stringify(t)} covers ${sel} ${JSON.stringify(b)}`);
+    for (const want of ['clip', 'noclip']) {
+      assert.ok(await skipTo(page, want), `no ${want} segment reached`);
+      const at = await page.evaluate(() => document.querySelector('[data-player]').className);
+      await page.evaluate(() => document.querySelector('[data-act="pl-back"]').click()); // one back, then Skip lands on it with the real toast up
+      await demosQuiet(page);
+      await page.locator('[data-act="pl-skip"]').click();
+      await demosQuiet(page);
+      assert.equal(await page.evaluate(() => document.querySelector('[data-player]').className), at, 'Back then Skip did not land on the same segment');
+      for (const text of [null, LONGEST_TOAST]) {
+        if (text) await page.evaluate((t) => { document.querySelector('#toast').textContent = t; }, text);
+        await page.waitForTimeout(260); // the toast slides in for 200ms
+        const t = await box(page, '#toast');
+        assert.ok(t, `${want}: no toast is showing${text ? ' with the longest line' : ' after Skip'}`);
+        for (const sel of ['[data-timer]', '.pl-nextbox', '.pl-controls', '[data-act="pl-quit"]', '.pl-top', '.pl-howto']) {
+          const b = await box(page, sel);
+          assert.ok(!hit(t, b), `${want}${text ? ' (longest line)' : ''}: toast ${JSON.stringify(t)} covers ${sel} ${JSON.stringify(b)}`);
+        }
+        const r = await page.evaluate(() => {
+          const el = document.querySelector('#toast');
+          return { pe: getComputedStyle(el).pointerEvents, cut: el.scrollHeight > el.clientHeight + 1, text: el.textContent };
+        });
+        assert.equal(r.pe, 'none', 'the toast takes taps in the player');
+        if (text) assert.ok(!r.cut, `${want}: the longest toast line is cut off: "${r.text}"`);
+        if (text) await shot(page, `${want}-longest`);
+      }
+      await page.evaluate(() => { document.querySelector('#toast').textContent = ''; });
     }
     const q = await box(page, '[data-act="pl-quit"]');
     const onTop = await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-act="pl-quit"]'), [q.x + q.w / 2, q.y + q.h / 2]);
@@ -1304,6 +1330,131 @@ check('clip-under-name', { viewports: ['phone'], state: 'busy', demos: true },
     const c = await tops(['.pl-name', '.pl-coach', '.pl-cue']);
     assert.ok(c[1] !== null, 'the coach line is hidden on a no-clip move at 844px tall'); // 740px and under hide it
     assert.ok(c[0] < c[1] && c[1] < c[2], `tops of name, coach, cue: ${c.join(', ')}`);
+  });
+
+// ---------- critique 3: room for the cue and the clip ----------
+
+// Shown and on screen: a box with height, not hidden, inside the player.
+const shown = (page, sel) => page.evaluate((s) => {
+  const el = document.querySelector(s);
+  if (!el || !el.getClientRects().length) return false;
+  const b = el.getBoundingClientRect(); const p = document.querySelector('[data-player]').getBoundingClientRect();
+  return b.height > 0 && getComputedStyle(el).visibility !== 'hidden' && b.top >= p.top - 1 && b.bottom <= p.bottom + 1;
+}, sel);
+
+// The cue is an instruction: it is the last thing a short screen gives up. A move without a clip shows
+// its cue at every size; on screens 667px and taller a move with a clip shows both the clip and the cue.
+check('player-cue-visible', { viewports: [[320, 568], [390, 560], 'short', 'phone', 'desk'], state: 'busy', demos: true },
+  async (page, vp) => {
+    await startWorkout(page);
+    assert.ok(await skipTo(page, 'noclip'), 'no work segment without a clip reached');
+    assert.ok(await shown(page, '.pl-cue'), 'the cue is hidden on a move without a clip');
+    assert.ok(await skipTo(page, 'clip'), 'no work segment with a clip reached');
+    if (vp.h >= 667) {
+      assert.ok(await shown(page, '.pl-clip'), 'the clip is hidden on a clip move');
+      assert.ok(await shown(page, '.pl-cue'), 'the cue is hidden under a clip');
+    } else {
+      assert.ok(await shown(page, '.pl-cue'), 'the cue is hidden on a clip move');
+    }
+  });
+
+// Tall phones use their height: on a clip move no empty band taller than 96px is left between the parts
+// above the timer (top strip, label and name, clip, cue, timer).
+check('player-no-dead-band', { viewports: ['phone'], state: 'busy', demos: true },
+  async (page) => {
+    await startWorkout(page);
+    for (const want of ['clip', 'rest']) {
+      assert.ok(await skipTo(page, want), `no ${want} segment reached`);
+      const r = await page.evaluate(() => {
+        const parts = ['.pl-top', '.pl-live', '.pl-clip', '.pl-coach', '.pl-cuebox', '[data-timer]'].map((s) => {
+          const el = document.querySelector(s);
+          if (!el || !el.getClientRects().length) return null;
+          const b = el.getBoundingClientRect();
+          return b.height ? { s, top: b.top, bottom: b.bottom } : null;
+        }).filter(Boolean).sort((a, b) => a.top - b.top);
+        const gaps = parts.slice(1).map((p, i) => ({ between: `${parts[i].s} / ${p.s}`, gap: Math.round(p.top - parts[i].bottom) }));
+        return { gaps, clip: !!document.querySelector('.player.has-demo:not(.no-room)') };
+      });
+      if (want === 'rest' && !r.clip) continue; // a rest before a move without a clip: nothing to fill with
+      const worst = r.gaps.reduce((a, b) => (b.gap > a.gap ? b : a));
+      assert.ok(worst.gap <= 96, `${want}: ${worst.gap}px empty between ${worst.between} (${r.gaps.map((g) => `${g.between} ${g.gap}`).join(', ')})`);
+    }
+  });
+
+// Pausing never resizes the clip (the screen-dim note sits over the cue instead of taking room).
+check('pause-keeps-clip-size', { viewports: ['short', 'phone'], state: 'busy', demos: true },
+  async (page) => {
+    await startWorkout(page);
+    for (const want of ['clip', 'rest']) {
+      assert.ok(await skipTo(page, want), `no ${want} segment reached`);
+      if (!(await page.locator('.player.has-demo').count())) continue;
+      const before = await box(page, '.pl-clip');
+      assert.ok(before, `${want}: the clip is hidden while running`);
+      await pause(page);
+      const after = await box(page, '.pl-clip');
+      assert.ok(after, `${want}: the clip is hidden after Pause`);
+      assert.ok(Math.abs(after.w - before.w) < 0.5 && Math.abs(after.h - before.h) < 0.5 && Math.abs(after.y - before.y) < 0.5,
+        `${want}: Pause moved or resized the clip from ${JSON.stringify(before)} to ${JSON.stringify(after)}`);
+      await page.locator('[data-act="pl-toggle"]').click(); // resume
+      await page.waitForSelector('.player.is-running');
+      await settle(page);
+      const again = await box(page, '.pl-clip');
+      assert.ok(again && Math.abs(again.h - before.h) < 0.5, `${want}: Resume resized the clip from ${before.h} to ${again && again.h}`);
+    }
+  });
+
+// No empty framed box while a clip loads: before its first frame the clip is a quiet, borderless
+// placeholder of the same size (How to still there); the frame appears with the first frame and
+// nothing moves. (The harness's mp4 never loads, so the first frame is simulated with loadeddata.)
+check('clip-frame-on-load', { viewports: ['phone', 'short'], state: 'busy', demos: true, shots: 'own' },
+  async (page) => {
+    await startWorkout(page, { run: false });
+    assert.ok(await page.locator('.player.has-demo').count(), 'the first move has no clip');
+    const look = () => page.evaluate(() => {
+      const c = document.querySelector('.pl-clip'); const cs = getComputedStyle(c); const b = c.getBoundingClientRect();
+      const a = (cs.borderTopColor.match(/[\d.]+/g) || [])[3];
+      return { w: b.width, h: b.height, y: b.top, border: parseFloat(cs.borderTopWidth) > 0 && (a === undefined || parseFloat(a) > 0), howto: !!document.querySelector('.pl-howto')?.getClientRects().length };
+    });
+    const cold = await look();
+    assert.ok(!cold.border, 'the clip shows its frame before it has a frame of video (an empty framed box)');
+    assert.ok(cold.howto, 'How to is not available while the clip loads');
+    await shot(page, 'cold');
+    await page.evaluate(() => document.querySelector('.pl-video').dispatchEvent(new Event('loadeddata')));
+    await settle(page);
+    const warm = await look();
+    assert.ok(warm.border, 'the frame does not appear with the first frame');
+    assert.ok(Math.abs(warm.w - cold.w) < 0.5 && Math.abs(warm.h - cold.h) < 0.5 && Math.abs(warm.y - cold.y) < 0.5, `the clip moved when its first frame came: ${JSON.stringify(cold)} -> ${JSON.stringify(warm)}`);
+    await page.locator('[data-act="pl-toggle"]').click(); // Go: the same clip, still framed
+    await settle(page);
+    assert.ok((await look()).border, 'the frame went away on Go (the clip was rebuilt)');
+  });
+
+// P3: the work screen's lime coach stripe stays out of the quit confirm (cranberry-tint panel), and the
+// disabled Back button's focus ring keeps 3:1 against the player.
+check('player-p3', { viewports: ['phone'], state: 'busy', demos: true },
+  async (page) => {
+    await startWorkout(page, { run: false });
+    await page.locator('[data-act="pl-toggle"]').focus();
+    await page.keyboard.press('Shift+Tab');
+    const ring = await page.evaluate(() => {
+      const el = document.activeElement; const cs = getComputedStyle(el);
+      let o = 1; for (let e = el; e && e.nodeType === 1; e = e.parentElement) o *= parseFloat(getComputedStyle(e).opacity);
+      return { act: el.dataset.act, disabled: el.getAttribute('aria-disabled'), fv: el.matches(':focus-visible'), colour: cs.outlineColor, style: cs.outlineStyle, o, bg: getComputedStyle(document.querySelector('[data-player]')).backgroundColor };
+    });
+    assert.equal(ring.act, 'pl-back', 'Shift+Tab from Go did not reach Back');
+    assert.equal(ring.disabled, 'true', 'Back is not disabled on the first move');
+    assert.ok(ring.fv && ring.style !== 'none', 'the disabled Back shows no focus ring');
+    const f = rgb(ring.colour); const b = rgb(ring.bg); const mix = f.map((v, i) => v * ring.o + b[i] * (1 - ring.o));
+    assert.ok(ratio(mix, b) >= 3, `the disabled Back's focus ring is ${ratio(mix, b).toFixed(2)}:1 (opacity ${ring.o})`);
+    await page.locator('[data-act="pl-toggle"]').click(); // Go
+    await page.locator('[data-act="pl-quit"]').click();
+    await page.locator('.pl-confirm').waitFor();
+    const stripe = await page.evaluate(() => {
+      const c = document.querySelector('.pl-confirm .coach');
+      return c && c.getClientRects().length ? getComputedStyle(c).borderLeftColor : null;
+    });
+    assert.ok(stripe, 'no coach line in the quit confirm at 844px tall');
+    assert.notEqual(stripe, 'rgb(217, 245, 100)', 'the lime work stripe leaks into the quit confirm');
   });
 
 // ---------- SCREENSHOT PASS (only with --shots) ----------

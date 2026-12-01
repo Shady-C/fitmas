@@ -149,7 +149,8 @@ export function player(ctx) {
 
   const wakeNote = ui.wakeNote && status !== 'running'
     ? '<p class="pl-note">Your screen may dim. Set Auto-Lock to Never while you train.</p>' : '';
-  const cue = wakeNote || (target.cue ? `<p class="pl-cue">${esc(target.cue)}</p>` : '');
+  // The note sits over the cue (css) rather than in its place, so pausing never resizes the clip.
+  const cue = `${wakeNote}${target.cue ? `<p class="pl-cue">${esc(target.cue)}</p>` : ''}`;
   // Work: "Next up" and what follows. Rest: the move after the one coming up, as "Then ...".
   let upNext = '';
   let upKey = 'Next up';

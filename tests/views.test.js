@@ -380,6 +380,8 @@ test('player: Quit sits in the top line, the confirm state is marked, the wake-l
   const ready = render({ player: { status: 'ready', wakeNote: true } });
   assert.match(ready, /<div class="pl-top" data-part="top">[\s\S]*data-act="pl-quit"[\s\S]*<\/div>\s*<div class="pl-live"/);
   assert.match(ready, /Your screen may dim\. Set Auto-Lock to Never while you train\./);
+  // The note sits over the cue (same box), so the cue stays in the markup behind it: pausing never resizes the clip.
+  assert.match(ready, /<div class="pl-cuebox" data-part="cue"><p class="pl-note">[^<]*<\/p><p class="pl-cue">/);
   assert.doesNotMatch(render({ player: { status: 'running', wakeNote: true } }), /Auto-Lock/, 'only while not running');
   assert.doesNotMatch(render({ player: { status: 'ready' } }), /Auto-Lock/);
   const q = render({ player: { status: 'paused', confirmQuit: true } });

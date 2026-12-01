@@ -253,3 +253,9 @@ Deliberate differences from the text above:
 - On phones the lock glyph sits in the locked tile's top-right corner.
 - `refreshRunSheet` redraws the run sheet's move rows when clip data arrives, which adds the Demo labels.
 - Focus rings are lime on every pine surface (one rule in `css/styles.css`) and pine on the lime rank award.
+- In the player the toast sits in the slot under the move name (its top on the clip's or the coach line's top, as wide as the clip), not above the controls: `placeToast` in `js/app.js` caps it at up to three lines so it never reaches the timer, next-up, the controls, Quit or the clip's How to button. On the pine work screen it is cream with pine text.
+- No blanket "hide the cue on short screens" rule: when the clock box is too short, `fitPlayer` gives way above the timer in the order clip (shrink, then hide), coach line (its slot shrinks, then it hides), cue last. The coach line shows on moves without a clip down to 667px tall.
+- The clip's slot is a function of the viewport: 27dvh tall, at most 3:4 of the card's width; a wide clip on a narrow phone is cropped (object-fit:cover) to no squarer than 4:3. On screens 741px and taller a move without a clip gives the coach line the same slot (centred, a larger quote), the cue is `--t-title` and the player's gap is `--space-4`.
+- The clip's frame (`--bw` currentColor) appears with its first frame of video (`.has-frame` on `loadeddata`); until then the box is a borderless pine-soft (pine-tint at rest) placeholder of the same size with the How to button.
+- The screen-dim note covers the cue (same box) instead of replacing it, so pausing never resizes the clip.
+- The disabled Back button stays opaque (its label dims, its edge is pine-soft / `--line`), so its focus ring keeps full contrast.
