@@ -19,12 +19,15 @@ days add up. The site has to make pressing Start on a tired Day 17 more likely.
 - Workouts differ day to day (randomized) while intensity climbs every 5 days.
 - See progress: calendar doors, streak, ranks, badges, totals, benchmarks.
 - Works on a phone propped on the floor: big timer, sound cues, screen stays on.
-- Fork-friendly: one program file to edit, no build step, no accounts, no keys.
+- Fork-friendly: one program file to edit, no build step, no accounts, no keys in the site.
+  (Superseded 2026-12-01: "no keys" now means no keys in the site; the optional exercise demos
+  use a key held only by a Cloudflare Worker. See 2026-12-01-exercise-demos-design.md.)
 
 ## Non-goals
 
 - Accounts, servers, cross-device sync, squads or social features.
-- Exercise videos or photos per move (text cues only).
+- ~~Exercise videos or photos per move (text cues only).~~ Superseded 2026-12-01: demo clips and
+  "How to" sheets from exerciseapi.dev, see 2026-12-01-exercise-demos-design.md.
 - Native apps, app-store builds, notifications.
 
 ## Anti-goals
