@@ -410,7 +410,7 @@ async function noHOverflow(page) {
   const o = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - innerWidth)); // scrollbar-gutter makes scrollWidth smaller than innerWidth
   assert.equal(o, 0, `page is ${o}px wider than the viewport`);
 }
-check('no-h-overflow', { viewports: ['phone', 'short', 'desk'], state: 'busy', route: OVERFLOW_ROUTES }, noHOverflow);
+check('no-h-overflow', { viewports: ['phone', 'short', 'desk', [320, 568]], state: 'busy', route: OVERFLOW_ROUTES }, noHOverflow);
 
 // The player is one screen: the page never scrolls and neither does the player, on every segment.
 async function playerNoScroll(page) {
@@ -1508,42 +1508,71 @@ for (const state of ['fresh', 'busy', 'rank-long']) {
 
 // ---------- Task 12: drawn marks ----------
 
-// The tree mark is an inline SVG at least 24px square, and nothing on the page is cut out with clip-path.
-check('brand-mark', { viewports: ['phone', 'desk'], route: ['today', 'progress'] },
+// The tree mark is an inline SVG at least 24px square, its trunk-less base standing on the wordmark's baseline
+// (within 1.5px), and nothing on the page is cut out with clip-path. The baseline is measured with a
+// zero-height inline-block probe set in the wordmark's own line (the text is wrapped for the measurement only).
+check('brand-mark', { viewports: ['phone', 'desk', [320, 568]], route: ['today', 'progress'] },
   async (page) => {
     const r = await page.evaluate(() => {
-      const t = document.querySelector('.brand svg.tree');
+      const brand = document.querySelector('.brand');
+      const t = brand.querySelector('svg.tree');
       const b = t && t.getBoundingClientRect();
-      const word = document.querySelector('.brand');
+      const text = [...brand.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+      const wrap = document.createElement('span'); const probe = document.createElement('span');
+      probe.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+      text.replaceWith(wrap); wrap.append(text, probe);
+      const baseline = probe.getBoundingClientRect().bottom;
+      wrap.replaceWith(text);
+      const polys = t ? [...t.querySelectorAll('polygon')].map((p) => p.getBoundingClientRect().bottom) : [];
       const clipped = [...document.querySelectorAll('*')].filter((el) => getComputedStyle(el).clipPath !== 'none').map((el) => el.className || el.tagName);
-      return { has: !!t, w: b && b.width, h: b && b.height, bottom: b && b.bottom, wordBottom: word.getBoundingClientRect().bottom, clipped };
+      return { has: !!t, w: b && b.width, h: b && b.height, treeBottom: Math.max(...polys), baseline, clipped };
     });
     assert.ok(r.has, 'no svg.tree in the brand');
     assert.ok(r.w >= 24 && r.h >= 24, `tree is ${r.w}x${r.h}`);
+    assert.ok(Number.isFinite(r.baseline), 'no baseline measured');
+    assert.ok(Math.abs(r.treeBottom - r.baseline) <= 1.5, `the tree's base is at ${r.treeBottom.toFixed(1)}px, the wordmark's baseline at ${r.baseline.toFixed(1)}px`);
     assert.deepEqual(r.clipped, [], `computed clip-path on ${r.clipped.join(', ')}`);
   });
 
-// The lock glyph: a 14px currentColor mask on locked doors and locked badges, never on open ones.
-check('lock-glyph', { viewports: ['phone'], state: 'busy', route: ['calendar', 'progress'] },
+// The lock glyph: a 14px currentColor mask on locked doors and locked badges, never on open ones. Badge locks
+// are full strength; door locks are quiet (45%), stand clear of the door number, and the legend's Locked
+// swatch carries the same glyph.
+check('lock-glyph', { viewports: ['phone', [320, 568]], state: ['busy', 'fresh'], route: ['calendar', 'progress'] },
   async (page, vp) => {
     if (vp.route === 'progress') { await page.locator('.badges-locked summary').click(); await settle(page); }
     const r = await page.evaluate((route) => {
       const pick = route === 'calendar'
-        ? [['.door-tile.is-locked .door-info', '::after'], ['.door-tile.is-done .door-info', '::after']]
+        ? [['.door-tile.is-locked .door-info', '::after'], ['.door-tile.is-done .door-info', '::after'], ['.key.is-locked', '::after']]
         : [['.badge:not(.is-earned) .badge-state', '::before'], ['.badge.is-earned .badge-state', '::before']];
-      return pick.map(([sel, pseudo]) => {
+      const out = pick.map(([sel, pseudo]) => {
         const el = document.querySelector(sel);
         if (!el) return null;
         const cs = getComputedStyle(el, pseudo);
-        return { sel, content: cs.content, mask: cs.maskImage || cs.webkitMaskImage, w: cs.width, h: cs.height, bg: cs.backgroundColor, color: getComputedStyle(el).color };
+        return { sel, content: cs.content, mask: cs.maskImage || cs.webkitMaskImage, w: cs.width, h: cs.height, bg: cs.backgroundColor, color: getComputedStyle(el).color, opacity: Number(cs.opacity) };
       });
+      // The gap between each locked door's number and its lock (the lock is the ::after, top-right).
+      const gaps = route !== 'calendar' ? [] : [...document.querySelectorAll('.door-tile.is-locked')].map((t) => {
+        const rg = document.createRange(); rg.selectNodeContents(t.querySelector('b')); const num = rg.getBoundingClientRect(); // the digits, not the block
+        const tile = t.getBoundingClientRect(); const cs = getComputedStyle(t.querySelector('.door-info'), '::after');
+        const lockLeft = cs.position === 'absolute' ? tile.right - parseFloat(cs.right) - parseFloat(cs.width) : null;
+        return lockLeft === null ? null : Math.round(lockLeft - num.right);
+      }).filter((g) => g !== null);
+      return { out, gaps };
     }, vp.route);
-    const [locked, open] = r;
+    const [locked, open, key] = r.out;
     assert.ok(locked, 'no locked element');
     assert.match(locked.mask, /^url\("data:image\/svg\+xml/, `${locked.sel} has no mask`);
     assert.equal(locked.w, '14px'); assert.equal(locked.h, '14px');
     assert.equal(locked.bg, locked.color, 'the glyph is drawn in currentColor');
     assert.ok(!open || open.content === 'none' || open.mask === 'none', `${open && open.sel} shows a lock`);
+    if (vp.route === 'calendar') {
+      assert.ok(Math.abs(locked.opacity - 0.45) < 0.01, `door locks are quiet, not ${locked.opacity}`);
+      assert.ok(key && /^url\("data:image\/svg\+xml/.test(key.mask), 'the legend\'s Locked swatch has no lock');
+      const tight = r.gaps.filter((g) => g < 8);
+      assert.deepEqual(tight, [], `a door lock sits ${Math.min(...r.gaps)}px from its number`);
+    } else {
+      assert.equal(locked.opacity, 1, 'badge locks stay full strength');
+    }
   });
 
 // ---------- Task 13: focus rings and tap targets ----------
@@ -1629,7 +1658,7 @@ check('focus-visible-on-pine', { viewports: ['phone'], state: 'busy', route: ['t
 
 // Each pine-filled surface on a page gets a probe button; tabbing onto it must draw a lime ring, and a
 // probe on the lime award must get pine. Needed because no real control sits on most of these surfaces yet.
-const PINE_SURFACES = { today: ['.ticket'], progress: ['.hours', '.badge.is-earned', '.about'], settings: ['.about'], 'done/13': ['.award:not(.award-rank)', '.award-rank', '.bigstats', '.ticket'] };
+const PINE_SURFACES = { today: ['.ticket'], progress: ['.hours', '.badge.is-earned', '.about'], settings: ['.about'], 'done/13': ['.awards>.awardlist .award:not(.award-rank)', '.awards>.awardlist .award-rank', '.bigstats', '.ticket'] };
 check('focus-ring-per-pine-surface', { viewports: ['phone'], state: 'busy', route: Object.keys(PINE_SURFACES) },
   async (page, vp) => {
     let probed = 0;
@@ -1655,7 +1684,7 @@ check('focus-ring-per-pine-surface', { viewports: ['phone'], state: 'busy', rout
         return out;
       });
       assert.ok(r.visible && r.style !== 'none' && r.w >= 3, `${sel}: probe shows no focus ring`);
-      const want = sel === '.award-rank' ? 'rgb(18, 61, 50)' : 'rgb(217, 245, 100)';
+      const want = sel.endsWith('.award-rank') ? 'rgb(18, 61, 50)' : 'rgb(217, 245, 100)';
       assert.equal(r.ring, want, `${sel}: ring is ${r.ring}, want ${want}`);
       probed++;
     }

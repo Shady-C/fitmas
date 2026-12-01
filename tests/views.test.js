@@ -878,7 +878,8 @@ test('progress and done show icons, not letter codes', () => {
   const awards = done.match(/<li class="award[\s\S]*?<\/li>/g) || [];
   assert.ok(awards.length >= 2);
   for (const a of awards) assert.match(a, /<svg class="icon"/, 'each award has an icon');
-  assert.match(awards[0], /<svg class="icon" width="40"/, 'the lead award has the big icon');
+  assert.match(awards[0], /<svg class="icon" width="48"/, 'the lead award has the big icon');
+  for (const a of awards.slice(1)) assert.match(a, /<svg class="icon" width="24"/, 'the other awards are light rows with a 24px icon');
   assert.match(done, /class="award award-rank"[\s\S]*?<svg class="icon"/, 'rank awards have an icon too');
 });
 

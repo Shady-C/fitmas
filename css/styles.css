@@ -40,8 +40,8 @@ button{cursor:pointer}
 :focus-visible{outline:var(--focus-w) solid var(--focus);outline-offset:4px}
 /* The ring sits outside the control, on whatever is behind it. Every pine-filled surface lists itself here
    so a control inside it gets the lime ring (cranberry on pine is under 2:1); lime surfaces get pine. */
-.dark :focus-visible,.ticket :focus-visible,.card-pine :focus-visible,.about :focus-visible,.hours :focus-visible,.bigstats :focus-visible,.award :focus-visible,.badge.is-earned :focus-visible{outline-color:var(--lime)}
-.award-rank :focus-visible{outline-color:var(--pine)}
+.dark :focus-visible,.ticket :focus-visible,.card-pine :focus-visible,.about :focus-visible,.hours :focus-visible,.bigstats :focus-visible,.awards>.awardlist .award :focus-visible,.badge.is-earned :focus-visible{outline-color:var(--lime)}
+.awards>.awardlist .award-rank :focus-visible{outline-color:var(--pine)}
 .sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .skip{position:absolute;left:-9999px}
 .skip:focus{left:var(--space-2);top:var(--space-2);background:var(--paper);color:var(--pine);padding:var(--space-4);z-index:30;font-weight:800}
@@ -118,6 +118,21 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .hero .count{color:var(--cranberry);display:inline-block;padding-right:.04em}
 .heroArt{width:100%;height:auto;display:block;mix-blend-mode:multiply;max-height:22rem;object-fit:contain}
 .over .sticker{justify-self:center;margin:var(--space-6) 0}
+/* Phones: the ornament is a small sticker beside the heading, not a 200px block pushing the stats down.
+   The copy column dissolves into the grid so the kicker and h1 sit left of it, the rest full width. */
+@media (max-width:699px){
+  .over{grid-template-columns:minmax(0,1fr) auto;column-gap:var(--space-4);align-items:start;padding:var(--space-8) 0}
+  .over .heroCopy{display:contents}
+  .over .heroCopy>*{grid-column:1}
+  .over .heroCopy>p:not(.kicker),.over .controls{grid-column:1/-1}
+  .over .sticker{grid-column:2;grid-row:1/3;width:5.5rem;margin:0}
+}
+/* Under 360px "Challenge complete." needs the full width: the sticker sits beside the kicker instead. */
+@media (max-width:359px){
+  .over .heroCopy>h1{grid-column:1/-1}
+  .over .sticker{grid-row:1;width:4.5rem}
+  .over .kicker{align-self:center}
+}
 .dark{background:var(--pine);color:var(--cream)}
 .band{padding:var(--space-6) 0}
 
@@ -207,14 +222,18 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .key.is-missed{border-style:dashed;border-color:var(--muted);background:transparent}
 .key.is-today{background:var(--lime)}
 .key.is-locked{background:var(--cream-deep);border-color:var(--line)}
-.phases{display:grid;gap:var(--space-6)}
+.phases{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-6)}
+.phase,.phase-head{min-width:0}
 .phase-head{display:flex;align-items:baseline;gap:var(--space-2);border-bottom:var(--bw-hair) solid var(--pine);padding-bottom:var(--space-2);margin-bottom:var(--space-2)}
 .phase-no{font-size:var(--t-title);color:var(--cranberry-deep)}
 .phase-head h2{font-size:var(--t-d2);color:var(--pine)}
 .phase-int{margin-left:auto;font-size:var(--t-small);font-weight:800;color:var(--muted)}
-.doorgrid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,1fr);gap:var(--space-2)}
+.doorgrid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--space-2)}
 .door-tile{position:relative;display:flex;flex-direction:column;justify-content:space-between;min-height:5.4rem;padding:var(--space-2) var(--space-1) var(--space-2) var(--space-2);text-decoration:none;border:var(--bw) solid var(--pine);border-radius:var(--radius);background:var(--paper);color:var(--pine);line-height:1.05}
 .door-tile b{font-size:var(--t-d2);line-height:1}
+/* Under 360px five doors a row leave ~51px a door: too narrow for an 11px date or tag beside the number
+   and the lock. Three a row keeps every label on one line and the lock well clear of the number. */
+@media (max-width:359px){.doorgrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .door-info{display:flex;flex-direction:column;gap:var(--space-1)}
 .door-info small{white-space:nowrap}
 .door-info .chip{align-self:flex-start;padding:0 var(--space-1);border-width:0;line-height:1.45}
@@ -226,9 +245,14 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .door-tile.is-locked{background:var(--cream-deep);border-width:var(--bw-hair);border-color:var(--line);color:var(--muted)}
 .door-tile.is-locked .chip{background:var(--muted);color:var(--cream)}
 /* The lock glyph: one drawing (js/icons.js 'lock', a touch heavier for 14px) as a currentColor mask.
-   On a phone it sits in the locked door's top-right corner, clear of the date and the TEST/LIGHT tag. */
-.door-tile.is-locked .door-info::after,.badge:not(.is-earned) .badge-state::before{content:"";flex-shrink:0;width:14px;height:14px;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Crect%20x='5'%20y='11'%20width='14'%20height='10'%20rx='2'/%3E%3Cpath%20d='M8%2011V7.5a4%204%200%200%201%208%200V11'/%3E%3Cpath%20d='M12%2015v2'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Crect%20x='5'%20y='11'%20width='14'%20height='10'%20rx='2'/%3E%3Cpath%20d='M8%2011V7.5a4%204%200%200%201%208%200V11'/%3E%3Cpath%20d='M12%2015v2'/%3E%3C/svg%3E") center/contain no-repeat}
-.door-tile.is-locked .door-info::after{position:absolute;top:var(--space-2);right:var(--space-2)}
+   Full strength on locked badges. On doors it is quiet (most doors are locked on a fresh calendar, and the
+   shut-door fill already says so): 45% strength, in the top-right corner clear of the number, date and tag.
+   The legend's Locked swatch carries the same glyph. */
+:root{--lock-glyph:url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Crect%20x='5'%20y='11'%20width='14'%20height='10'%20rx='2'/%3E%3Cpath%20d='M8%2011V7.5a4%204%200%200%201%208%200V11'/%3E%3Cpath%20d='M12%2015v2'/%3E%3C/svg%3E")}
+.door-tile.is-locked .door-info::after,.badge:not(.is-earned) .badge-state::before,.key.is-locked::after{content:"";flex-shrink:0;width:14px;height:14px;background:currentColor;-webkit-mask:var(--lock-glyph) center/contain no-repeat;mask:var(--lock-glyph) center/contain no-repeat}
+.door-tile.is-locked .door-info::after{position:absolute;top:var(--space-2);right:var(--space-2);opacity:.45}
+.key.is-locked{display:grid;place-items:center;color:var(--muted)}
+.key.is-locked::after{width:11px;height:11px;opacity:.8}
 @media (hover:hover) and (pointer:fine){.door-tile:hover{border-color:var(--pine)}}
 
 /* ---------- day view ---------- */
@@ -534,15 +558,22 @@ html:has(dialog[open]){overflow:hidden}
 .recap-stats{border-radius:var(--radius-card);overflow:hidden;color:var(--cream)}
 .recap-stats .recap-rank{font-size:var(--t-d2);line-height:1.05;text-transform:uppercase;padding-top:var(--space-2)}
 .awardlist{list-style:none;margin:0;padding:0;display:grid;gap:var(--space-2)}
-.award{display:grid;grid-template-columns:4.2rem 1fr;align-items:center;gap:var(--space-4);background:var(--pine);color:var(--cream);border-radius:var(--radius);padding:var(--space-4)}
-.award .icon{justify-self:center;color:var(--lime)}
+/* The icon column is the icon's own width, so a 48px or 24px icon never floats in a wide column. */
+.award{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:var(--space-4);background:var(--pine);color:var(--cream);border-radius:var(--radius);padding:var(--space-4)}
+.award .icon{flex-shrink:0;color:var(--lime)}
 .award h3{color:var(--lime);margin:var(--space-1) 0}
 .award p{font-size:var(--t-small)}
 .award-rank{background:var(--lime);color:var(--pine)}
 .award-rank h3,.award-rank .icon{color:var(--pine)}
-/* The award that leads the screen is the moment: its name is one step larger and it has more room. */
-.awards>.awardlist .award{padding:var(--space-5) var(--space-4)}
+/* The award that leads the screen is the moment, and the only card: a 48px icon, its name one step larger. */
+.awards>.awardlist .award{padding:var(--space-5) var(--space-4) var(--space-5) var(--space-5)}
 .awards>.awardlist .award h3{font-size:var(--t-d1);line-height:1;text-wrap:balance;overflow-wrap:anywhere}
+/* The rest are light rows on the page: 24px pine icon, the name as a row title, one muted line under a hairline. */
+.awards-more .awardlist{gap:0;max-width:34rem}
+.awards-more .award{gap:var(--space-3);padding:var(--space-3) var(--space-2);border-top:var(--bw-hair) solid var(--line);border-radius:0;background:transparent;color:var(--muted)}
+.awards-more .award .icon,.awards-more .award h3{color:var(--pine)}
+.awards-more .award h3{margin:0;font:700 var(--t-title)/1.25 var(--body);letter-spacing:0;text-transform:none}
+.awards-more .award p{text-wrap:pretty}
 /* The disclosure row shared by "N more awards" (done) and "N locked" (Progress): a 44px text row under
    a hairline, the label with its chevron right after it (drawn from two borders, turned when open). No box.
    The small side padding keeps the inset focus ring off the label. */

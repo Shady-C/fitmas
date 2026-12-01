@@ -221,15 +221,16 @@ const SLOT_LABEL = (ctx, key, light) => {
 // One award leads the screen (the highest new rank if any, else the first); the others wait in a closed "N more".
 function awardsBlock(list) {
   if (!list.length) return '';
-  // The lead award's icon is a step bigger, like its name. Ranks have no badge id: they get the chevrons.
-  const item = (a, size = 32) => `<li class="award award-${a.kind}">
-      ${icon(a.kind === 'rank' ? 'rank' : BADGE_ICON[a.id], size)}
-      <div><p class="award-kind">${a.kind === 'rank' ? 'New rank' : 'New badge'}</p><h3>${esc(a.name)}</h3><p>${esc(a.desc)}</p></div></li>`;
+  // The lead award is a card with a 48px icon. The rest are light rows (24px icon, name, one line), their
+  // kind kept for screen readers. Ranks have no badge id: they get the chevrons.
+  const item = (a, lead) => `<li class="award award-${a.kind}">
+      ${icon(a.kind === 'rank' ? 'rank' : BADGE_ICON[a.id], lead ? 48 : 24)}
+      <div><p class="award-kind${lead ? '' : ' sr-only'}">${a.kind === 'rank' ? 'New rank' : 'New badge'}</p><h3>${esc(a.name)}</h3><p>${esc(a.desc)}</p></div></li>`;
   const k = list.map((a) => a.kind).lastIndexOf('rank');
   const lead = list[k < 0 ? 0 : k];
   const rest = list.filter((a) => a !== lead);
-  const more = rest.length ? `<details class="awards-more"><summary>${rest.length} more ${rest.length === 1 ? 'award' : 'awards'}</summary><ul class="awardlist">${rest.map((a) => item(a)).join('')}</ul></details>` : '';
-  return `<section class="awards" aria-labelledby="awards-h"><h2 class="section-title" id="awards-h">Just earned</h2><ul class="awardlist">${item(lead, 40)}</ul>${more}</section>`;
+  const more = rest.length ? `<details class="awards-more"><summary>${rest.length} more ${rest.length === 1 ? 'award' : 'awards'}</summary><ul class="awardlist">${rest.map((a) => item(a, false)).join('')}</ul></details>` : '';
+  return `<section class="awards" aria-labelledby="awards-h"><h2 class="section-title" id="awards-h">Just earned</h2><ul class="awardlist">${item(lead, true)}</ul>${more}</section>`;
 }
 
 function benchForm(ctx, n) {
