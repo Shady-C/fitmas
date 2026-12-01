@@ -67,3 +67,37 @@ test('font sizes come from the scale', () => {
 test('letter-spacing uses at most three values', () => {
   assert.ok(new Set(declarations('letter-spacing').map((d) => d.value)).size <= 3);
 });
+
+// ---------- Task 4: borders, radii, spacing, dashes, stripes ----------
+
+const allCss = CSS.map(read).join('\n');
+const count = (re) => (allCss.match(re) || []).length;
+// Every rule whose declarations match `re`, as { selector, body }. Rules nested in @media count too.
+function rulesMatching(re) {
+  const out = [];
+  for (const m of allCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (re.test(m[2])) out.push({ selector: m[1].trim(), body: m[2] });
+  }
+  return out;
+}
+
+test('radii come from three tokens', () => {
+  for (const d of declarations('border-radius')) assert.match(d.value, /^(var\(--radius(-chip|-card)?\)|50%|0|inherit)( (var\(--radius(-chip|-card)?\)|0))*$/, `${d.file}: ${d.value}`);
+});
+test('border widths come from tokens', () => {
+  assert.doesNotMatch(allCss, /\b\d+px (solid|dashed|dotted)\b/);
+});
+// Spec 4.2: Start, today's door, the player card, the ticket stamp, plus the pagehead rule and the
+// current-tab marker (plan, Task 4). Focus rings have their own width token (--focus-w).
+test('strong borders are rare', () => {
+  const n = count(/var\(--bw-strong\)/g);
+  assert.ok(n >= 1 && n <= 8, `${n} uses`);
+  const owners = /\.btn-start|\.door-tile\.is-today|\.player|\.stamp|\.pagehead|^nav a$/;
+  for (const r of rulesMatching(/var\(--bw-strong\)/)) assert.match(r.selector, owners, `--bw-strong on ${r.selector}`);
+});
+test('dashed and dotted lines are rare', () => assert.ok(count(/\b(dashed|dotted)\b/g) <= 6, `${count(/\b(dashed|dotted)\b/g)} uses`));
+test('the left stripe belongs to the coach', () => {
+  const stripes = rulesMatching(/border-left:\s*6px|border-left:[^;]*var\(--stripe\)/);
+  assert.deepEqual(stripes.map((r) => r.selector), ['.coach']);
+});
+test('spacing uses the scale', () => assert.ok(count(/var\(--space-/g) >= 60, `${count(/var\(--space-/g)} uses`));
