@@ -1,0 +1,446 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { PROGRAM } from '../js/program.js';
+import { KEY, defaultState, mergeStates, save, peek } from '../js/store.js';
+import { createCloud, statusText, CLOUD_KEY } from '../js/cloud.js';
+
+const CFG = { ...PROGRAM, cloud: { url: 'https://proj.supabase.test', anonKey: 'anon-key' } };
+const NOW = new Date('2026-12-05T12:00:00.000Z');
+const rec = (d) => ({ completedAt: `2026-12-0${d}T08:00:00.000Z`, late: false, swaps: {}, notes: '' });
+const withDays = (seed, nums, over = {}) => {
+  const days = {};
+  for (const n of nums) days[n] = rec(n);
+  return { ...defaultState(PROGRAM, seed), startDate: '2026-12-01', days, updatedAt: '2026-12-04T09:00:00.000Z', ...over };
+};
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+function memStorage() {
+  const m = new Map();
+  return {
+    map: m,
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => { m.set(k, String(v)); },
+    removeItem: (k) => { m.delete(k); },
+  };
+}
+
+const user = (id = 'u1') => ({ id, email: `${id}@example.test`, user_metadata: { full_name: `Name ${id}` } });
+
+// A stand-in for a Supabase client: auth, rpc and a tiny from() query builder over an in-memory db.
+function stubClient({ session = null, progress = null, offline = false } = {}) {
+  const db = {
+    progress, // { state, rev } | null
+    profiles: { u1: { display_name: 'Ann', invite_code: 'inviteAnn01' } },
+    crew_stats: [],
+    nudges: [],
+    friendships: [],
+  };
+  const calls = [];
+  const fail = { data: null, error: { message: 'Failed to fetch' } };
+  let revN = 0;
+  const client = {
+    db,
+    calls,
+    offline,
+    authCb: null,
+    auth: {
+      session,
+      async getSession() { return { data: { session: client.auth.session }, error: null }; },
+      onAuthStateChange(cb) { client.authCb = cb; return { data: { subscription: { unsubscribe() {} } } }; },
+      async signInWithOtp(args) { calls.push(['otp', args]); return { data: {}, error: null }; },
+      async signInWithOAuth(args) { calls.push(['oauth', args]); return { data: {}, error: null }; },
+      async signOut() { calls.push(['signOut']); client.auth.session = null; return { error: null }; },
+    },
+    async rpc(name, args) {
+      calls.push(['rpc', name, args]);
+      if (client.offline) return fail;
+      if (name === 'save_progress') {
+        const cur = db.progress;
+        if ((cur ? cur.rev : null) !== args.expected_rev) {
+          return { data: [{ ok: false, rev: cur ? cur.rev : null, state: cur ? cur.state : null }], error: null };
+        }
+        const rev = `r${++revN}`;
+        db.progress = { state: JSON.parse(JSON.stringify(args.state)), rev };
+        return { data: [{ ok: true, rev, state: null }], error: null };
+      }
+      if (name === 'accept_invite') return { data: true, error: null };
+      if (name === 'crew_board') {
+        return { data: [
+          { user_id: 'u3', display_name: 'Cy', current_streak: 1, days_done: 1, finished: false, is_self: false },
+          { user_id: 'u1', display_name: 'Ann', current_streak: 4, days_done: 4, finished: false, is_self: true },
+        ], error: null };
+      }
+      if (name === 'regenerate_invite') return { data: 'newCode0001', error: null };
+      if (name === 'unseen_nudges') return { data: [{ id: 7, from_name: 'Cy', line_key: 'coach:1', created_at: 'x' }], error: null };
+      if (name === 'invite_preview') return { data: [{ display_name: 'Ann', current_streak: 3, days_done: 4 }], error: null };
+      return { data: null, error: null };
+    },
+    from(table) {
+      const q = { table, op: 'select', filters: [], cols: null, row: null, single: false };
+      const b = {
+        select(cols) { q.cols = cols; return b; },
+        eq(c, v) { q.filters.push(['eq', c, v]); return b; },
+        in(c, v) { q.filters.push(['in', c, v]); return b; },
+        maybeSingle() { q.single = true; return b; },
+        upsert(row) { q.op = 'upsert'; q.row = row; return b; },
+        update(row) { q.op = 'update'; q.row = row; return b; },
+        delete() { q.op = 'delete'; return b; },
+        then(res, rej) { return Promise.resolve(run(q)).then(res, rej); },
+      };
+      return b;
+    },
+  };
+  function run(q) {
+    calls.push(['from', q.table, q.op, q.row, q.filters]);
+    if (client.offline) return fail;
+    const me = client.auth.session && client.auth.session.user.id;
+    if (q.table === 'progress' && q.op === 'select') return { data: db.progress ? { ...db.progress } : null, error: null };
+    if (q.table === 'crew_stats' && q.op === 'upsert') {
+      if (q.row.tz === 'Mars/Olympus') return { data: null, error: { code: '23503', message: 'unknown zone' } };
+      db.crew_stats.push(q.row);
+      return { data: null, error: null };
+    }
+    if (q.table === 'profiles' && q.op === 'select') return { data: db.profiles[me] || null, error: null };
+    if (q.table === 'profiles' && q.op === 'update') { db.profiles[me] = { ...db.profiles[me], ...q.row }; return { data: null, error: null }; }
+    return { data: null, error: null };
+  }
+  return client;
+}
+
+// The app's side: one in-memory state, saved to storage like app.js does.
+function harness({ tz = 'Europe/Berlin', program = CFG, local = withDays(1, [1], { cloudOwner: 'u1' }), client = stubClient(), loadClient, busy } = {}) {
+  const storage = memStorage();
+  const h = { state: local, storage, client, loads: 0, sets: [] };
+  save(local, storage);
+  h.cloud = createCloud({
+    program,
+    storage,
+    now: () => NOW,
+    tz,
+    pageUrl: () => 'https://x.test/fitmas/',
+    getState: () => h.state,
+    setState: (next, { mode = 'merge' } = {}) => {
+      h.sets.push(mode);
+      h.state = mode === 'merge' ? mergeStates(h.state, next) : next;
+      if (mode !== 'forget') save(h.state, storage);
+    },
+    busy: busy || (() => false),
+    loadClient: loadClient || (async () => { h.loads++; return client; }),
+  });
+  return h;
+}
+const signedIn = (opts = {}) => stubClient({ session: { user: user('u1') }, ...opts });
+const meta = (h) => JSON.parse(h.storage.getItem(CLOUD_KEY) || 'null');
+const rpcCalls = (h, name) => h.client.calls.filter((c) => c[0] === 'rpc' && c[1] === name);
+
+test('config absent → mode off and no client load', async () => {
+  let loads = 0;
+  const h = harness({ program: PROGRAM, loadClient: async () => { loads++; return stubClient(); } });
+  assert.equal(h.cloud.status().mode, 'off');
+  h.cloud.markDirty();
+  await h.cloud.syncNow();
+  assert.equal(loads, 0);
+  assert.equal(h.cloud.status().mode, 'off');
+  assert.equal(h.storage.getItem(CLOUD_KEY), null);
+  const noCloud = harness({ program: { ...PROGRAM, cloud: undefined } });
+  await noCloud.cloud.syncNow();
+  assert.equal(noCloud.cloud.status().mode, 'off');
+  assert.equal(noCloud.loads, 0);
+});
+
+test('client load failure leaves Fitmas local-only', async () => {
+  let fails = true;
+  let loads = 0;
+  const client = signedIn({ progress: null });
+  const h = harness({ client, loadClient: async () => { loads++; if (fails) throw new Error('CDN blocked'); return client; } });
+  const before = JSON.stringify(h.state);
+  h.cloud.markDirty();
+  await assert.doesNotReject(h.cloud.syncNow());
+  const st = h.cloud.status();
+  assert.equal(st.mode, 'offline');
+  assert.equal(statusText(st, NOW), 'Waiting for connection');
+  assert.equal(meta(h).dirty, true);
+  assert.equal(JSON.stringify(h.state), before);
+  await h.cloud.syncNow(); // the next trigger tries again
+  assert.equal(loads, 2);
+  fails = false;
+  await h.cloud.syncNow();
+  assert.equal(loads, 3);
+  assert.equal(h.cloud.status().mode, 'synced');
+  assert.equal(meta(h).dirty, false);
+});
+
+test('signed-in sync pulls, merges, pushes, writes crew_stats', async () => {
+  const server = withDays(1, [2], { cloudOwner: 'u1', updatedAt: '2026-12-04T10:00:00.000Z' });
+  const client = signedIn({ progress: { state: server, rev: 'r0' } });
+  const h = harness({ client });
+  h.cloud.markDirty();
+  await h.cloud.syncNow();
+  assert.deepEqual(Object.keys(h.state.days).sort(), ['1', '2']);
+  assert.equal(h.state.cloudOwner, 'u1');
+  assert.deepEqual(Object.keys(peek(CFG, h.storage).days).sort(), ['1', '2']);
+  assert.deepEqual(Object.keys(client.db.progress.state.days).sort(), ['1', '2']);
+  assert.equal(client.db.progress.state.cloudOwner, 'u1');
+  assert.equal(rpcCalls(h, 'save_progress')[0][2].expected_rev, 'r0');
+  const m = meta(h);
+  assert.equal(m.dirty, false);
+  assert.equal(m.rev, client.db.progress.rev);
+  assert.equal(m.lastSyncAt, NOW.toISOString());
+  const st = h.cloud.status();
+  assert.equal(st.mode, 'synced');
+  assert.equal(st.at, NOW.toISOString());
+  assert.deepEqual(st.user, { id: 'u1', email: 'u1@example.test', name: 'Ann' });
+  assert.equal(statusText(st, NOW), 'Synced just now');
+  assert.equal(client.db.crew_stats.length, 1);
+  const row = client.db.crew_stats[0];
+  assert.equal(row.user_id, 'u1');
+  assert.equal(row.days_done, 2);
+  assert.equal(row.tz, 'Europe/Berlin');
+  assert.equal(row.today_date, '2026-12-05');
+});
+
+test('push refused for a vanished row retries as a first write', async () => {
+  const client = signedIn({ progress: null });
+  const h = harness({ client });
+  // The device remembers a rev but the server has no row (stale pull vs. push).
+  const orig = client.from.bind(client);
+  client.from = (t) => (t === 'progress' ? { select() { return this; }, eq() { return this; }, maybeSingle() { return this; },
+    then(res) { return Promise.resolve({ data: { state: withDays(1, [3], { cloudOwner: 'u1' }), rev: 'gone' }, error: null }).then(res); } } : orig(t));
+  await h.cloud.syncNow();
+  const saves = rpcCalls(h, 'save_progress');
+  assert.equal(saves.length, 2);
+  assert.equal(saves[0][2].expected_rev, 'gone');
+  assert.equal(saves[1][2].expected_rev, null);
+  assert.equal(h.cloud.status().mode, 'synced');
+  assert.ok(h.state.days[3] && h.state.days[1]);
+});
+
+test('offline sync keeps dirty and mode offline', async () => {
+  const client = signedIn({ progress: null });
+  const h = harness({ client });
+  await h.cloud.syncNow();
+  assert.equal(h.cloud.status().mode, 'synced');
+  client.offline = true;
+  h.state = { ...h.state, days: { ...h.state.days, 2: rec(2) } };
+  h.cloud.markDirty();
+  assert.equal(h.cloud.status().mode, 'pending');
+  const before = JSON.stringify(h.state);
+  await assert.doesNotReject(h.cloud.syncNow());
+  assert.equal(h.cloud.status().mode, 'offline');
+  assert.equal(meta(h).dirty, true);
+  assert.equal(JSON.stringify(h.state), before);
+  client.offline = false;
+  await h.cloud.syncNow();
+  assert.equal(h.cloud.status().mode, 'synced');
+  assert.ok(client.db.progress.state.days[2]);
+});
+
+test('first sign-in on unowned progress uses firstMerge and sets cloudOwner', async () => {
+  // Server empty: the local copy is pushed and becomes the account's.
+  const empty = signedIn({ progress: null });
+  const a = harness({ client: empty, local: withDays(5, [1, 2, 3]) });
+  await a.cloud.syncNow();
+  assert.equal(a.state.cloudOwner, 'u1');
+  assert.equal(peek(CFG, a.storage).cloudOwner, 'u1');
+  assert.equal(empty.db.progress.state.cloudOwner, 'u1');
+  assert.equal(empty.db.progress.state.seed, 5);
+
+  // Server has fewer days and an unowned copy (pushed before owners existed): the device's plan
+  // wins, every day survives, and the result is owned by the signed-in account.
+  const server = withDays(9, [4], { cloudOwner: null, resetAt: '2026-12-01T00:00:00.000Z' });
+  const both = signedIn({ progress: { state: server, rev: 'r0' } });
+  const b = harness({ client: both, local: withDays(5, [1, 2, 3], { resetAt: '2026-12-03T00:00:00.000Z' }) });
+  await b.cloud.syncNow();
+  assert.equal(b.state.cloudOwner, 'u1');
+  assert.equal(b.state.seed, 5);
+  assert.deepEqual(Object.keys(b.state.days).sort(), ['1', '2', '3', '4']);
+  assert.equal(b.state.planAt, NOW.toISOString());
+  assert.equal(both.db.progress.state.cloudOwner, 'u1');
+  assert.deepEqual(Object.keys(both.db.progress.state.days).sort(), ['1', '2', '3', '4']);
+});
+
+test('other owner → owner-mismatch, nothing pushed', async () => {
+  const server = withDays(9, [4], { cloudOwner: 'u1' });
+  const client = signedIn({ progress: { state: server, rev: 'r0' } });
+  const local = withDays(5, [1, 2], { cloudOwner: 'u2' });
+  const h = harness({ client, local });
+  const before = JSON.stringify(h.state);
+  h.cloud.markDirty();
+  await h.cloud.syncNow();
+  const st = h.cloud.status();
+  assert.equal(st.mode, 'owner-mismatch');
+  assert.equal(st.otherOwner, 'u2');
+  assert.equal(rpcCalls(h, 'save_progress').length, 0);
+  assert.equal(client.db.crew_stats.length, 0);
+  assert.equal(JSON.stringify(h.state), before);
+  assert.equal(client.db.progress.rev, 'r0');
+});
+
+test('set-aside stores old progress and loads server copy', async () => {
+  const server = withDays(9, [4], { cloudOwner: 'u1' });
+  const client = signedIn({ progress: { state: server, rev: 'r0' } });
+  const local = withDays(5, [1, 2], { cloudOwner: 'u2' });
+  const h = harness({ client, local });
+  await h.cloud.syncNow();
+  assert.equal(h.cloud.status().mode, 'owner-mismatch');
+  await h.cloud.resolveOwnerMismatch('set-aside');
+  const aside = JSON.parse(h.storage.getItem(`${KEY}.set-aside.u2`));
+  assert.deepEqual(Object.keys(aside.days).sort(), ['1', '2']);
+  assert.equal(aside.cloudOwner, 'u2');
+  assert.equal(h.state.cloudOwner, 'u1');
+  assert.equal(h.state.seed, 9);
+  assert.deepEqual(Object.keys(h.state.days), ['4']);
+  assert.ok(h.sets.includes('set'));
+  assert.notEqual(h.cloud.status().mode, 'owner-mismatch');
+  assert.deepEqual(Object.keys(client.db.progress.state.days), ['4']); // u2's days never reach u1
+
+  // No server copy: a fresh plan owned by the account.
+  const none = signedIn({ progress: null });
+  const g = harness({ client: none, local: withDays(5, [1, 2], { cloudOwner: 'u2' }) });
+  await g.cloud.syncNow();
+  await g.cloud.resolveOwnerMismatch('set-aside');
+  assert.ok(g.storage.getItem(`${KEY}.set-aside.u2`));
+  assert.equal(g.state.cloudOwner, 'u1');
+  assert.deepEqual(g.state.days, {});
+  assert.equal(none.db.progress.state.cloudOwner, 'u1');
+  assert.deepEqual(none.db.progress.state.days, {});
+});
+
+test('signOut({forget:false}) keeps fitmas.v1', async () => {
+  const h = harness({ client: signedIn() });
+  await h.cloud.syncNow();
+  await h.cloud.signOut({ forget: false });
+  assert.ok(h.storage.getItem(KEY));
+  assert.equal(h.state.days[1].completedAt, rec(1).completedAt);
+  assert.equal(h.cloud.status().mode, 'signed-out');
+  assert.equal(h.cloud.status().user, null);
+  assert.ok(h.client.calls.some((c) => c[0] === 'signOut'));
+});
+
+test('signOut({forget:true}) clears it', async () => {
+  const h = harness({ client: signedIn() });
+  await h.cloud.syncNow();
+  await h.cloud.signOut({ forget: true });
+  assert.equal(h.storage.getItem(KEY), null);
+  assert.equal(h.storage.getItem(CLOUD_KEY), null);
+  assert.deepEqual(h.state.days, {});
+  assert.equal(h.state.cloudOwner, null);
+  assert.equal(h.sets.at(-1), 'forget');
+  assert.equal(h.cloud.status().mode, 'signed-out');
+});
+
+test('pending invite accepted on sign-in then cleared', async () => {
+  const client = stubClient({ session: null, progress: null });
+  const h = harness({ client });
+  h.cloud.rememberInvite('inviteBob01');
+  assert.equal(h.cloud.pendingInvite(), 'inviteBob01');
+  await h.cloud.syncNow();
+  assert.equal(h.cloud.status().mode, 'signed-out');
+  assert.equal(rpcCalls(h, 'accept_invite').length, 0);
+  // The magic link lands: Supabase reports the new session.
+  client.auth.session = { user: user('u1') };
+  client.authCb('SIGNED_IN', client.auth.session);
+  await tick();
+  await h.cloud.syncNow();
+  const acc = rpcCalls(h, 'accept_invite');
+  assert.equal(acc.length, 1);
+  assert.deepEqual(acc[0][2], { code: 'inviteBob01' });
+  assert.equal(h.cloud.pendingInvite(), null);
+  assert.equal(meta(h).pendingInvite, null);
+  assert.equal(h.cloud.status().mode, 'synced');
+});
+
+test('pending invite survives a failed accept', async () => {
+  const client = signedIn({ progress: null, offline: true });
+  const h = harness({ client });
+  h.cloud.rememberInvite('inviteBob01');
+  await h.cloud.syncNow();
+  assert.equal(h.cloud.pendingInvite(), 'inviteBob01');
+});
+
+test('sign-in redirect carries the invite code', async () => {
+  const client = stubClient({ session: null });
+  const h = harness({ client });
+  await h.cloud.signInEmail('a@example.test', '#join/inviteBob01');
+  const otp = client.calls.find((c) => c[0] === 'otp')[1];
+  assert.equal(otp.email, 'a@example.test');
+  assert.equal(otp.options.emailRedirectTo, 'https://x.test/fitmas/#join/inviteBob01');
+  h.cloud.rememberInvite('inviteCy001');
+  await h.cloud.signInGoogle();
+  const oauth = client.calls.find((c) => c[0] === 'oauth')[1];
+  assert.equal(oauth.provider, 'google');
+  assert.equal(oauth.options.redirectTo, 'https://x.test/fitmas/#join/inviteCy001');
+});
+
+test('a running workout defers sync; edits made during a sync stay dirty', async () => {
+  let running = true;
+  const client = signedIn({ progress: null });
+  const h = harness({ client, busy: () => running });
+  h.cloud.markDirty();
+  await h.cloud.syncNow();
+  assert.equal(rpcCalls(h, 'save_progress').length, 0);
+  assert.equal(h.sets.length, 0);
+  assert.equal(meta(h).dirty, true);
+  running = false;
+  // An edit lands while the sync is in flight.
+  const orig = client.rpc.bind(client);
+  client.rpc = async (name, args) => {
+    if (name === 'save_progress') { h.state = { ...h.state, days: { ...h.state.days, 2: rec(2) } }; h.cloud.markDirty(); }
+    return orig(name, args);
+  };
+  await h.cloud.syncNow();
+  assert.ok(h.state.days[2], 'the concurrent edit is kept');
+  assert.equal(meta(h).dirty, true);
+  assert.equal(h.cloud.status().mode, 'pending');
+});
+
+test('a sync result arriving mid-workout is not applied', async () => {
+  let running = false;
+  const client = signedIn({ progress: { state: withDays(1, [2], { cloudOwner: 'u1' }), rev: 'r0' } });
+  const h = harness({ client, busy: () => running });
+  const orig = client.rpc.bind(client);
+  client.rpc = async (name, args) => { if (name === 'save_progress') running = true; return orig(name, args); };
+  await h.cloud.syncNow();
+  assert.equal(h.sets.length, 0);
+  assert.equal(h.state.days[2], undefined);
+  assert.equal(meta(h).dirty, true);
+});
+
+test('crew and account calls', async () => {
+  const client = signedIn({ progress: null });
+  const h = harness({ client });
+  await h.cloud.syncNow();
+  assert.equal(h.cloud.inviteLink(), 'https://x.test/fitmas/#join/inviteAnn01');
+  assert.equal(await h.cloud.regenerateInvite(), 'newCode0001');
+  assert.equal(h.cloud.inviteLink(), 'https://x.test/fitmas/#join/newCode0001');
+  const board = await h.cloud.board();
+  assert.deepEqual(board.map((r) => [r.display_name, r.rank]), [['Ann', 1], ['Cy', 2]]);
+  assert.deepEqual(await h.cloud.invitePreview('inviteAnn01'), { display_name: 'Ann', current_streak: 3, days_done: 4 });
+  await h.cloud.nudge('u3', 'coach:1');
+  assert.deepEqual(rpcCalls(h, 'send_nudge')[0][2], { to_user: 'u3', line_key: 'coach:1' });
+  assert.equal((await h.cloud.unseenNudges())[0].from_name, 'Cy');
+  await h.cloud.markNudgesSeen([7]);
+  const seen = client.calls.find((c) => c[0] === 'from' && c[1] === 'nudges');
+  assert.equal(seen[2], 'update');
+  assert.deepEqual(seen[4], [['in', 'id', [7]]]);
+  await h.cloud.removeFriend('u0');
+  const del = client.calls.find((c) => c[0] === 'from' && c[1] === 'friendships');
+  assert.deepEqual(del[4], [['eq', 'user_a', 'u0'], ['eq', 'user_b', 'u1']]);
+  await h.cloud.setDisplayName(`  ${'x'.repeat(40)}  `);
+  assert.equal(client.db.profiles.u1.display_name, 'x'.repeat(30));
+  assert.equal(h.cloud.status().user.name, 'x'.repeat(30));
+  await h.cloud.deleteAccount();
+  assert.equal(rpcCalls(h, 'delete_my_account').length, 1);
+  assert.equal(h.cloud.status().mode, 'signed-out');
+  assert.equal(h.state.cloudOwner, null);
+  assert.ok(h.storage.getItem(KEY));
+});
+
+test('crew_stats falls back to UTC for a zone the server does not know', async () => {
+  const client = signedIn({ progress: null });
+  const h = harness({ client, tz: 'Mars/Olympus' });
+  await h.cloud.syncNow();
+  assert.equal(client.db.crew_stats.length, 1);
+  assert.equal(client.db.crew_stats[0].tz, 'UTC');
+  assert.equal(h.cloud.status().mode, 'synced');
+});

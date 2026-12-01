@@ -5,8 +5,9 @@ import { buildPlan, newSeed, swapKeys, validateProgram } from './plan.js';
 import {
   KEY, load, defaultState, exportJSON, readBackup, backupSummary, syncToken, syncTab, saveTab,
   stashBeforeImport, readBeforeImport, clearBeforeImport, undoImportAvailable, snoozeUntil, setBenchmarks,
-  resetState,
+  resetState, mergeStates,
 } from './store.js';
+import { createCloud } from './cloud.js';
 import { toISODate, dayStatus, completeDay, dateChangeNeedsConfirm } from './progress.js';
 import { createSession, createCues, wakeLock, planStart, freshStartedOn, MAX_TICK_GAP_MS } from './player.js';
 import { drawStory, storyBlob } from './story.js';
@@ -98,6 +99,7 @@ function persist({ replace = false, next = null } = {}) {
   state = tab.state;
   lastSync = tab.lastSync;
   if (!ok) toast('Could not save on this device. Export a backup from Settings.');
+  cloudDirty();
 }
 
 // One-shot Settings messages: shown after the change that set them, cleared by the next change.
@@ -123,7 +125,7 @@ function route() {
 }
 
 const ctxFor = (param = null, extra = null, st = state) => views.makeCtx({
-  program: PROGRAM, state: st, now: now(), param, plan: currentPlan(), ui: extra ? { ...ui, ...extra } : ui,
+  program: PROGRAM, state: st, now: now(), param, plan: currentPlan(), ui: { ...ui, ...extra, cloud: cloudView() },
 });
 
 // Remember which control had focus so a re-render does not throw keyboard users to the top.
@@ -970,6 +972,58 @@ window.addEventListener('storage', (e) => {
   if (e.key === KEY && syncFromStorage()) refreshQuietly();
 });
 
+// ---------- cloud sync and Crew (off unless PROGRAM.cloud is set; the logic lives in cloud.js) ----------
+// The player never waits on the network: no sync runs, and no sync result is applied, while a real
+// workout is running. Pausing, finishing or leaving it saves, which schedules the next sync.
+
+const cloud = createCloud({
+  program: PROGRAM, now, getState: () => state, setState: applyCloudState,
+  busy: () => !!(live && !live.practice && live.status === 'running'),
+});
+let cloudTimer = null;
+
+function cloudDirty() {
+  if (cloud.status().mode === 'off') return;
+  cloud.markDirty();
+  clearTimeout(cloudTimer);
+  cloudTimer = setTimeout(() => cloud.syncNow(), 3000);
+}
+
+function cloudView() {
+  const st = cloud.status();
+  return st.mode === 'off' ? null : { ...st, inviteLink: cloud.inviteLink(), pendingInvite: cloud.pendingInvite() };
+}
+
+// 'merge': fold the synced copy into this tab's (edits made while the sync was out survive);
+// 'set': another account's copy replaces this one (set aside, account deleted); 'forget': signed
+// out and removed from this device (cloud.js clears storage).
+function applyCloudState(next, { mode = 'merge' } = {}) {
+  if (mode === 'forget') {
+    dropLive();
+    practiceSession = null;
+    playerSlot = 'real';
+    state = next;
+    lastSync = null;
+  } else {
+    const tab = { state, lastSync };
+    if (mode === 'merge') {
+      syncTab(tab, PROGRAM, undefined, keepLiveSession);
+      tab.state = keepLiveSession(tab.state, mergeStates(tab.state, next));
+    } else {
+      dropLive();
+      tab.state = next;
+    }
+    saveTab(tab, PROGRAM, undefined, { skipSync: true });
+    state = tab.state;
+    lastSync = tab.lastSync;
+  }
+  if (!onPlayer()) refreshQuietly();
+}
+
+cloud.onChange(() => { if (!onPlayer()) refreshQuietly(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) cloud.syncNow(); });
+window.addEventListener('online', () => cloud.syncNow());
+
 if (debug) {
   window.__fitmas = {
     get state() { return state; },
@@ -992,4 +1046,5 @@ if (programProblems.length) {
   if (state.session && state.session.practice) state.session = null;
   persist();
   render();
+  cloud.syncNow();
 }
