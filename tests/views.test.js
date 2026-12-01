@@ -562,7 +562,7 @@ test('settings: after sending the link, a 6-digit code field; the link opened el
   const elsewhere = settingsWith({ cloud: cloudUi({ mode: 'signed-out', user: null, inviteLink: '', linkElsewhere: true }) });
   assert.match(elsewhere, /That link was opened in a different browser\. Open it in the browser where you asked for it, or enter the code from the email\./);
   assert.match(elsewhere, /data-act="cloud-code"/);
-  assert.match(elsewhere, /name="email"/); // this browser does not know the address yet
+  assert.match(elsewhere, /<form[^>]*data-act="cloud-code"[\s\S]*?name="codeEmail"/); // this browser does not know the address yet
 });
 
 test('settings: signed in shows name, sync status, invite link, sign out (two ways) and delete', () => {
@@ -571,7 +571,7 @@ test('settings: signed in shows name, sync status, invite link, sign out (two wa
   assert.match(html, /ann@example\.test/);
   assert.match(html, /Synced just now/);
   assert.match(html, /value="https:\/\/fitmas\.example\/#join\/abcDEF12345"/);
-  for (const act of ['cloud-copy-invite', 'cloud-regen-invite', 'cloud-signout', 'cloud-signout-forget', 'cloud-delete-arm']) {
+  for (const act of ['cloud-copy-invite', 'cloud-regen-invite', 'cloud-signout', 'cloud-signout-forget-arm', 'cloud-delete-arm']) {
     assert.match(html, new RegExp(`data-act="${act}"`), act);
   }
   assert.match(html, />Sign out</);
@@ -610,12 +610,44 @@ test('settings: first sign-in (default name) asks for a display name; names are 
   assert.ok(!evil.includes('<img'));
   const err = settingsWith({ cloudMsg: { text: 'Could not <reach> the server.', error: true }, cloud: cloudUi() });
   assert.match(err, /class="form-msg is-error"[^>]*>Could not &lt;reach&gt; the server\./);
+  assert.ok(!settingsWith({ cloudMsg: { text: 'Name saved.' }, cloud: cloudUi() }).includes('Name saved.'), 'successes are toasts only');
+  const loading = settingsWith({ cloud: cloudUi({ user: { id: 'u1', email: 'a@x.test', name: 'Fitmas friend' }, inviteLink: '' }) });
+  assert.ok(!loading.includes('Pick the name your friends see'), 'no prompt before the profile loads');
+});
+
+test('settings: removing progress from this device asks first, and warns harder when not synced', () => {
+  const plain = settingsWith({ cloud: cloudUi() });
+  assert.ok(!plain.includes('data-act="cloud-signout-forget"'));
+  const armed = settingsWith({ cloudForgetArmed: true, cloud: cloudUi() });
+  assert.match(armed, /data-act="cloud-signout-forget"/);
+  assert.match(armed, /data-act="cloud-signout-forget-cancel"/);
+  assert.ok(!armed.includes('data-act="cloud-signout-forget-arm"'));
+  assert.ok(!armed.includes('not synced yet'));
+  const pending = settingsWith({ cloudForgetArmed: true, cloud: cloudUi({ mode: 'pending' }) });
+  assert.match(pending, /Some changes are not synced yet and will be lost/);
+});
+
+test('settings: while a cloud call is out the section is busy and its buttons read as unavailable', () => {
+  const html = settingsWith({ cloudBusy: true, cloud: cloudUi() });
+  assert.match(html, /aria-labelledby="cloud-h" aria-busy="true"/);
+  const section = html.slice(html.indexOf('cloud-h'), html.indexOf('backup-h'));
+  assert.equal((section.match(/<button /g) || []).length, (section.match(/<button aria-disabled="true" /g) || []).length);
+  assert.ok(!settingsWith({ cloud: cloudUi() }).includes('aria-busy'));
+});
+
+test('settings: "synced" wording only when signed in and not holding another account\'s progress', () => {
+  assert.match(settingsWith({ cloud: cloudUi() }), /Synced to your account/);
+  const mismatch = settingsWith({ cloud: cloudUi({ mode: 'owner-mismatch', otherOwner: 'u0' }) });
+  assert.ok(!mismatch.includes('Synced to your account') && !mismatch.includes('syncs to your account'));
+  assert.match(mismatch, /This device only/);
 });
 
 test('privacy page says what is stored, what friends see and never see, and how to delete', () => {
   const html = views.privacy(views.makeCtx({ program: P, state: defaultState(P, 9), now: NOW_C, ui: { cloud: cloudUi() } }));
   for (const s of ['email', 'display name', 'progress', 'notes', 'benchmarks', 'swaps', 'settings',
-    'current streak', 'best streak', 'lifetime best', 'days done', 'time zone', 'Delete account', 'GitHub Pages', 'Supabase']) {
+    'current streak', 'best streak', 'lifetime best', 'days done', 'total days', 'in progress', 'finish time', 'time zone',
+    'local dates', 'friend list', 'nudges', 'when they were seen', 'profile picture', 'invite link', 'Resend', 'Google',
+    'Delete account', 'GitHub Pages', 'Supabase']) {
     assert.match(html, new RegExp(s, 'i'), s);
   }
   assert.match(html, /never see/i);
@@ -637,7 +669,7 @@ test('every view renders cleanly with cloud on, in each sign-in state', () => {
     const plan = buildPlan(P, state.seed);
     for (const cloud of states) {
       for (const [name, param] of [...ROUTES, ['privacy']]) {
-        for (const extra of [{}, { cloudSent: true, cloudDeleteArmed: true, cloudMsg: { text: 'Saved.' } }]) {
+        for (const extra of [{}, { cloudSent: true, cloudDeleteArmed: true, cloudForgetArmed: true, cloudBusy: true, cloudMsg: { text: 'No.', error: true } }]) {
           const ctx = views.makeCtx({ program: P, state, now: NOW_C, param: param ?? null, plan, ui: { ...extra, cloud } });
           const html = views[name](ctx);
           assert.ok(html.length > 100, `${name}/${param}`);

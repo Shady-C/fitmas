@@ -132,7 +132,7 @@ function route() {
 }
 
 const ctxFor = (param = null, extra = null, st = state) => views.makeCtx({
-  program: PROGRAM, state: st, now: now(), param, plan: currentPlan(), ui: { ...ui, ...extra, cloud: cloudView() },
+  program: PROGRAM, state: st, now: now(), param, plan: currentPlan(), ui: { ...ui, ...extra, cloud: cloudView(), cloudBusy },
 });
 
 // Remember which control had focus so a re-render does not throw keyboard users to the top.
@@ -796,16 +796,35 @@ function submitStartDate(form) {
 
 // ---------- account (Settings): cloud calls are never awaited by anything else; errors show inline ----------
 
-function cloudRun(fn, okMsg = '', extra = {}) {
+let cloudBusy = false; // one account call at a time: others are ignored until it settles
+
+// form: the submitted form (its typed values are now sent, so they never hold back the redraw).
+// then: a selector to focus after the redraw on success.
+function cloudRun(fn, okMsg = '', extra = {}, { form = null, then = null } = {}) {
+  if (cloudBusy) return;
+  cloudBusy = true;
+  const section = main.querySelector('#cloud-h')?.parentElement;
+  if (section) {
+    section.setAttribute('aria-busy', 'true');
+    section.querySelectorAll('button').forEach((b) => b.setAttribute('aria-disabled', 'true'));
+  }
+  let ok = false;
   Promise.resolve().then(fn).then(() => {
+    ok = true;
     if (route().name !== 'settings') return;
-    ui = { ...ui, ...extra, cloudMsg: okMsg ? { text: okMsg } : null };
+    ui = { ...ui, ...extra, cloudMsg: null };
     if (okMsg) toast(okMsg);
   }, (err) => {
     if (route().name !== 'settings') return;
     const text = String((err && err.message) || 'Something went wrong').replace(/\.+$/, '');
     ui = { ...ui, cloudMsg: { text: `${text}.`, error: true } };
-  }).finally(() => { if (route().name === 'settings') render({ keepFocus: true }); });
+  }).finally(() => {
+    cloudBusy = false;
+    if (route().name !== 'settings') return;
+    if (formBusy(form)) { pendingRender = true; return; }
+    render({ keepFocus: true });
+    if (ok && then) main.querySelector(then)?.focus();
+  });
 }
 
 function copyInvite() {
@@ -822,17 +841,32 @@ function copyInvite() {
 }
 
 const CLOUD_FORMS = {
-  'cloud-email': (f) => cloudRun(() => cloud.signInEmail(f.elements.email.value), '', { cloudSent: true }),
-  'cloud-code': (f) => cloudRun(() => cloud.verifyEmailCode(f.elements.email.value, f.elements.token.value), 'Signed in.', { cloudSent: false }),
-  'cloud-name': (f) => cloudRun(() => cloud.setDisplayName(f.elements.displayName.value.trim().slice(0, 30)), 'Name saved.'),
+  'cloud-email': (f) => cloudRun(() => cloud.signInEmail(f.elements.email.value), '', { cloudSent: true },
+    { form: f, then: 'input[name="token"]' }),
+  'cloud-code': (f) => cloudRun(() => cloud.verifyEmailCode(f.elements.codeEmail.value, f.elements.token.value), 'Signed in.',
+    { cloudSent: false }, { form: f }),
+  'cloud-name': (f) => cloudRun(() => cloud.setDisplayName(f.elements.displayName.value.trim().slice(0, 30)), 'Name saved.', {}, { form: f }),
 };
 
-const CLOUD_ACTIONS = {
+// Arm/cancel steps share the same in-flight guard as the calls.
+const idle = (fn) => (el) => { if (!cloudBusy) fn(el); };
+const CLOUD_ACTIONS = Object.fromEntries(Object.entries({
   'cloud-google': () => cloudRun(() => cloud.signInGoogle()),
   'cloud-copy-invite': copyInvite,
   'cloud-regen-invite': () => cloudRun(() => cloud.regenerateInvite(), 'New invite link made. The old one no longer works.'),
   'cloud-signout': () => cloudRun(() => cloud.signOut(), 'Signed out. Your progress stays on this device.', { cloudDeleteArmed: false }),
-  'cloud-signout-forget': () => cloudRun(() => cloud.signOut({ forget: true }), 'Signed out. Progress removed from this device.'),
+  'cloud-signout-forget-arm': () => {
+    ui = { cloudForgetArmed: true };
+    render({ keepFocus: true });
+    main.querySelector('[data-act="cloud-signout-forget"]')?.focus();
+  },
+  'cloud-signout-forget-cancel': () => {
+    ui = {};
+    render({ keepFocus: true });
+    main.querySelector('[data-act="cloud-signout-forget-arm"]')?.focus();
+  },
+  'cloud-signout-forget': () => cloudRun(() => cloud.signOut({ forget: true }), 'Signed out. Progress removed from this device.',
+    { cloudForgetArmed: false }),
   'cloud-set-aside': () => cloudRun(async () => {
     if (!(await cloud.resolveOwnerMismatch('set-aside'))) throw new Error('Could not load your account. Try again when you are online');
   }, 'The other progress is set aside on this device.'),
@@ -855,7 +889,7 @@ const CLOUD_ACTIONS = {
     }
     cloudRun(() => cloud.deleteAccount(), 'Account deleted. Your progress stays on this device.', { cloudDeleteArmed: false });
   },
-};
+}).map(([k, fn]) => [k, k === 'cloud-copy-invite' ? fn : idle(fn)]));
 
 const ACTIONS = {
   ...PLAYER_ACTIONS,
@@ -941,7 +975,7 @@ main.addEventListener('change', (e) => {
 
 main.addEventListener('submit', (e) => {
   const f = e.target;
-  if (f.dataset && CLOUD_FORMS[f.dataset.act]) { e.preventDefault(); CLOUD_FORMS[f.dataset.act](f); return; }
+  if (f.dataset && CLOUD_FORMS[f.dataset.act]) { e.preventDefault(); if (!cloudBusy) CLOUD_FORMS[f.dataset.act](f); return; }
   if (!f.dataset || !f.dataset.form) return;
   e.preventDefault();
   syncFromStorage();
@@ -980,11 +1014,13 @@ let pendingRender = false;
 const formTimers = new Map();
 const TEXT_FIELD = (f) => f.matches('input, textarea') && !['file', 'radio', 'checkbox', 'submit', 'button'].includes(f.type);
 
-// A screen with a focused or edited text field is not redrawn from saved state.
-function formBusy() {
+// A screen with a focused or edited text field is not redrawn from saved state
+// (fields of `except`, a form whose values were just submitted, do not count).
+function formBusy(except = null) {
+  const mine = (f) => TEXT_FIELD(f) && !(except && f.form === except);
   const el = document.activeElement;
-  if (el && main.contains(el) && TEXT_FIELD(el)) return true;
-  return [...main.querySelectorAll('input, textarea')].some((f) => TEXT_FIELD(f) && f.value !== f.defaultValue);
+  if (el && main.contains(el) && mine(el)) return true;
+  return [...main.querySelectorAll('input, textarea')].some((f) => mine(f) && f.value !== f.defaultValue);
 }
 
 // Re-render after something outside this tab changed, unless the user is typing.

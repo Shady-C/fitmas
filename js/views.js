@@ -617,8 +617,8 @@ const privacyLink = '<p class="fine"><a href="#privacy">Privacy: what is stored 
 
 function codeForm(c) {
   const email = c.lastEmail
-    ? `<input type="hidden" name="email" value="${esc(c.lastEmail)}"><p class="fine">Sent to <b>${esc(c.lastEmail)}</b>.</p>`
-    : '<label class="field"><span>Email</span><input type="email" name="email" autocomplete="email" required></label>';
+    ? `<input type="hidden" name="codeEmail" value="${esc(c.lastEmail)}"><p class="fine">Sent to <b>${esc(c.lastEmail)}</b>.</p>`
+    : '<label class="field"><span>Email</span><input type="email" name="codeEmail" autocomplete="email" required></label>';
   return `<form class="controls" data-act="cloud-code">${email}
     <label class="field"><span>6-digit code</span><input type="text" name="token" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
     <button type="submit" class="btn">Sign in with code</button></form>`;
@@ -627,8 +627,8 @@ function codeForm(c) {
 function cloudSection(ctx) {
   const c = ctx.ui.cloud;
   const ui = ctx.ui;
-  const msg = ui.cloudMsg
-    ? `<p class="form-msg ${ui.cloudMsg.error ? 'is-error' : 'is-ok'}" role="${ui.cloudMsg.error ? 'alert' : 'status'}">${esc(ui.cloudMsg.text)}</p>` : '';
+  // Successes are announced by the toast; only errors stay inline.
+  const msg = ui.cloudMsg && ui.cloudMsg.error ? `<p class="form-msg is-error" role="alert">${esc(ui.cloudMsg.text)}</p>` : '';
   let body;
   if (c.mode === 'owner-mismatch') {
     body = `<div class="confirm" role="alert"><p><b>This device has progress from another account.</b> Fitmas never mixes two accounts' progress.</p>
@@ -647,7 +647,8 @@ function cloudSection(ctx) {
   } else {
     const u = c.user;
     const name = String(u.name || '').trim();
-    const first = !name || name === DEFAULT_NAME;
+    const unnamed = !name || name === DEFAULT_NAME;
+    const first = unnamed && !!c.inviteLink; // the invite link arrives with the profile: ask only once it has loaded
     const invite = c.inviteLink
       ? `<label class="field grow"><span>Invite link</span><input type="text" name="inviteLink" value="${esc(c.inviteLink)}" readonly></label>
         <div class="controls"><button type="button" class="btn" data-act="cloud-copy-invite">Copy invite link</button>
@@ -659,17 +660,24 @@ function cloudSection(ctx) {
         <div class="controls"><button type="button" class="btn danger" data-act="cloud-delete-confirm">Delete my account</button>
         <button type="button" class="btn outline" data-act="cloud-delete-cancel">Keep it</button></div></div>`
       : '<button type="button" class="btn outline" data-act="cloud-delete-arm">Delete account</button>';
-    body = `<p>Signed in as <b>${esc(first ? (u.email || 'you') : name)}</b>${u.email && !first ? ` <span class="muted">(${esc(u.email)})</span>` : ''}. <span class="sync-state">${esc(statusText(c, ctx.now))}</span></p>
+    body = `<p>Signed in as <b>${esc(unnamed ? (u.email || 'you') : name)}</b>${u.email && !unnamed ? ` <span class="muted">(${esc(u.email)})</span>` : ''}. <span class="sync-state">${esc(statusText(c, ctx.now))}</span></p>
       ${first ? '<p><b>Pick the name your friends see.</b></p>' : ''}
-      <form class="controls" data-act="cloud-name"><label class="field grow"><span>Display name</span><input type="text" name="displayName" maxlength="${NAME_MAX}" value="${esc(first ? '' : name)}" autocomplete="nickname" required></label>
+      <form class="controls" data-act="cloud-name"><label class="field grow"><span>Display name</span><input type="text" name="displayName" maxlength="${NAME_MAX}" value="${esc(unnamed ? '' : name)}" autocomplete="nickname" required></label>
         <button type="submit" class="btn${first ? '' : ' outline'}">Save name</button></form>
       ${invite}
       <div class="controls"><button type="button" class="btn outline" data-act="cloud-signout">Sign out</button>
-        <button type="button" class="btn outline" data-act="cloud-signout-forget">Sign out and remove progress from this device</button></div>
-      <p class="fine">Signing out keeps your progress on this device. Removing it leaves the copy in your account${c.mode === 'synced' ? '' : ', but changes not synced yet are lost'}.</p>
+        ${ui.cloudForgetArmed ? '' : '<button type="button" class="btn outline" data-act="cloud-signout-forget-arm">Sign out and remove progress from this device</button>'}</div>
+      <p class="fine">Signing out keeps your progress on this device. Removing it leaves the copy in your account.</p>
+      ${ui.cloudForgetArmed ? `<div class="confirm" role="alert"><p><b>Remove your progress from this device?</b> ${c.mode === 'synced'
+    ? 'It is all in your account; sign in again to get it back.'
+    : "<b>Some changes are not synced yet and will be lost.</b> Stay signed in until it says Synced, or export a backup first."}</p>
+        <div class="controls"><button type="button" class="btn danger" data-act="cloud-signout-forget">Sign out and remove</button>
+        <button type="button" class="btn outline" data-act="cloud-signout-forget-cancel">Keep it here</button></div></div>` : ''}
       ${del}`;
   }
-  return `<section class="setting" aria-labelledby="cloud-h"><h2 id="cloud-h">Sync and friends</h2>${body}${msg}${privacyLink}</section>`;
+  // While a cloud call is out, every control here reads as unavailable (app ignores the clicks).
+  if (ui.cloudBusy) body = body.replace(/<button /g, '<button aria-disabled="true" ');
+  return `<section class="setting" aria-labelledby="cloud-h"${ui.cloudBusy ? ' aria-busy="true"' : ''}><h2 id="cloud-h">Sync and friends</h2>${body}${msg}${privacyLink}</section>`;
 }
 
 export function settings(ctx) {
@@ -711,8 +719,9 @@ export function settings(ctx) {
        <div class="controls"><button type="button" class="btn danger" data-act="import-undo-confirm">Put it back</button>
        <button type="button" class="btn outline" data-act="import-undo-cancel">Keep the import</button></div></div>` : '';
   const lastExport = st.lastExportAt ? `Last export: ${esc(stampDate(st.lastExportAt))}.` : 'No backup exported yet.';
+  const synced = !!(ui.cloud && ui.cloud.user && ui.cloud.mode !== 'owner-mismatch');
   const dateMsg = ui.dateMsg ? `<p class="form-msg is-ok" role="status">${esc(ui.dateMsg)}</p>` : '';
-  return page(`<div class="pagehead"><div><p class="kicker">${ui.cloud && ui.cloud.user ? 'Synced to your account' : 'This device only'}</p><h1>Settings.</h1></div></div>
+  return page(`<div class="pagehead"><div><p class="kicker">${synced ? 'Synced to your account' : 'This device only'}</p><h1>Settings.</h1></div></div>
     <div class="settings">
       <div class="settings-col">
         <section class="setting" aria-labelledby="voice-h"><h2 id="voice-h">Coach voice</h2>
@@ -734,7 +743,7 @@ export function settings(ctx) {
       <div class="settings-col">
         ${ui.cloud ? cloudSection(ctx) : ''}
         <section class="setting" aria-labelledby="backup-h"><h2 id="backup-h">Backup</h2>
-          <p>${ui.cloud && ui.cloud.user ? 'Your progress syncs to your account. A backup file is still a good idea: export one now and then.' : 'Progress lives in this browser only. Export a file now and then; import it on a new phone.'}</p>
+          <p>${synced ? 'Your progress syncs to your account. A backup file is still a good idea: export one now and then.' : 'Progress lives in this browser only. Export a file now and then; import it on a new phone.'}</p>
           <div class="controls"><button type="button" class="btn" data-act="export">Export backup</button>
             <label class="btn outline file">Import backup<input type="file" name="import" accept="application/json,.json"></label>${undo}</div>
           ${ui.importAsk ? importAsk(ui.importAsk) : ''}
@@ -761,15 +770,22 @@ export function privacy(ctx) {
       <p>Fitmas works without an account. Signing in is optional: it syncs your progress between devices and lets friends you invite see how you are doing.</p>
       <h2>What is stored when you sign in</h2>
       <ul><li>Your email address, to sign you in.</li>
-        <li>Your display name.</li>
-        <li>Your progress: finished days, notes, benchmarks, exercise swaps and settings.</li></ul>
+        <li>Your display name and your invite link.</li>
+        <li>Your progress: finished days, notes, benchmarks, exercise swaps and settings.</li>
+        <li>A daily summary for your friends: streak counts, days done, today's status and finish time, your local dates and your time zone.</li>
+        <li>Your friend list.</li>
+        <li>Nudges you send and receive: who sent them, to whom, when, and when they were seen.</li>
+        <li>If you sign in with Google: the name and profile picture address Google shares, kept by the sign-in service.</li></ul>
       <h2>What friends see</h2>
-      <p>Only people you are friends with (through an invite link) see: your display name, current streak, best streak, lifetime best, days done, and today's status (done or not yet) with the time you finished.</p>
+      <p>Anyone with your invite link sees your display name, current streak and days done. Friends also see your best streak, lifetime best, total days, and today's status (done, in progress or not yet) with your finish time, and your name on nudges you send.</p>
       <p>Friends never see your email, notes, benchmarks, swaps, settings or time zone.</p>
       <h2>Deleting your data</h2>
       <p>Go to Settings → Delete account. It removes everything stored about you on the server. Progress on your device stays until you clear it.</p>
-      <h2>Where it lives</h2>
-      <p>${t} is a static website on GitHub Pages. Accounts and synced progress are stored with Supabase.</p>
+      <h2>Who handles it</h2>
+      <ul><li>Supabase: the database and sign-in.</li>
+        <li>The email sender (a custom mail service such as Resend) delivers sign-in emails.</li>
+        <li>Google, if you choose Continue with Google.</li>
+        <li>GitHub Pages hosts ${t}, a static website.</li></ul>
       <p><a class="btn outline" href="#settings">Back to Settings</a></p>
     </div>`, 'privacyview');
 }
