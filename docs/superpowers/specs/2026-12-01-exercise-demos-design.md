@@ -114,6 +114,10 @@ under "Next".
 - CORS: `Access-Control-Allow-Origin` is the configured site origin(s)
   (`https://shady-c.github.io` plus `http://localhost:*` for development), GET/OPTIONS only.
 - No shared cache. Passes `Retry-After` and rate-limit headers through.
+- Abuse guards (owner: few users now, wants to share widely later): refuse requests with
+  no `Origin` or an origin not in `ALLOWED_ORIGINS`, and a per-IP limit via Cloudflare's
+  rate-limiting binding (builder picks a limit well above one person's ~25/day, e.g.
+  60/minute). The README deploy steps include the binding.
 - README section: deploy with `wrangler` (secret `EXERCISEAPI_KEY`, `ALLOWED_ORIGINS`
   var), then paste the URL into `program.js`.
 - Forks (builder's call): the owner's URL ships in `program.js`. A fork that keeps it gets
