@@ -783,8 +783,16 @@ const crewPart = (html) => {
   return html.slice(i, html.indexOf('</section>', i));
 };
 
+// This device's progress matching BOARD's own row (your row always shows this device's figures):
+// days 4-8 on time, today (Dec 8) finished at 7:02.
+function selfState() {
+  const s = defaultState(P, 9);
+  for (let d = 4; d <= 8; d++) s.days[d] = { completedAt: new Date(2026, 11, d, 7, 2).toISOString(), late: false, swaps: {}, notes: '' };
+  return s;
+}
+
 test('crew card lists rows in rank order with medals, You for self, and today\'s status', () => {
-  const html = crewPart(todayWith({ crew: crewUi() }));
+  const html = crewPart(todayWith({ crew: crewUi() }, { state: selfState() }));
   const order = ['Eve', 'Bea', 'You', 'Cal Smith', 'Dee'].map((n) => html.indexOf(`>${n}<`));
   assert.ok(order.every((i) => i >= 0), JSON.stringify(order));
   assert.deepEqual([...order].sort((a, b) => a - b), order, 'rank order');
@@ -895,4 +903,38 @@ test('crew card renders on every Today state, and is absent when cloud is off', 
     assert.equal(off, views.today(views.makeCtx({ program: P, state, now: at(iso) })), iso);
     assert.ok(!off.includes('crew') && !off.includes('Train with friends'), iso);
   }
+});
+
+test('crew card shows your own row from this device, so a workout just finished counts before the sync', () => {
+  const state = defaultState(P, 9);
+  for (let d = 1; d <= 8; d++) state.days[d] = { completedAt: new Date(2026, 11, d, 7, 2).toISOString(), late: false, swaps: {}, notes: '' };
+  const stale = crewRow({ user_id: 'u1', display_name: 'Ann', current_streak: 7, best_streak: 7, days_done: 7, today_status: 'not_yet', is_self: true });
+  const rows = [stale, crewRow({ user_id: 'bea', display_name: 'Bea', current_streak: 8, days_done: 8, today_status: 'done' })];
+  const html = crewPart(todayWith({ crew: crewUi({ rows }) }, { state }));
+  const self = html.slice(html.indexOf('>You<'), html.indexOf('>You<') + 400);
+  assert.match(self, /<b>8<\/b>/, 'live streak');
+  const time = new Date(2026, 11, 8, 7, 2).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  assert.ok(self.includes(`✓ ${time}`), 'live status');
+  assert.ok(html.indexOf('>You<') < html.indexOf('>Bea<'), 'ranked with the live figures (tie on streak and days: name order)');
+  assert.ok(!html.includes('>Ann<'));
+});
+
+test('only the nudges shown are the ones marked seen', () => {
+  const list = Array.from({ length: 5 }, (_, i) => ({ id: `n${i}`, from_name: `F${i}`, line_key: 'savage:0' }));
+  const shown = views.shownNudges(list);
+  assert.deepEqual(shown.map((n) => n.id), ['n0', 'n1', 'n2']);
+  const html = todayWith({ crew: crewUi({ nudges: list }) });
+  for (const n of list) assert.equal(html.includes(`${n.from_name} says:`), shown.includes(n), n.id);
+});
+
+test('crew ranks read as "rank N" for screen readers, and names are isolated from bidi tricks', () => {
+  const rows = Array.from({ length: 22 }, (_, i) => crewRow({ user_id: `f${i}`, display_name: `F${String(i).padStart(2, '0')}`, current_streak: 30 - i }));
+  rows.push(crewRow({ user_id: 'evil', display_name: '‮evil⁦x⁩‏‎‪', current_streak: 0 }));
+  const html = crewPart(todayWith({ crew: crewUi({ rows }) }));
+  assert.ok(!/\d(st|nd|rd|th)[:,]/.test(html), 'no ordinals like 21th');
+  assert.match(html, /<span class="sr-only">Rank 1, gold medal/);
+  assert.match(html, /<span class="sr-only">Rank 21: /);
+  assert.ok(!/[‎‏‪-‮⁦-⁩]/.test(html), 'bidi controls stripped');
+  assert.match(html, /<bdi>evilx<\/bdi>/);
+  assert.equal(views.crewName('‮ab⁧'), 'ab');
 });

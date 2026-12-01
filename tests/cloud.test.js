@@ -437,6 +437,8 @@ test('crew and account calls', async () => {
   await h.cloud.setDisplayName(`  ${'x'.repeat(40)}  `);
   assert.equal(client.db.profiles.u1.display_name, 'x'.repeat(30));
   assert.equal(h.cloud.status().user.name, 'x'.repeat(30));
+  await h.cloud.setDisplayName('\u202EAnn\u2066e\u2069\u200F');
+  assert.equal(client.db.profiles.u1.display_name, 'Anne', 'bidi controls never stored');
   await h.cloud.deleteAccount();
   assert.equal(rpcCalls(h, 'delete_my_account').length, 1);
   assert.equal(h.cloud.status().mode, 'signed-out');
@@ -571,6 +573,9 @@ test('a remembered invite keeps the inviter name until it is accepted, replaced 
   assert.equal(h.cloud.pendingInviteName(), null);
   h.cloud.rememberInvite('inviteBob01', `  Bob\u0007 ${'y'.repeat(40)}`);
   assert.equal(h.cloud.pendingInviteName(), `Bob ${'y'.repeat(26)}`);
+  h.cloud.rememberInvite('inviteBob01', '\u202EBob\u200E');
+  assert.equal(h.cloud.pendingInviteName(), 'Bob');
+  h.cloud.rememberInvite('inviteBob01', `  Bob\u0007 ${'y'.repeat(40)}`);
   h.cloud.rememberInvite('inviteBob01'); // the page is opened again: the name stays
   assert.equal(meta(h).inviteName, `Bob ${'y'.repeat(26)}`);
   h.cloud.rememberInvite('inviteCy001'); // another invite: the old name goes

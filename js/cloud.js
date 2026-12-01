@@ -71,7 +71,9 @@ export function joinStart(program, state, now) {
 // Checked before any network call: a malformed code is an unknown invite.
 export const validInvite = (code) => typeof code === 'string' && /^[A-Za-z0-9_-]{10,32}$/.test(code);
 
-const cleanName = (name) => String(name ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, NAME_MAX).trim();
+// Control and bidi override/isolate characters never reach the server or the screen.
+export const NAME_JUNK = /[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+const cleanName = (name) => String(name ?? '').replace(NAME_JUNK, '').trim().slice(0, NAME_MAX).trim();
 
 const unwrap = ({ data, error }) => {
   if (error) throw Object.assign(new Error(error.message || 'Cloud request failed'), { cause: error });

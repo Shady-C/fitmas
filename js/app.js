@@ -971,7 +971,7 @@ function loadCrew({ keepNudges = true } = {}) {
     crew = { ...crew, rows: Array.isArray(rows) ? rows : [], nudges: [...crew.nudges, ...(nudges || []).filter((x) => !known.has(x.id))] };
     if (route().name !== 'today') return;
     refreshQuietly();
-    const unseen = crew.nudges.filter((x) => !crewSeen.has(x.id)).map((x) => x.id);
+    const unseen = views.shownNudges(crew.nudges).filter((x) => !crewSeen.has(x.id)).map((x) => x.id);
     unseen.forEach((id) => crewSeen.add(id));
     if (unseen.length) cloud.markNudgesSeen(unseen).catch(() => unseen.forEach((id) => crewSeen.delete(id)));
   }, () => {
@@ -1311,7 +1311,18 @@ function leaveOldProgress() {
   if (onPlayer()) location.replace('#today');
 }
 
-cloud.onChange(() => { if (!onPlayer()) refreshQuietly(); });
+// A finished sync (a new lastSyncAt) refreshes the board on Today once: loading the board never
+// changes the sync status, so this cannot loop.
+let crewSyncAt = null;
+cloud.onChange((st) => {
+  if (onPlayer()) return;
+  if (st && st.mode === 'synced' && st.at && st.at !== crewSyncAt) {
+    const first = crewSyncAt === null;
+    crewSyncAt = st.at;
+    if (!first && route().name === 'today' && crewUser()) loadCrew();
+  }
+  refreshQuietly();
+});
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { cloud.syncNow(); retryInvite(); } });
 window.addEventListener('online', () => { cloud.syncNow(); retryInvite(); });
 

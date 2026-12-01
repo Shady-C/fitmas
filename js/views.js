@@ -9,8 +9,8 @@ import {
   completedDays, countWord,
 } from './progress.js';
 import { backupDue } from './store.js';
-import { statusText, NAME_MAX } from './cloud.js';
-import { rankCrew, coachRow, canNudge } from './crew.js';
+import { statusText, NAME_MAX, NAME_JUNK } from './cloud.js';
+import { rankCrew, coachRow, canNudge, crewStats } from './crew.js';
 
 // ---------- helpers ----------
 
@@ -281,13 +281,12 @@ const graphemes = (s) => {
 };
 // Display names are trimmed and capped (the server caps too; never trust it for layout).
 export function crewName(name) {
-  const g = graphemes(String(name ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim());
+  const g = graphemes(String(name ?? '').replace(NAME_JUNK, '').trim());
   if (!g.length) return DEFAULT_NAME;
   return g.length > NAME_MAX ? `${g.slice(0, NAME_MAX).join('').trim()}…` : g.join('');
 }
-const initials = (name) => String(name ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().split(/\s+/).filter(Boolean).slice(0, 2)
+const initials = (name) => String(name ?? '').replace(NAME_JUNK, '').trim().split(/\s+/).filter(Boolean).slice(0, 2)
   .map((w) => graphemes(w)[0]).join('').toUpperCase() || '?';
-const ORD = ['1st', '2nd', '3rd'];
 
 function crewStatus(ctx, r) {
   if (r.is_coach) return ['done', '✓ always'];
@@ -323,17 +322,19 @@ function crewItem(ctx, r, nudged) {
   const name = r.is_self ? 'You' : crewName(r.display_name);
   const [kind, text] = crewStatus(ctx, r);
   const rank = r.medal
-    ? `<span class="crew-rank is-${r.medal}"><span class="sr-only">${ORD[r.rank - 1]}, ${r.medal} medal: </span><span aria-hidden="true">${r.rank}</span></span>`
-    : `<span class="crew-rank"><span class="sr-only">${r.rank}th: </span><span aria-hidden="true">${r.rank}</span></span>`;
+    ? `<span class="crew-rank is-${r.medal}"><span class="sr-only">Rank ${r.rank}, ${r.medal} medal: </span><span aria-hidden="true">${r.rank}</span></span>`
+    : `<span class="crew-rank"><span class="sr-only">Rank ${r.rank}: </span><span aria-hidden="true">${r.rank}</span></span>`;
   const n = Number(r.current_streak) || 0;
   const inner = `${rank}<span class="crew-avatar${r.is_self ? ' is-self' : r.is_coach ? ' is-coach' : ''}" aria-hidden="true">${esc(initials(r.display_name))}</span>
-    <span class="crew-who"><span class="crew-name">${esc(name)}</span><span class="crew-status is-${kind}">${esc(text)}</span></span>
+    <span class="crew-who"><span class="crew-name"><bdi>${esc(name)}</bdi></span><span class="crew-status is-${kind}">${esc(text)}</span></span>
     <span class="crew-streak"><b>${n}</b><small>${n === 1 ? 'day' : 'days'}<span class="sr-only"> streak</span></small></span>`;
   if (r.is_self || r.is_coach || !r.user_id) return `<li class="crew-item${r.is_self ? ' is-self' : ''}"><div class="crew-row">${inner}</div></li>`;
   const open = ctx.ui.crewOpen === r.user_id;
   return `<li class="crew-item${open ? ' is-open' : ''}"><button type="button" class="crew-row" data-act="crew-open" data-user="${esc(r.user_id)}" aria-expanded="${open}"${open ? ' aria-controls="crew-sheet"' : ''}>${inner}</button>
     ${open ? crewSheet(ctx, r, nudged) : ''}</li>`;
 }
+
+const SELF_KEYS = ['current_streak', 'best_streak', 'lifetime_best', 'days_done', 'total_days', 'finished', 'today_status', 'today_at'];
 
 export function crewCard(ctx) {
   const c = ctx.ui.cloud;
@@ -344,13 +345,19 @@ export function crewCard(ctx) {
   if (!crew || !Array.isArray(crew.rows)) {
     return `<section class="crew" aria-labelledby="crew-h" aria-busy="true">${head}<p class="crew-loading" role="status">${crew && crew.failed ? 'Your crew could not load right now.' : 'Loading your crew…'}</p></section>`;
   }
-  const alone = !crew.rows.some((r) => !r.is_self);
-  const rows = rankCrew(alone ? [...crew.rows, coachRow(ctx.program, ctx.state, ctx.now)] : crew.rows);
+  // Your own row uses this device's progress: the board can lag the debounced sync.
+  const live = crewStats(ctx.program, ctx.state, ctx.now, 'UTC');
+  const mine = crew.rows.map((r) => (r.is_self ? { ...r, ...Object.fromEntries(SELF_KEYS.map((k) => [k, live[k]])) } : r));
+  const alone = !mine.some((r) => !r.is_self);
+  const rows = rankCrew(alone ? [...mine, coachRow(ctx.program, ctx.state, ctx.now)] : mine);
   const nudged = new Set(crew.nudgedToday || []);
   const invite = alone ? `<div class="crew-invite"><p>Training alone? Send a friend your link: you'll see each other's streaks here.</p>
     <button type="button" class="btn" data-act="crew-invite">Invite friends</button></div>` : '';
   return `<section class="crew" aria-labelledby="crew-h">${head}<ol class="crew-list">${rows.map((r) => crewItem(ctx, r, nudged)).join('')}</ol>${invite}</section>`;
 }
+
+// The nudges Today shows at once; app.js marks only these seen (the rest show next time).
+export const shownNudges = (list) => (Array.isArray(list) ? list.slice(0, 3) : []);
 
 // Unseen nudges as coach lines: the sender's pick (line_key '<voice>:<index>') in the viewer's voice.
 export function nudgeLines(ctx) {
@@ -362,7 +369,7 @@ export function nudgeLines(ctx) {
   const lines = (p.coach[voice] && p.coach[voice].nudge) || [];
   const own = String(c.user.name || '').trim();
   const me = own && own !== DEFAULT_NAME ? crewName(own) : 'friend';
-  return list.slice(0, 3).map((n) => {
+  return shownNudges(list).map((n) => {
     const i = Number.parseInt(String(n.line_key || '').split(':').pop(), 10) || 0;
     const line = lines.length ? Cap(lines[((i % lines.length) + lines.length) % lines.length].replace(/\{name\}/g, me)) : 'Time to train.';
     return coachLine(`${crewName(n.from_name)} says: ${line}`, 'coach-compact coach-nudge');
