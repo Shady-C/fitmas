@@ -1506,6 +1506,46 @@ for (const state of ['fresh', 'busy', 'rank-long']) {
   scene(`shots-progress-${state}`, { state, route: 'progress', viewports: ['phone', [320, 568], 'desk'], shots: 'auto' }, async () => {});
 }
 
+// ---------- Task 12: drawn marks ----------
+
+// The tree mark is an inline SVG at least 24px square, and nothing on the page is cut out with clip-path.
+check('brand-mark', { viewports: ['phone', 'desk'], route: ['today', 'progress'] },
+  async (page) => {
+    const r = await page.evaluate(() => {
+      const t = document.querySelector('.brand svg.tree');
+      const b = t && t.getBoundingClientRect();
+      const word = document.querySelector('.brand');
+      const clipped = [...document.querySelectorAll('*')].filter((el) => getComputedStyle(el).clipPath !== 'none').map((el) => el.className || el.tagName);
+      return { has: !!t, w: b && b.width, h: b && b.height, bottom: b && b.bottom, wordBottom: word.getBoundingClientRect().bottom, clipped };
+    });
+    assert.ok(r.has, 'no svg.tree in the brand');
+    assert.ok(r.w >= 24 && r.h >= 24, `tree is ${r.w}x${r.h}`);
+    assert.deepEqual(r.clipped, [], `computed clip-path on ${r.clipped.join(', ')}`);
+  });
+
+// The lock glyph: a 14px currentColor mask on locked doors and locked badges, never on open ones.
+check('lock-glyph', { viewports: ['phone'], state: 'busy', route: ['calendar', 'progress'] },
+  async (page, vp) => {
+    if (vp.route === 'progress') { await page.locator('.badges-locked summary').click(); await settle(page); }
+    const r = await page.evaluate((route) => {
+      const pick = route === 'calendar'
+        ? [['.door-tile.is-locked .door-info', '::after'], ['.door-tile.is-done .door-info', '::after']]
+        : [['.badge:not(.is-earned) .badge-state', '::before'], ['.badge.is-earned .badge-state', '::before']];
+      return pick.map(([sel, pseudo]) => {
+        const el = document.querySelector(sel);
+        if (!el) return null;
+        const cs = getComputedStyle(el, pseudo);
+        return { sel, content: cs.content, mask: cs.maskImage || cs.webkitMaskImage, w: cs.width, h: cs.height, bg: cs.backgroundColor, color: getComputedStyle(el).color };
+      });
+    }, vp.route);
+    const [locked, open] = r;
+    assert.ok(locked, 'no locked element');
+    assert.match(locked.mask, /^url\("data:image\/svg\+xml/, `${locked.sel} has no mask`);
+    assert.equal(locked.w, '14px'); assert.equal(locked.h, '14px');
+    assert.equal(locked.bg, locked.color, 'the glyph is drawn in currentColor');
+    assert.ok(!open || open.content === 'none' || open.mask === 'none', `${open && open.sel} shows a lock`);
+  });
+
 // ---------- runner ----------
 
 async function main() {

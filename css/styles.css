@@ -22,7 +22,7 @@ h1,h2,h3{overflow-wrap:break-word;min-width:0}
 h1{font-size:var(--t-hero);line-height:.92;color:var(--pine)}
 h2{font-size:var(--t-d1)}
 h3{font-size:var(--t-d2)}
-.pagehead-meta b,.intervals b,.block-time,.move-idx,.phase-no,.shut-date,.rung-no,.bignum,.split3 dd,.badge-mark,.delta,.history-day,.empty-title,.bigstats dd,.pl-side.is-flash,.bench-row input{font-family:var(--display);font-weight:700;font-style:normal;line-height:1}
+.pagehead-meta b,.intervals b,.block-time,.move-idx,.phase-no,.shut-date,.rung-no,.bignum,.split3 dd,.delta,.history-day,.empty-title,.bigstats dd,.pl-side.is-flash,.bench-row input{font-family:var(--display);font-weight:700;font-style:normal;line-height:1}
 /* Numbers that change or sit in columns keep their width. */
 .pagehead-meta b,.intervals b,.block-time,.move-idx,.phase-no,.rung-no,.bignum,.split3 dd,.delta,.history-day,.bigstats dd,.bench-row input,.number,.timer,.door-tile b,.pl-meta b,.phase-int,.move-secs,.btn-start-time{font-variant-numeric:tabular-nums}
 .t-label,.kicker,.block-note,.swap,.facts dt,.split3 dt,.count-pill,.table thead th,.toggle-state,.field,.bigstats dt,.pl-who,.pl-meta,.pl-label,.pl-upnext-at,.pl-side,.pl-quit,.pl-howto,.pl-clip-play,.sheet-close,.howto-muscles b,.howto-note b,.award .award-kind,
@@ -61,7 +61,8 @@ button{cursor:pointer}
 .top .wrap{display:flex;flex-direction:column;align-items:stretch;padding:var(--space-2) 0 0}
 .brand{text-decoration:none;color:var(--pine);font-size:min(var(--t-d1),2rem);line-height:1;display:inline-flex;align-items:center;gap:var(--space-2);min-height:var(--tap);align-self:flex-start}
 .brand small{line-height:1;color:var(--cranberry-deep);margin-left:var(--space-1);align-self:center}
-.tree{width:1em;height:1em;display:inline-block;background:currentColor;clip-path:polygon(85% 0,95% 30%,41% 30%,91% 39%,100% 63%,20% 63%,90% 72%,100% 100%,0 100%)}
+/* The tree mark (index.html): an inline SVG, as tall as the wordmark's caps and a hair more, sat on its baseline. */
+.tree{flex-shrink:0;width:.95em;height:.95em}
 nav ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,1fr)}
 nav a{display:flex;align-items:center;justify-content:center;min-height:48px;font-size:var(--t-small);font-weight:800;text-decoration:none;border-bottom:var(--bw-strong) solid transparent}
 nav a[aria-current=page]{border-bottom-color:var(--pine);color:var(--pine)}
@@ -110,7 +111,7 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .hero .fine{margin-top:var(--space-4)}
 .hero .count{color:var(--cranberry);display:inline-block;padding-right:.04em}
 .heroArt{width:100%;height:auto;display:block;mix-blend-mode:multiply;max-height:22rem;object-fit:contain}
-.over .sticker{justify-self:center}
+.over .sticker{justify-self:center;margin:var(--space-6) 0}
 .dark{background:var(--pine);color:var(--cream)}
 .band{padding:var(--space-6) 0}
 
@@ -219,6 +220,10 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .door-tile.is-locked{background:var(--cream-deep);border-width:var(--bw-hair);border-color:var(--line);color:var(--muted)}
 .door-tile.is-locked .chip{background:var(--muted);color:var(--cream)}
 .door-tile.is-locked:focus-visible{outline:var(--focus-w) solid var(--focus);outline-offset:3px}
+/* The lock glyph: one drawing (js/icons.js 'lock', a touch heavier for 14px) as a currentColor mask.
+   On a phone it sits in the locked door's top-right corner, clear of the date and the TEST/LIGHT tag. */
+.door-tile.is-locked .door-info::after,.badge:not(.is-earned) .badge-state::before{content:"";flex-shrink:0;width:14px;height:14px;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Crect%20x='5'%20y='11'%20width='14'%20height='10'%20rx='2'/%3E%3Cpath%20d='M8%2011V7.5a4%204%200%200%201%208%200V11'/%3E%3Cpath%20d='M12%2015v2'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Crect%20x='5'%20y='11'%20width='14'%20height='10'%20rx='2'/%3E%3Cpath%20d='M8%2011V7.5a4%204%200%200%201%208%200V11'/%3E%3Cpath%20d='M12%2015v2'/%3E%3C/svg%3E") center/contain no-repeat}
+.door-tile.is-locked .door-info::after{position:absolute;top:var(--space-2);right:var(--space-2)}
 @media (hover:hover) and (pointer:fine){.door-tile:hover{border-color:var(--pine)}}
 
 /* ---------- day view ---------- */
@@ -280,12 +285,12 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .count-pill{line-height:1;background:var(--pine);color:var(--cream);padding:var(--space-1) var(--space-2);border-radius:var(--radius-chip)}
 .badges{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,9.5rem),1fr));gap:var(--space-2)}
 .badge{position:relative;display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-4) var(--space-3) var(--space-3);border:var(--bw) dashed var(--line);border-radius:var(--radius);color:var(--muted);min-height:10rem}
-.badge-mark{font-size:var(--t-d1);margin-bottom:var(--space-1)}
+.badge .icon{flex-shrink:0;margin-bottom:var(--space-1)}
 .badge h3{line-height:1.05}
 .badge p{font-size:var(--t-small);line-height:1.35;flex:1}
-.badge-state{margin-top:var(--space-2)}
+.badge-state{display:inline-flex;align-items:center;gap:var(--space-1);margin-top:var(--space-2)}
 .badge.is-earned{border-style:solid;border-color:var(--pine);background:var(--pine);color:var(--cream)}
-.badge.is-earned .badge-mark{color:var(--lime)}
+.badge.is-earned .icon{color:var(--lime)}
 .badge.is-earned .badge-state{color:var(--lime)}
 .table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .table th,.table td{text-align:left;padding:var(--space-3) var(--space-2);border-bottom:var(--bw-hair) solid var(--line);vertical-align:baseline}
@@ -525,11 +530,11 @@ html:has(dialog[open]){overflow:hidden}
 .recap-stats .recap-rank{font-size:var(--t-d2);line-height:1.05;text-transform:uppercase;padding-top:var(--space-2)}
 .awardlist{list-style:none;margin:0;padding:0;display:grid;gap:var(--space-2)}
 .award{display:grid;grid-template-columns:4.2rem 1fr;align-items:center;gap:var(--space-4);background:var(--pine);color:var(--cream);border-radius:var(--radius);padding:var(--space-4)}
-.award .badge-mark{color:var(--lime);margin:0;text-align:center}
+.award .icon{justify-self:center;color:var(--lime)}
 .award h3{color:var(--lime);margin:var(--space-1) 0}
 .award p{font-size:var(--t-small)}
 .award-rank{background:var(--lime);color:var(--pine)}
-.award-rank h3,.award-rank .badge-mark{color:var(--pine)}
+.award-rank h3,.award-rank .icon{color:var(--pine)}
 /* The award that leads the screen is the moment: its name is one step larger and it has more room. */
 .awards>.awardlist .award{padding:var(--space-5) var(--space-4)}
 .awards>.awardlist .award h3{font-size:var(--t-d1);line-height:1;text-wrap:balance;overflow-wrap:anywhere}
@@ -564,7 +569,7 @@ textarea{font:inherit;color:var(--ink);width:100%;min-height:7rem;border:var(--b
 .storyview .back{align-self:flex-start}
 
 /* legacy reference rules still used by the finale screen */
-.sticker{width:min(13rem,65%);height:auto;mix-blend-mode:multiply}
+.sticker{width:min(10rem,50%);height:auto}
 
 /* ---------- toast ---------- */
 .toast{position:fixed;left:50%;bottom:calc(var(--space-4) + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(100% - 2rem,30rem);background:var(--pine);color:var(--cream);padding:var(--space-3) var(--space-4);font:800 var(--t-title)/1.3 var(--body);z-index:20;border-radius:var(--radius)}
@@ -612,6 +617,7 @@ textarea{font:inherit;color:var(--ink);width:100%;min-height:7rem;border:var(--b
   .door-tile{flex-direction:row;align-items:center;min-height:4.1rem;padding:var(--space-2) var(--space-5) var(--space-2) var(--space-3)}
   .door-info{align-items:flex-end;text-align:right}
   .door-info .chip{align-self:flex-end}
+  .door-tile.is-locked .door-info::after{position:static;order:-1}
   .progress-top{grid-template-columns:1.6fr 1fr}
   .streakbox{grid-template-columns:1fr}
   .streakbox>div+div{border-left:0;border-top:var(--bw-hair) solid var(--line)}
@@ -632,6 +638,7 @@ textarea{font:inherit;color:var(--ink);width:100%;min-height:7rem;border:var(--b
   .heroCopy{padding:var(--space-12) 0}
   .heroArt{max-height:none}
   .over{grid-template-columns:1.4fr 1fr}
+  .over .sticker{width:min(16rem,80%)}
   .split{grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:var(--space-12);align-items:start}
   .split.even{grid-template-columns:1fr 1fr;gap:var(--space-12)}
   /* No badge earned yet: one 44px row beside the ladder would leave a hole, so badges go under the ladder,

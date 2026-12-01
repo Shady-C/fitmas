@@ -864,3 +864,28 @@ test('done: the lead award is the highest new rank, even when badges and lower r
   assert.ok(h2.slice(0, h2.indexOf('<details')).includes('BadgeOne'));
   assert.match(h2, /<summary>1 more award<\/summary>/);
 });
+
+// ---------- Task 12: drawn icons and the ornament ----------
+
+test('progress and done show icons, not letter codes', () => {
+  const state = busyState();
+  const prog = views.progress(views.makeCtx({ program: P, state, now: at('2026-12-08') }));
+  const done = views.done(sessionCtx(state, '2026-12-08', '6'));
+  for (const html of [prog, done]) assert.doesNotMatch(html, /badge-mark/);
+  const tiles = prog.match(/<li class="badge[\s\S]*?<\/li>/g) || [];
+  assert.ok(tiles.length >= 10);
+  for (const t of tiles) assert.match(t, /<svg class="icon"/, 'each badge tile has an icon');
+  const awards = done.match(/<li class="award[\s\S]*?<\/li>/g) || [];
+  assert.ok(awards.length >= 2);
+  for (const a of awards) assert.match(a, /<svg class="icon"/, 'each award has an icon');
+  assert.match(awards[0], /<svg class="icon" width="40"/, 'the lead award has the big icon');
+  assert.match(done, /class="award award-rank"[\s\S]*?<svg class="icon"/, 'rank awards have an icon too');
+});
+
+test('over screen uses the svg ornament', () => {
+  const st = defaultState(P, 5);
+  const html = views.today(views.makeCtx({ program: P, state: st, now: at('2027-01-05'), plan: buildPlan(P, st.seed) }));
+  assert.match(html, /assets\/ornament\.svg/);
+  assert.doesNotMatch(html, /ornament\.jpg/);
+  assert.match(html, /<img class="sticker" src="assets\/ornament\.svg" width="\d+" height="\d+" alt="">/, 'decorative: empty alt, real size');
+});

@@ -11,6 +11,7 @@ import {
 import { backupDue } from './store.js';
 import { esc, chip, lrow, status } from './views-ui.js';
 import { demoView } from './demos.js';
+import { icon, BADGE_ICON } from './icons.js';
 
 // ---------- helpers ----------
 
@@ -401,7 +402,7 @@ function over(ctx) {
       <p>${t.workouts === total(ctx) ? `All ${total(ctx)} workouts done.` : `${plural(t.workouts, 'door')} opened. ${plural(shut, 'door')} stayed shut.`}</p>
       <div class="controls"><a class="btn" href="#progress">Full progress</a><a class="btn outline" href="#calendar">Calendar</a></div>
     </div>
-    <img class="sticker" src="assets/ornament.jpg" width="302" height="296" alt="Kettlebell ornament">
+    <img class="sticker" src="assets/ornament.svg" width="200" height="240" alt="">
   </div>
   <section class="dark band"><div class="wrap stack">
     ${coachLine(endLine(ctx, 'over'))}
@@ -511,10 +512,10 @@ export function day(ctx) {
 
 // Badge tiles: earned ones first, locked ones tucked inside a closed <details> ("N locked").
 // Nothing earned: no tile outside the details. Everything earned: no details at all.
-// The tile's mark is a letter code for now; the icon replaces `.badge-mark` in one place.
+// Each tile leads with its drawn icon (js/icons.js); `mark` stays in the data for the story card.
 export function badgeBlock(bd) {
   const tile = (b) => `<li class="badge${b.earned ? ' is-earned' : ''}">
-      <span class="badge-mark" aria-hidden="true">${esc(b.mark)}</span>
+      ${icon(BADGE_ICON[b.id], 32)}
       <h3>${esc(b.name)}</h3><p>${esc(b.desc)}</p><span class="badge-state">${b.earned ? 'Earned' : 'Locked'}</span></li>`;
   const earned = bd.filter((b) => b.earned);
   const locked = bd.filter((b) => !b.earned);
