@@ -23,7 +23,10 @@ days add up. The site has to make pressing Start on a tired Day 17 more likely.
 
 ## Non-goals
 
-- Accounts, servers, cross-device sync, squads or social features.
+- Accounts, servers, cross-device sync, squads or social features. *Superseded for
+  optional accounts, sync and friends by
+  [2026-12-01-sync-and-crew-design.md](2026-12-01-sync-and-crew-design.md); groups and
+  squads remain non-goals.*
 - Exercise videos or photos per move (text cues only).
 - Native apps, app-store builds, notifications.
 

@@ -7,7 +7,9 @@ show the days adding up.
 
 Live: **https://shady-c.github.io/fitmas/**
 
-- No accounts, no server, no keys, no build step. Plain HTML, CSS and ES modules.
+- No accounts needed, no build step. Plain HTML, CSS and ES modules. Sign-in, sync
+  and a friends board are optional and only exist once the owner connects a Supabase
+  project (see [Sync and friends](#sync-and-friends-optional)).
 - Every day is exactly 20 minutes: warm-up, strength (5 patterns x 2 rounds),
   HIIT, mobility. Intensity climbs every five days; days 6, 12, 18 and 24 are light.
 - Your plan is randomized once, from a seed stored on your device, and never
@@ -21,7 +23,12 @@ Live: **https://shady-c.github.io/fitmas/**
 3. After a minute your copy is live at `https://<your-user>.github.io/<repo>/`.
 
 Everything uses relative URLs and hash routes (`#today`, `#calendar`, `#day/8`,
-`#progress`, `#settings`), so it works from any sub-path.
+`#progress`, `#settings`, and with sync on `#privacy` and `#join/<code>`), so it works
+from any sub-path.
+
+A fork starts fully local: with `cloud` left empty in `js/program.js` there is no
+sign-in, no Crew card, no `#join` or `#privacy` route and no network calls. To add
+sync and friends, follow [Sync and friends](#sync-and-friends-optional).
 
 To run it locally, serve the folder with any static server, for example:
 
@@ -73,7 +80,18 @@ changing on every visit.
 ## Where your data lives
 
 Progress is stored in your browser's `localStorage` under the key `fitmas.v1`, on
-that one device only. Use **Settings → Export backup** to download
+that device. That is all Fitmas does unless you sign in.
+
+**Signing in is optional** (only offered when the site's owner has set up sync). It
+copies your progress (days, notes, benchmarks, swaps, settings, start date) to the
+owner's Supabase project and keeps every signed-in device in step, using the same merge
+rules as two tabs. Your phone stays in charge during a workout; sync catches up when you
+are online. Friends you invite see only your display name, streaks, days done and
+today's status (with your finish time), never your email, notes, benchmarks, swaps or
+settings. The in-app **Privacy** page (`#privacy`) lists exactly what is stored and who
+handles it; **Settings → Delete account** removes everything on the server.
+
+Without sync, use **Settings → Export backup** to download
 `fitmas-backup.json` and **Import backup** to restore it, for example on a new
 phone. Import first shows what the file holds next to what is on the device and only
 replaces your progress after **Replace my progress**; the previous progress is kept
@@ -107,6 +125,83 @@ in-app browsers, battery saver), the player says so once: set Auto-Lock to Never
 you train. Locking the phone or switching apps pauses the workout, and a page that was
 frozen or asleep comes back paused rather than skipping ahead.
 
+## Sync and friends (optional)
+
+Sign-in, cross-device sync, invite links and the Crew card on Today run on a
+[Supabase](https://supabase.com) project that you, the owner, create. Your friends need
+nothing but the link. Below, `<user>/<repo>` is your GitHub Pages path and `<ref>` is the
+Supabase project ref (the `<ref>` in `https://<ref>.supabase.co`).
+
+1. **Create a Supabase project** at supabase.com. Free projects pause after a week with
+   no activity (sign-in and sync stop until you restore it); a paid plan avoids that.
+2. **Apply the schema** (tables, row-level security, functions) from
+   `supabase/migrations/`, using the Supabase CLI through `npx`:
+
+   ```sh
+   npx supabase login
+   npx supabase link --project-ref <ref>
+   npx supabase db push
+   ```
+
+   Optional, to run the database policy tests (pgTAP, in `supabase/tests/`) locally;
+   needs Docker:
+
+   ```sh
+   npx supabase start
+   npx supabase test db
+   ```
+
+3. **Auth → URL Configuration:** set **Site URL** to `https://<user>.github.io/<repo>/`
+   and add to **Redirect URLs** both `https://<user>.github.io/<repo>/` and
+   `https://<user>.github.io/<repo>/**` (sign-in links can come back to `#join/<code>`).
+   For local testing also add `http://localhost:8000/` and `http://localhost:8000/**`.
+4. **Email sign-in:** in **Auth → Providers**, keep **Email** enabled. Supabase's
+   built-in mailer sends only a handful of emails an hour, so set up custom SMTP, for
+   example with [Resend](https://resend.com):
+   - In Resend, add a sending domain you control and add its DNS records (SPF and
+     DKIM) until it shows as verified; then create an API key.
+   - In Supabase, **Auth → Emails → SMTP Settings**: enable custom SMTP with host
+     `smtp.resend.com`, port `465` (or `587`), username `resend`, password = the
+     Resend API key, and a sender address on the verified domain (for example
+     `fitmas@your-domain.com`).
+   - Then raise the email limit in **Auth → Rate Limits**.
+   - Edit the **Magic Link** email template so it carries both the link and the
+     6-digit code. People who open the link in a different browser (Gmail's in-app
+     browser, for one) type the code into Fitmas instead. For example:
+
+     ```html
+     <h2>Sign in to Fitmas</h2>
+     <p><a href="{{ .ConfirmationURL }}">Tap here to sign in</a></p>
+     <p>Or type this code in Fitmas: <b>{{ .Token }}</b></p>
+     <p>If you did not ask for this, ignore this email.</p>
+     ```
+
+5. **Google sign-in:** in the [Google Cloud console](https://console.cloud.google.com):
+   - **OAuth consent screen:** app name, support email, authorised domain
+     `<user>.github.io`, privacy policy URL `https://<user>.github.io/<repo>/#privacy`.
+   - **Credentials → Create OAuth client ID → Web application:** authorised JavaScript
+     origin `https://<user>.github.io`, authorised redirect URI
+     `https://<ref>.supabase.co/auth/v1/callback`.
+   - Paste the client ID and client secret into Supabase **Auth → Providers → Google**
+     and enable it.
+6. **Connect the site:** from Supabase **Project Settings → API**, copy the Project URL
+   and the `anon` (public) key into `js/program.js`:
+
+   ```js
+   cloud: { url: 'https://<ref>.supabase.co', anonKey: '<anon key>' },
+   ```
+
+   The anon key is public by design: it ships to every browser, and the row-level
+   security policies decide what each signed-in person may read or write. **Never put
+   the `service_role` key** in `program.js` or anywhere in the repository.
+7. **Commit and push**, wait for Pages to deploy, then check: sign in by email (link and
+   code) and with Google in **Settings → Sync and friends**, copy your invite link and
+   open it in another browser, sign in there as a second person, and see each other on
+   the Crew card on Today.
+
+Leaving `cloud: { url: '', anonKey: '' }` keeps Fitmas fully local: no sign-in, no Crew
+card, no `#join` or `#privacy` route, and no network calls.
+
 ## Checking a specific date
 
 Add `?debug&date=YYYY-MM-DD` before the hash to pretend it is another day, for
@@ -133,6 +228,9 @@ npm test        # or: node --test
 
 GitHub Actions runs the same tests on every push and pull request.
 
+The database policies have their own pgTAP tests in `supabase/tests/`, run with the
+Supabase CLI (see [Sync and friends](#sync-and-friends-optional)).
+
 ## Files
 
 ```
@@ -148,8 +246,12 @@ js/views.js           screen templates (pure functions returning HTML)
 js/views-session.js   player, result and story card templates
 js/story.js           story card drawing (canvas)
 js/app.js             routing, events, state, saving
+js/sync.js            sync rules (pull, merge, push), pure
+js/crew.js            Crew rules (published stats, ranking, staleness, nudges), pure
+js/cloud.js           optional sign-in, sync and Crew calls (Supabase, loaded lazily)
 assets/               artwork
 tests/                node --test suites (tests/fork-stubs.js: sample fork programs)
+supabase/             database schema (migrations/) and policy tests (tests/)
 ```
 
 ## Licence
