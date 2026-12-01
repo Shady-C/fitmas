@@ -380,10 +380,28 @@ async function playerNoScroll(page) {
       return [document.documentElement.scrollHeight - innerHeight, p.scrollHeight - p.clientHeight];
     });
     assert.deepEqual(d, [0, 0], `segment ${i}: [page overflow, player overflow] is ${JSON.stringify(d)}`);
+    // Nothing breaks before the clip gives way: the move name fits across, and the timer (which
+    // overflows upward when its box is too short) never runs into the parts above or below it.
+    const bad = await page.evaluate(() => {
+      const out = [];
+      const p = document.querySelector('[data-player]').getBoundingClientRect();
+      const name = document.querySelector('.pl-name');
+      if (name.scrollWidth > name.clientWidth + 1 || name.getBoundingClientRect().right > p.right) out.push(`the move name overflows (${name.scrollWidth} > ${name.clientWidth})`);
+      const t = document.querySelector('[data-timer]').getBoundingClientRect();
+      for (const sel of ['.pl-live', '.pl-clip', '.pl-cuebox', '.pl-coach', '.pl-nextbox', '.pl-controls']) {
+        const el = document.querySelector(sel);
+        if (!el || !el.getClientRects().length) continue;
+        const b = el.getBoundingClientRect();
+        if (!b.height) continue;
+        if (b.top < t.bottom - 1 && t.top < b.bottom - 1) out.push(`the timer overlaps ${sel} (${Math.round(t.top)}-${Math.round(t.bottom)} vs ${Math.round(b.top)}-${Math.round(b.bottom)})`);
+      }
+      return out;
+    });
+    assert.deepEqual(bad, [], `segment ${i}: ${bad.join(' ; ')}`);
     await skip(page);
   }
 }
-check('player-no-scroll', { viewports: ['phone', 'short', 'desk'], state: 'busy', demos: true }, playerNoScroll);
+check('player-no-scroll', { viewports: ['phone', 'short', 'desk', [320, 568], [390, 560], [844, 390]], state: 'busy', demos: true }, playerNoScroll);
 
 // ---------- Task 2: visible bugs ----------
 
@@ -480,7 +498,7 @@ check('calendar-inside-wrap', { viewports: ['desk', [1024, 768]], state: 'busy',
   });
 
 // Pausing a work segment does not take the clip's room.
-check('pause-keeps-clip', { viewports: ['short'], state: 'busy', demos: true },
+check('pause-keeps-clip', { viewports: ['phone', 'short'], state: 'busy', demos: true },
   async (page) => {
     await startWorkout(page);
     assert.ok(await skipTo(page, 'clip'), 'no clip segment reached');
@@ -680,6 +698,98 @@ check('lrow-focus-visible', { viewports: ['phone', [320, 568]], state: 'busy', r
     assert.ok(o.focusVisible, ':focus-visible does not match after keyboard focus');
     assert.notEqual(o.style, 'none', 'the row link shows no focus ring (::after outline-style is none)');
     assert.ok(o.width >= 2, `focus ring is ${o.width}px wide`);
+  });
+
+// ---------- Task 6: player layout with the clip ----------
+
+// Where the timer and the next-up line sit, and the timer's size. Rounded to 0.1px.
+const anchors = (page) => page.evaluate(() => {
+  const t = document.querySelector('[data-timer]');
+  const n = document.querySelector('.pl-nextbox');
+  const r = (v) => Math.round(v * 10) / 10;
+  return {
+    timerBottom: r(t.getBoundingClientRect().bottom), font: getComputedStyle(t).fontSize,
+    nextTop: n && n.getClientRects().length ? r(n.getBoundingClientRect().top) : null,
+    seg: `${document.querySelector('[data-player]').className.match(/is-(work|rest)/)[1]}${document.querySelector('.player.has-demo:not(.no-room)') ? '+clip' : ''}`,
+  };
+});
+const spread = (xs) => Math.max(...xs) - Math.min(...xs);
+function assertStill(seen) {
+  const fonts = new Set(seen.map((s) => s.font));
+  assert.equal(fonts.size, 1, `the timer's font-size changed: ${[...fonts].join(', ')}`);
+  const tb = seen.map((s) => s.timerBottom);
+  assert.ok(spread(tb) <= 2, `the timer's bottom edge moved ${spread(tb).toFixed(1)}px: ${seen.map((s) => `${s.seg}@${s.timerBottom}`).join(' ')}`);
+  const nt = seen.map((s) => s.nextTop).filter((v) => v !== null);
+  if (nt.length) assert.ok(spread(nt) <= 2, `the next-up line moved ${spread(nt).toFixed(1)}px: ${seen.map((s) => `${s.seg}@${s.nextTop}`).join(' ')}`);
+}
+
+// The timer and the next-up line stay put across clip and no-clip moves, work and rest: the clock is
+// bottom-anchored, so whatever sits above it (clip, coach line, cue) never moves them.
+check('timer-stable', { viewports: ['phone', 'short', 'desk'], state: 'busy', demos: true },
+  async (page) => {
+    await startWorkout(page);
+    const seen = [await anchors(page)];
+    for (let i = 0; i < 10; i++) {
+      assert.ok(await skip(page), `the workout ended after ${i} skips`);
+      seen.push(await anchors(page));
+    }
+    const kinds = new Set(seen.map((s) => s.seg));
+    assert.ok(kinds.has('work+clip') && kinds.has('rest+clip'), `segments seen: ${[...kinds].join(', ')}`);
+    assertStill(seen);
+  });
+
+// Cold start: the demo data arrives a while after the move began, the band appears mid-move, and
+// nothing below it moves (the timer, its size, the next-up line).
+check('timer-stable-cold', { viewports: ['phone', 'short'], state: 'busy', demos: true, demoDelay: 2500 },
+  async (page) => {
+    await page.locator('[data-act="start"]').first().click();
+    await page.locator('[data-player]').waitFor();
+    await page.locator('[data-act="pl-toggle"]').click();
+    await settle(page);
+    assert.equal(await page.locator('.pl-clip').count(), 0, 'the band was there before the data arrived; the check proves nothing');
+    const before = await anchors(page);
+    await page.locator('.pl-clip').waitFor({ timeout: 8000 });
+    await settle(page);
+    const after = await anchors(page);
+    assert.match(after.seg, /\+clip/, 'the band arrived but the clip is hidden (no-room)');
+    assertStill([before, after]);
+  });
+
+// The clip's How to button is a real tap target, sits on the clip, and is not the Pause colour.
+check('howto-btn-44', { viewports: ['phone', 'short'], state: 'busy', demos: true },
+  async (page) => {
+    await startWorkout(page);
+    assert.ok(await skipTo(page, 'clip'), 'no clip segment reached');
+    const r = await page.evaluate(() => {
+      const b = document.querySelector('.pl-howto');
+      const c = document.querySelector('.pl-clip').getBoundingClientRect();
+      const h = b.getBoundingClientRect();
+      return { w: h.width, h: h.height, inside: h.left >= c.left && h.right <= c.right && h.top >= c.top && h.bottom <= c.bottom, bg: getComputedStyle(b).backgroundColor };
+    });
+    assert.ok(r.w >= 44 && r.h >= 44, `How to is ${r.w}x${r.h}`);
+    assert.ok(r.inside, 'How to is not inside the clip');
+    assert.notEqual(r.bg, 'rgb(217, 245, 100)', 'How to is lime, the Pause colour');
+  });
+
+// Layout A, top to bottom: name, clip, cue, timer. On a move with no clip, the coach line takes the
+// clip's slot (between the name and the cue) when the screen is tall enough to show it.
+check('clip-under-name', { viewports: ['phone'], state: 'busy', demos: true },
+  async (page) => {
+    await startWorkout(page);
+    assert.ok(await skipTo(page, 'clip'), 'no clip segment reached');
+    const tops = async (sels) => Promise.all(sels.map(async (s) => (await box(page, s))?.y ?? null));
+    const t = await tops(['.pl-name', '.pl-clip', '.pl-cue', '[data-timer]']);
+    assert.ok(t.every((v) => v !== null), `missing part: ${JSON.stringify(t)}`);
+    assert.ok(t[0] < t[1] && t[1] < t[2] && t[2] < t[3], `tops of name, clip, cue, timer: ${t.join(', ')}`);
+    let found = false;
+    for (let i = 0; i < 40 && !found; i++) {
+      found = (await page.locator('.player.is-work:not(.has-demo)').count()) > 0;
+      if (!found && !(await skip(page))) break;
+    }
+    assert.ok(found, 'no work segment without a clip within reach');
+    const c = await tops(['.pl-name', '.pl-coach', '.pl-cue']);
+    assert.ok(c[1] !== null, 'the coach line is hidden on a no-clip move at 844px tall'); // 740px and under hide it
+    assert.ok(c[0] < c[1] && c[1] < c[2], `tops of name, coach, cue: ${c.join(', ')}`);
   });
 
 // ---------- SCREENSHOT PASS (only with --shots) ----------

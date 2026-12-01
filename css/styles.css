@@ -22,10 +22,10 @@ h1,h2,h3{overflow-wrap:break-word;min-width:0}
 h1{font-size:var(--t-hero);line-height:.92;color:var(--pine)}
 h2{font-size:var(--t-d1)}
 h3{font-size:var(--t-d2)}
-.statline dd,.pagehead-meta b,.intervals b,.block-time,.move-idx,.phase-no,.shut-date,.bignum,.split3 dd,.rung-no,.badge-mark,.delta,.history-day,.empty-title,.bigstats dd,.pl-upnext-name,.pl-side.is-flash,.bench-row input{font-family:var(--display);font-weight:700;font-style:normal;line-height:1}
+.statline dd,.pagehead-meta b,.intervals b,.block-time,.move-idx,.phase-no,.shut-date,.bignum,.split3 dd,.rung-no,.badge-mark,.delta,.history-day,.empty-title,.bigstats dd,.pl-side.is-flash,.bench-row input{font-family:var(--display);font-weight:700;font-style:normal;line-height:1}
 /* Numbers that change or sit in columns keep their width. */
 .statline dd,.pagehead-meta b,.intervals b,.block-time,.move-idx,.phase-no,.bignum,.split3 dd,.rung-no,.delta,.history-day,.bigstats dd,.bench-row input,.number,.timer,.door-tile b,.pl-meta b,.phase-int,.move-secs,.btn-start-time{font-variant-numeric:tabular-nums}
-.t-label,.kicker,.statline dt,.block-note,.swap,.facts dt,.split3 dt,.count-pill,.table thead th,.toggle-state,.field,.bigstats dt,.pl-who,.pl-meta,.pl-label,.pl-upnext-k,.pl-side,.pl-quit,.pl-howto,.pl-clip-play,.howto-close,.howto-muscles b,.howto-note b,.award .award-kind,
+.t-label,.kicker,.statline dt,.block-note,.swap,.facts dt,.split3 dt,.count-pill,.table thead th,.toggle-state,.field,.bigstats dt,.pl-who,.pl-meta,.pl-label,.pl-upnext-at,.pl-side,.pl-quit,.pl-howto,.pl-clip-play,.howto-close,.howto-muscles b,.howto-note b,.award .award-kind,
 .t-micro,.brand small,.move-pattern,.swap-note,.door-tile small,.rung-state,.badge-state{font-family:var(--body);font-size:var(--t-label);font-weight:800;font-style:normal;letter-spacing:var(--track);text-transform:uppercase}
 .t-micro,.brand small,.move-pattern,.swap-note,.door-tile small,.rung-state,.badge-state{font-size:var(--t-micro)}
 a{color:inherit}
@@ -334,7 +334,11 @@ legend{padding:0;margin-bottom:var(--space-3);font-weight:700}
 /* Work: pine card, lime timer. Rest: cream card, pine timer. Paused: dashed edge, dimmed timer.
    One screen, never scrolls: on #player the site header, nav and footer are hidden (body.is-playing),
    the card is exactly the viewport tall, the controls sit at the bottom above the safe area, and the
-   clock takes whatever height is left. Short screens drop the coach line, then the cue. */
+   clock takes whatever height is left. Short screens drop the coach line, then the cue.
+   Bottom-anchored: the timer sits at the foot of the clock, right above the next-up line, so what
+   comes and goes above it (the clip, the coach line, a longer cue) never moves the timer or next-up.
+   DOM order is fixed (app.js swaps [data-part]s in place); the visual order is set here. The clip
+   and the coach line share one slot under the move name: a clip hides the coach line. */
 body.is-playing .top,body.is-playing footer{display:none}
 /* Control row height; the toast rides just above it. */
 :root{--pl-ctl-h:4.75rem}
@@ -345,6 +349,7 @@ body.is-playing .toast{top:auto;bottom:calc(var(--pl-ctl-h) + var(--space-6) + e
   height:calc(100vh - 2 * var(--space-1));height:calc(100dvh - 2 * var(--space-1));
   padding:max(var(--space-2),env(safe-area-inset-top)) clamp(.7rem,4vw,2rem) max(var(--space-2),env(safe-area-inset-bottom))}
 .player>*{flex:none;min-width:0}
+.pl-top{order:1}.pl-live{order:2}.pl-demo,.pl-coach{order:3}.pl-cuebox{order:4}.pl-clock{order:5}.pl-nextbox{order:6}.pl-quitbox{order:7}.pl-controls{order:8}
 .player.is-work{background:var(--pine);color:var(--cream)}
 .player.is-rest{background:var(--cream);color:var(--pine)}
 .player.is-paused{border-style:dashed;border-color:var(--cranberry)}
@@ -369,9 +374,7 @@ body.is-playing .toast{top:auto;bottom:calc(var(--pl-ctl-h) + var(--space-6) + e
 .pl-name{font-size:clamp(1.9rem,min(10vw,6.6vh),5rem);line-height:.92;overflow-wrap:anywhere;max-width:100%}
 .is-work .pl-name{color:var(--cream)}
 .is-rest .pl-name{color:var(--pine)}
-.pl-upnext{display:flex;flex-direction:column;align-items:center;gap:var(--space-1)}
-.pl-upnext-k{background:var(--pine);color:var(--cream);padding:var(--space-1) var(--space-2);border-radius:var(--radius-chip)}
-.pl-upnext-name{font-size:var(--t-d1);line-height:.95;text-transform:uppercase;color:var(--cranberry-deep);text-wrap:balance;overflow-wrap:anywhere}
+.pl-upnext{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:var(--space-1) var(--space-2)}
 .pl-side{display:inline-block;padding:var(--space-1) var(--space-3);border-radius:var(--radius-chip);background:var(--pine-soft);color:var(--cream)}
 .pl-side.is-second{background:var(--lime);color:var(--pine);font-size:var(--t-title)}
 .pl-side.is-flash{display:block;width:100%;font-size:var(--t-d1);letter-spacing:0;padding:.3em .4em;background:var(--cranberry);color:var(--cream);border-radius:var(--radius)}
@@ -381,7 +384,7 @@ body.is-playing .toast{top:auto;bottom:calc(var(--pl-ctl-h) + var(--space-6) + e
 .is-work .pl-cue{color:var(--cream)}
 .pl-note{font-size:var(--t-small);font-weight:700;line-height:1.3;max-width:34ch;margin:0 auto;padding:var(--space-2) var(--space-3);background:var(--pine-soft);border-radius:var(--radius)}
 .is-rest .pl-note{background:var(--cream-deep)}
-.pl-clock{flex:1 1 0;min-height:0;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;container-type:inline-size}
+.pl-clock{flex:1 1 0;min-height:0;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;container-type:inline-size}
 .timer{font-size:clamp(3.4rem,min(27vw,21vh),15rem);font-size:min(clamp(3.4rem,min(27vw,21dvh),15rem),calc(100cqi / 3.35));line-height:.86;white-space:nowrap;padding:.04em .12em;border-radius:var(--radius)}
 .is-work .timer{color:var(--lime)}
 .is-rest .timer{color:var(--pine)}
@@ -391,8 +394,9 @@ body.is-playing .toast{top:auto;bottom:calc(var(--pl-ctl-h) + var(--space-6) + e
 .is-rest .timer.is-final{background:var(--cranberry);color:var(--cream)}
 /* In flow just above the timer at zero net height (margin cancels its own height), lifted by half so it straddles the digits' top edge; z-index lifts it over the dimmed timer's stacking context. */
 .pl-paused{position:relative;z-index:1;translate:0 -45%;margin:0 0 calc(-1em - 2 * var(--space-1));font-size:var(--t-d2);line-height:1;background:var(--cranberry);color:var(--cream);padding:var(--space-1) var(--space-3);transform:rotate(-4deg)}
-.pl-next{font-weight:700;font-size:var(--t-body)}
-.pl-next .chip{margin-right:var(--space-1)}
+/* Two lines are kept for next-up even when it needs one, so a long name wrapping never lifts the timer. */
+.pl-nextbox{min-height:calc(2 * 1.6 * var(--t-body))}
+.pl-next{display:flex;justify-content:center;align-items:baseline;gap:var(--space-2);text-align:left;font-weight:700;font-size:var(--t-body);line-height:1.6;text-wrap:balance}
 .pl-coach{display:flex;justify-content:center;text-align:left}
 .pl-coach .coach p{font-size:var(--t-title)}
 .is-work .coach{border-left-color:var(--lime)}
@@ -442,14 +446,15 @@ body.is-playing .toast{top:auto;bottom:calc(var(--pl-ctl-h) + var(--space-6) + e
    would still be too short (it measures), and very short screens never show it. */
 .pl-demo{--clip-h:27vh;--clip-h:27dvh;display:flex;justify-content:center}
 .pl-demo:empty{display:none}
-.pl-clip{container-type:inline-size;position:relative;margin:0;width:min(100%,calc(var(--clip-h) * var(--ar,1.7778)));aspect-ratio:var(--ar,1.7778);border-radius:var(--radius);overflow:hidden;background:var(--pine-soft)}
+.pl-clip{container-type:inline-size;position:relative;margin:0;width:min(100%,calc(var(--clip-h) * var(--ar,1.7778)));aspect-ratio:var(--ar,1.7778);border:var(--bw) solid currentColor;border-radius:var(--radius);overflow:hidden;background:var(--pine-soft)}
 .is-rest .pl-clip{background:var(--pine-tint)}
 .pl-video{display:block;width:100%;height:100%;object-fit:cover}
-.pl-howto,.pl-clip-play{position:absolute;bottom:var(--space-2);min-height:2.5rem;padding:0 var(--space-3);border:0;border-radius:var(--radius-chip);background:var(--lime);color:var(--pine)}
-.pl-howto{right:var(--space-2)}
-.pl-clip-play{left:50%;bottom:auto;top:50%;transform:translate(-50%,-50%);background:var(--cream);min-height:3rem;padding:0 var(--space-5)}
-.pl-clip.is-on .pl-clip-play{opacity:.55}
-.player.is-work .pl-clip :focus-visible{outline-color:var(--cream)}
+/* Buttons on footage: cream with a pine edge in both states (lime stays the Pause colour). Focus over
+   footage is a cream ring on a pine one, readable on any frame. */
+.pl-howto,.pl-clip-play{position:absolute;min-height:var(--tap);min-width:var(--tap);padding:0 var(--space-3);background:var(--cream);color:var(--pine);border:var(--bw) solid var(--pine);border-radius:var(--radius-chip)}
+.pl-howto{right:var(--space-2);bottom:var(--space-2)}
+.pl-clip-play{left:50%;top:50%;transform:translate(-50%,-50%);padding:0 var(--space-5)}
+.player .pl-clip :focus-visible{outline:var(--focus-w) solid var(--cream);outline-offset:2px;box-shadow:0 0 0 5px var(--pine)}
 /* A clip replaces the coach line; the cue stays under the clip. */
 .player.has-demo:not(.no-room) .pl-coach{display:none}
 .player.no-room .pl-demo,.player.is-confirm .pl-demo{display:none}

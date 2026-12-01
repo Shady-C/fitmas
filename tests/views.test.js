@@ -214,7 +214,7 @@ test('player states read clearly: ready, running, paused, quit confirm, rest, pr
   const [[, active], [, paused], [, practice], [, makeup]] = scenarios();
   const ready = views.player(sessionCtx(active, '2026-12-08'));
   assert.match(ready, />Go<span/);
-  assert.match(ready, /Ready · Warm-up/);
+  assert.match(ready, /Ready · Warm-up/);
   assert.match(ready, /is-work/);
   assert.match(ready, /Day 8 of 30/);
 
@@ -222,7 +222,7 @@ test('player states read clearly: ready, running, paused, quit confirm, rest, pr
   assert.match(resume, />Resume<span/, 'a saved snapshot offers Resume');
 
   const p = views.player(sessionCtx(paused, '2026-12-08', null, { player: { status: 'paused' } }));
-  assert.match(p, /Paused · /);
+  assert.match(p, /Paused · /);
   assert.match(p, /class="pl-paused"/);
   assert.match(p, /is-paused/);
   const pauseLines = P.coach.clean.pause;
@@ -234,8 +234,24 @@ test('player states read clearly: ready, running, paused, quit confirm, rest, pr
   const restAt = tl.findIndex((s) => s.kind === 'rest');
   const rest = views.player(sessionCtx({ ...paused, session: { ...paused.session, index: restAt, remaining: null } }, '2026-12-08', null, { player: { status: 'running' } }));
   assert.match(rest, /is-rest/);
-  assert.match(rest, /<h1 class="pl-name">Rest<\/h1>/);
-  assert.ok(rest.includes(views.esc(tl[restAt + 1].name)), 'rest shows the next exercise');
+  // At rest the headline is the move coming up; "Rest" is the small label above it.
+  assert.equal(tl[restAt + 1].kind, 'work');
+  assert.match(rest, new RegExp(`<h1 class="pl-name">${views.esc(tl[restAt + 1].name)}</h1>`), 'the rest h1 is the next move');
+  assert.match(rest, /<p class="pl-label">Rest<\/p>/, 'the rest label reads Rest');
+  const text = (html) => html.replace(/<span class="sr-only">[\s\S]*?<\/span>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const restNext = /<p class="pl-next">([\s\S]*?)<\/p>/.exec(rest);
+  assert.ok(restNext && tl[restAt + 2], 'rest has a line for the move after the next one');
+  assert.match(text(restNext[1]), /^Then /, 'the next-up line at rest starts with Then');
+  assert.doesNotMatch(rest, /After that|Next up/);
+  const restLive = /<div class="pl-live"[^>]*>([\s\S]*?)<\/div>/.exec(rest)[1];
+  assert.equal((text(restLive + restNext[1]).match(/\bnext\b/gi) || []).length, 1, 'rest says "next" once');
+  assert.match(restLive, /<span class="chip chip-line">Next<\/span>/, 'the Next chip is the shared line chip');
+  assert.doesNotMatch(rest, /pl-upnext-k/);
+  // A wrapped label never starts a line with the separator: the space before each · does not break.
+  for (const html of [ready, p, rest]) {
+    const label = /<p class="pl-label">([\s\S]*?)<\/p>/.exec(html)[1];
+    assert.doesNotMatch(label, / ·/, `breakable space before a separator in "${label}"`);
+  }
 
   const q = views.player(sessionCtx(paused, '2026-12-08', null, { player: { status: 'paused', confirmQuit: true } }));
   assert.match(q, /data-act="pl-keep"/);

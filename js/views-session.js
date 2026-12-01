@@ -64,8 +64,10 @@ function segLabel(timeline, seg, light) {
   if (seg.rounds > 1) parts.push(`Round ${seg.round} of ${seg.rounds}`);
   const slots = slotsIn(timeline, seg.block);
   if (slots > 1) parts.push(`${seg.slot + 1}/${slots}`);
-  return parts.join(' · ');
+  return parts.join(SEP);
 }
+// The player's label parts: the space before each dot never breaks, so a wrapped line never starts with one.
+const SEP = '\u00a0· ';
 
 // Badges and ranks earned but not yet in state.badgesSeen. Rank ids are 'rank-<phase index>'.
 export function freshAwards(program, state, now) {
@@ -129,9 +131,10 @@ export function player(ctx) {
 
   // Live region: what is happening now. Changes only on segment, pause and side switch.
   const target = isRest && next ? next : seg;
-  let kicker = isRest ? (next ? `Rest · then ${segLabel(tl, next, dp.light)}` : 'Rest') : segLabel(tl, seg, dp.light);
-  if (status === 'paused') kicker = `Paused · ${kicker}`;
-  else if (status === 'ready') kicker = `${resumed ? 'Ready to resume' : 'Ready'} · ${kicker}`;
+  // At rest the headline is the move coming up (its clip loops under it); "Rest" is the label.
+  let kicker = isRest ? 'Rest' : segLabel(tl, seg, dp.light);
+  if (status === 'paused') kicker = `Paused${SEP}${kicker}`;
+  else if (status === 'ready') kicker = `${resumed ? 'Ready to resume' : 'Ready'}${SEP}${kicker}`;
   let side = '';
   if (!isRest && seg.perSide) {
     const second = remaining <= seg.seconds / 2;
@@ -139,16 +142,16 @@ export function player(ctx) {
       ? `<p class="pl-side is-second${ui.flash ? ' is-flash' : ''}">Switch sides<span class="pl-side-sub"> · side 2 of 2</span></p>`
       : `<p class="pl-side">Side 1 of 2<span class="pl-side-sub"> · switch at ${clock(Math.floor(seg.seconds / 2))}</span></p>`;
   }
-  const live = isRest
-    ? `<p class="pl-label">${esc(kicker)}</p><h1 class="pl-name">Rest</h1>
-       ${next ? `<p class="pl-upnext"><span class="pl-upnext-k">Next</span> <span class="pl-upnext-name">${esc(next.name)}</span></p>` : ''}`
-    : `<p class="pl-label">${esc(kicker)}</p><h1 class="pl-name">${esc(seg.name)}</h1>${side}`;
+  const upNextAt = isRest && next ? `<p class="pl-upnext">${chip('Next', 'line')} <span class="pl-upnext-at">${esc(segLabel(tl, next, dp.light))}</span></p>` : '';
+  const live = `<p class="pl-label">${esc(kicker)}</p>${upNextAt}<h1 class="pl-name">${esc(isRest ? (next ? next.name : 'Rest') : seg.name)}</h1>${side}`;
   const paused = status === 'paused' ? '<p class="pl-paused" aria-hidden="true">Paused</p>' : '';
 
   const wakeNote = ui.wakeNote && status !== 'running'
     ? '<p class="pl-note">Your screen may dim. Set Auto-Lock to Never while you train.</p>' : '';
   const cue = wakeNote || (target.cue ? `<p class="pl-cue">${esc(target.cue)}</p>` : '');
+  // Work: "Next up" and what follows. Rest: the move after the one coming up, as "Then ...".
   let upNext = '';
+  let upKey = 'Next up';
   if (!isRest) {
     if (!next) upNext = 'Last one. Then you are done.';
     else if (next.kind === 'rest') {
@@ -156,9 +159,11 @@ export function player(ctx) {
       upNext = `Rest ${clock(next.seconds)}${after ? `, then ${after.name}` : ''}`;
     } else upNext = next.name;
   } else if (tl[index + 2]) {
-    upNext = `After that: ${tl[index + 2].kind === 'rest' ? `rest ${clock(tl[index + 2].seconds)}` : tl[index + 2].name}`;
+    const after = tl[index + 2];
+    upKey = 'Then';
+    upNext = after.kind === 'rest' ? `Rest ${clock(after.seconds)}` : after.name;
   }
-  const nextHtml = upNext ? `<p class="pl-next">${chip('Next up', 'line')} ${esc(upNext)}</p>` : '';
+  const nextHtml = upNext ? `<p class="pl-next">${chip(upKey, 'line')} ${esc(upNext)}</p>` : '';
 
   let line;
   if (status === 'paused') line = ctx.coach('pause', vars, `pause-${index}`);

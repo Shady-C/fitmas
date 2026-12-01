@@ -288,7 +288,7 @@ function fitPlayer() {
   const clip = band.querySelector('.pl-clip');
   const clock = p.querySelector('.pl-clock');
   if (!clip || !clock || !p.classList.contains('has-demo')) return;
-  // The clock centres its content, so overflow spills both ways: measure what it holds instead.
+  // The clock is bottom-anchored, so overflow spills upward over the clip: measure what it holds instead.
   const need = [...clock.children].reduce((sum, el) => {
     const cs = getComputedStyle(el);
     if (cs.position === 'absolute') return sum;
