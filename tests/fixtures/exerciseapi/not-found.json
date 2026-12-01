@@ -1,0 +1,8 @@
+{
+    "error": {
+        "code": "NOT_FOUND",
+        "message": "Exercise not found: Not_A_Real_Move",
+        "hint": "Check the exercise ID. Use GET /v1/exercises?q=<name> to search by name and get the correct ID.",
+        "docs_url": "https://exerciseapi.dev/docs/errors#NOT_FOUND"
+    }
+}
