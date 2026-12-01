@@ -234,6 +234,16 @@ npm test        # or: node --test
 
 GitHub Actions runs the same tests on every push and pull request.
 
+### Layout checks in a real browser (for people changing the UI)
+
+`tools/ui-check.mjs` opens the app in headless Chromium and asserts layout geometry that the Node
+tests cannot see: no sideways scrolling, a player that never scrolls, tap-target sizes and so on.
+It needs [Playwright](https://playwright.dev) with Chromium installed outside this repo (it is not
+a dependency and is not part of `npm test`; CI does not run it). It serves the repo from a local
+port and uses no network. Run `node tools/ui-check.mjs` (exit 0 = pass, 1 = a check failed, 2 = it
+could not start), `--only a,b` for named checks, and `--shots <dir>` to also save screenshots of
+every screen, the player and the How to sheet. Add a check with `check(...)` in that file.
+
 ## Files
 
 ```
@@ -253,7 +263,8 @@ js/story.js           story card drawing (canvas)
 js/app.js             routing, events, state, saving
 assets/               artwork
 worker/               Cloudflare Worker for exercise demos (index.js, wrangler.toml)
-tools/                check-demos.mjs (mapping check), dev-worker.mjs (Worker on localhost)
+tools/                check-demos.mjs (mapping check), dev-worker.mjs (Worker on localhost),
+                      ui-check.mjs (browser layout checks, dev only)
 tests/                node --test suites (tests/fork-stubs.js: sample fork programs,
                       tests/fixtures/: saved exerciseapi.dev responses)
 ```

@@ -1,0 +1,402 @@
+#!/usr/bin/env node
+// Fitmas browser layout checks. Dev-only: not part of `npm test`, nothing here ships to users.
+//
+//   node tools/ui-check.mjs                         run every check
+//   node tools/ui-check.mjs --only a,b              run only the checks named a and b
+//   node tools/ui-check.mjs --shots <dir>           also save PNGs, plus a screenshot pass (see SCENES)
+//
+// Exit codes: 0 every check passed, 1 at least one failed, 2 the harness itself could not run
+// (Playwright or Chromium missing, bad flags). The last line is always `N checks, M failed`.
+//
+// Playwright is NOT a dependency of the repo. It is expected to be installed globally; this file
+// loads it with createRequire so it works from any directory. No network is used: the app is served
+// from a throwaway local server, every other host is blocked, and the exercise demos Worker is
+// faked inside the browser (see `demos: true`).
+//
+// HOW TO ADD A CHECK (near "CHECKS" at the bottom):
+//
+//   check('name', { viewports: ['phone', [320, 568]], state: 'busy', route: ['today'], demos: true },
+//     async (page, vp) => { /* assert with node:assert; page is a Playwright Page */ });
+//
+//   viewports  names from VIEWPORTS or [width, height] pairs. Default ['phone'].
+//   state      'fresh' (default) or 'busy', see STATES.
+//   route      one hash route or a list. The check runs once per route (and per viewport).
+//              Omit it and the check starts on #today; use startWorkout(page) to get to the player.
+//   demos      true turns exercise demos on in the page (faked, offline). Default off.
+//   block      URL patterns (strings or RegExps) to abort, e.g. [/\.woff2$/] to test a blocked font.
+//   shots      'auto' (default) saves one full-page PNG when the run ends; 'own' means the check
+//              calls shot(page, 'tag') itself when it wants pictures.
+//   only       'shots' makes it a screenshot-pass scene: it runs only when --shots is given.
+//
+// Each run gets a fresh browser context (own localStorage, deviceScaleFactor 1), so checks cannot
+// leak into each other. Failures print `FAIL <check> @<viewport>[ <route>]: <message>`.
+
+import { createServer } from 'node:http';
+import { readFile, mkdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { extname, join, normalize, resolve, sep } from 'node:path';
+import assert from 'node:assert/strict';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const KEY = 'fitmas.v1'; // localStorage key (js/store.js)
+const FAKE_ENDPOINT = 'http://demos.test'; // what demos: true points program.js at
+const FIXTURE = join(ROOT, 'tests/fixtures/exerciseapi/Glute_Bridge.json'); // answers every /exercises/<id>
+
+// ---------- viewports and states ----------
+
+export const VIEWPORTS = { phone: [390, 844], short: [390, 667], desk: [1440, 900] };
+
+// Both states seed `fitmas.v1` before the app loads and pin the date with ?debug&date=.
+// 'fresh': no storage at all, 1 Dec 2026 (Day 1 is today). Its plan seed is random per run.
+// 'busy':  14 Dec 2026 (Day 14 is today). Days 1-4, 6-8 and 10-13 are done, Day 5 was done late,
+//          Day 9 was missed. Fixed seed, so the plan is the same on every run.
+const START = '2026-12-01'; // program.startDate
+const dayDate = (n) => {
+  const [y, m, d] = START.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n - 1)).toISOString().slice(0, 10);
+};
+const record = (n, late = false) => ({ completedAt: `${dayDate(n)}T18:00:00.000Z`, late, swaps: {}, notes: '' });
+const STATES = {
+  fresh: { date: '2026-12-01', storage: null },
+  busy: {
+    date: '2026-12-14',
+    storage: {
+      version: 1,
+      seed: 20261201,
+      days: Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13].map((n) => [n, record(n, n === 5)])),
+    },
+  },
+};
+
+// ---------- command line ----------
+
+const args = process.argv.slice(2);
+const flag = (name) => {
+  const i = args.indexOf(name);
+  if (i === -1) return null;
+  const v = args[i + 1];
+  if (!v || v.startsWith('--')) die(`${name} needs a value`);
+  return v;
+};
+function die(msg) { console.error(`ui-check: ${msg}`); process.exit(2); }
+
+const badFlag = args.find((a) => a.startsWith('--') && !['--only', '--shots'].includes(a));
+if (badFlag) die(`unknown flag ${badFlag}`);
+const only = flag('--only') ? flag('--only').split(',').map((s) => s.trim()).filter(Boolean) : null;
+const shotsDir = flag('--shots') ? resolve(flag('--shots')) : null;
+
+// ---------- Playwright (loaded from wherever it is installed globally) ----------
+
+let chromium;
+try {
+  ({ chromium } = createRequire(import.meta.url)('playwright'));
+} catch (err) {
+  console.error('ui-check: cannot load Playwright. Install it outside the repo (it is not a dependency).');
+  console.error(String(err && err.message).split('\n')[0]);
+  process.exit(2);
+}
+
+// ---------- static server for the repo root ----------
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png',
+  '.woff2': 'font/woff2', '.woff': 'font/woff', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain',
+};
+
+function serve() {
+  const server = createServer(async (req, res) => {
+    try {
+      let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+      if (p.endsWith('/')) p += 'index.html';
+      const file = normalize(join(ROOT, p));
+      if (file !== ROOT.replace(/[\\/]$/, '') && !file.startsWith(ROOT.endsWith(sep) ? ROOT : ROOT + sep)) throw new Error('outside');
+      const body = await readFile(file);
+      res.writeHead(200, { 'content-type': MIME[extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
+      res.end(body);
+    } catch {
+      res.writeHead(404).end('not found');
+    }
+  });
+  return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok({ server, base: `http://127.0.0.1:${server.address().port}` })));
+}
+
+// ---------- check registry ----------
+
+const checks = [];
+export function check(name, opts, fn) {
+  checks.push({ name, opts: { viewports: ['phone'], state: 'fresh', shots: 'auto', ...opts }, fn });
+}
+
+const vpOf = (v) => {
+  if (Array.isArray(v)) return { name: `${v[0]}x${v[1]}`, w: v[0], h: v[1] };
+  assert.ok(VIEWPORTS[v], `unknown viewport ${v}`);
+  return { name: v, w: VIEWPORTS[v][0], h: VIEWPORTS[v][1] };
+};
+const slug = (s) => String(s).replace(/[^a-z0-9.-]+/gi, '-').replace(/^-+|-+$/g, '');
+
+// ---------- helpers for checks ----------
+
+const run = { shotsDir: null, label: '', n: 0 }; // the run in progress (one at a time)
+
+// Two animation frames: whatever the app just changed has been laid out and painted.
+export const settle = (page) => page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+
+// Bounding box of the first visible match, or null when nothing matches or it is not rendered.
+export async function box(page, selector) {
+  return page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (!el || el.getClientRects().length === 0) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.x, y: r.y, w: r.width, h: r.height };
+  }, selector);
+}
+
+// Full-page PNG into the --shots folder, named after the run. Does nothing without --shots.
+export async function shot(page, tag = '') {
+  if (!run.shotsDir) return;
+  const file = join(run.shotsDir, `${run.label}${tag ? `__${slug(tag)}` : ''}.png`);
+  await page.screenshot({ path: file, fullPage: true });
+}
+
+const player = (page) => page.locator('[data-player]');
+
+// From Today, press Start and then Go: the workout is running on its first segment.
+// { run: false } stops at the "Ready" screen instead.
+export async function startWorkout(page, { run: go = true } = {}) {
+  if (!/^#\/?today$/.test(await page.evaluate(() => location.hash)) && !(await page.locator('[data-act="start"]').count())) {
+    await page.evaluate(() => { location.hash = '#/today'; });
+    await settle(page);
+  }
+  await page.locator('[data-act="start"]').first().click();
+  await player(page).waitFor();
+  if (go) await page.locator('[data-act="pl-toggle"]').click();
+  await settle(page);
+  if (run.shotsDir && run.segShots) await shot(page, 'seg00');
+}
+
+// Press Skip once. After the last segment the app leaves the player (to #done/N); that is not an error.
+export async function skip(page) {
+  const btn = page.locator('[data-act="pl-skip"]');
+  if (!(await btn.count())) return false;
+  await btn.click();
+  await settle(page);
+  if (run.shotsDir && run.segShots && (await player(page).count())) await shot(page, `seg${String(++run.n).padStart(2, '0')}`);
+  return true;
+}
+
+// Skip until the player shows a segment matching `want`: 'work' | 'rest' | 'clip' (a work segment
+// with a demo clip). Returns false (and stays put) after `max` skips.
+export async function skipTo(page, want, max = 40) {
+  const sel = { work: '.player.is-work', rest: '.player.is-rest', clip: '.player.is-work.has-demo' }[want];
+  assert.ok(sel, `skipTo: unknown segment kind ${want}`);
+  for (let i = 0; i <= max; i++) {
+    if (await page.locator(sel).count()) return true;
+    if (!(await skip(page))) return false;
+  }
+  return false;
+}
+
+// Press Pause (the main button) when the workout is running.
+export async function pause(page) {
+  if (await page.locator('.player.is-running').count()) await page.locator('[data-act="pl-toggle"]').click();
+  await page.waitForSelector('.player.is-paused');
+  await settle(page);
+}
+
+// Skip to the end of the workout and wait for the done screen. Returns once the hash is #done/N.
+export async function finishWorkout(page, max = 80) {
+  for (let i = 0; i < max && (await player(page).count()); i++) await skip(page);
+  await page.waitForFunction(() => /^#\/?done\//.test(location.hash));
+  await settle(page);
+}
+
+// Open a move's "How to" sheet. fromPlayer: the player's How to button (waits for a move with a clip,
+// skipping ahead if needed); otherwise the first move name on the current page. Needs demos: true.
+export async function openHowto(page, fromPlayer = false) {
+  if (fromPlayer) {
+    assert.ok(await skipTo(page, 'clip'), 'no segment with a How to button within reach');
+    await page.locator('.pl-howto').first().click();
+  } else {
+    await page.locator('[data-act="howto"]').first().click();
+  }
+  await page.locator('dialog.howto[open] #howto-title').waitFor();
+  await page.locator('dialog.howto[open] video').first().waitFor({ state: 'attached' }); // the fixture has loaded
+  await settle(page);
+}
+
+// ---------- one run of one check ----------
+
+function installRoutes(context, base, opts) {
+  const blocked = (opts.block || []).map((b) => (b instanceof RegExp ? b : new RegExp(String(b).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))));
+  const fixture = readFile(FIXTURE, 'utf8');
+  return context.route('**/*', async (route) => {
+    const url = route.request().url();
+    if (url.startsWith('data:') || url.startsWith('blob:')) return route.continue();
+    if (blocked.some((re) => re.test(url))) return route.abort();
+    if (opts.demos && url.startsWith(`${FAKE_ENDPOINT}/exercises/`)) {
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: await fixture });
+    }
+    if (opts.demos && /\.mp4(\?|$)/.test(url)) return undefined; // never answered: the clip stays in its loading state
+    if (!url.startsWith(base)) return route.abort(); // no other host is ever reached
+    if (opts.demos && new URL(url).pathname === '/js/program.js') {
+      const res = await route.fetch();
+      const text = (await res.text()).replace(/demos:\s*\{\s*endpoint:\s*''\s*\}/, `demos: { endpoint: '${FAKE_ENDPOINT}' }`);
+      assert.ok(text.includes(FAKE_ENDPOINT), 'could not point demos.endpoint at the fake Worker: js/program.js changed shape');
+      return route.fulfill({ response: res, body: text });
+    }
+    return route.continue();
+  });
+}
+
+async function runOne(browser, base, c, vp, routeName) {
+  const state = STATES[c.opts.state];
+  assert.ok(state, `unknown state ${c.opts.state}`);
+  const context = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, deviceScaleFactor: 1 });
+  const errors = [];
+  try {
+    await installRoutes(context, base, c.opts);
+    if (state.storage) {
+      // Only when empty, so a reload inside a check keeps the progress the app saved.
+      await context.addInitScript(([k, v]) => { try { if (!localStorage.getItem(k)) localStorage.setItem(k, v); } catch { /* ignore */ } }, [KEY, JSON.stringify(state.storage)]);
+    }
+    const page = await context.newPage();
+    page.setDefaultTimeout(8000);
+    page.on('pageerror', (e) => errors.push(`page error: ${e.message}`));
+    await page.goto(`${base}/?debug&date=${state.date}#/${routeName || 'today'}`);
+    await page.waitForFunction(() => { const k = document.querySelector('main .kicker'); return !k || !/^Loading/.test(k.textContent); });
+    await page.evaluate(() => document.fonts && document.fonts.ready);
+    await settle(page);
+    run.label = [slug(c.name), slug(vp.name), routeName ? slug(routeName) : ''].filter(Boolean).join('__');
+    run.n = 0;
+    run.segShots = c.opts.shots === 'auto' && !c.opts.only; // per-segment pictures for player checks
+    try {
+      await c.fn(page, { ...vp, route: routeName || null, state: c.opts.state });
+      if (errors.length) throw new Error(errors[0]);
+    } finally {
+      if (c.opts.shots === 'auto') await shot(page, 'end').catch(() => {});
+    }
+  } finally {
+    await context.close();
+  }
+}
+
+// ---------- CHECKS ----------
+// Everything below is what later tasks extend. Keep each check small and name it for what it guards.
+
+// Nothing may be wider than the screen on any page. (Calendar overflows today: Task 2 adds it.)
+check('no-h-overflow', { viewports: ['phone', 'short', 'desk'], state: 'busy', route: ['today', 'day/8', 'progress', 'settings'] },
+  async (page) => {
+    const o = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.equal(o, 0, `page is ${o}px wider than the viewport`);
+  });
+
+// The player is one screen: the page never scrolls and neither does the player, on every segment.
+check('player-no-scroll', { viewports: ['phone', 'short', 'desk'], state: 'busy', demos: true },
+  async (page) => {
+    await startWorkout(page);
+    for (let i = 0; i < 6; i++) {
+      const d = await page.evaluate(() => {
+        const p = document.querySelector('[data-player]');
+        return [document.documentElement.scrollHeight - innerHeight, p.scrollHeight - p.clientHeight];
+      });
+      assert.deepEqual(d, [0, 0], `segment ${i}: [page overflow, player overflow] is ${JSON.stringify(d)}`);
+      await skip(page);
+    }
+  });
+
+// ---------- SCREENSHOT PASS (only with --shots) ----------
+// Pictures for reviewing screens by eye. They assert nothing except that the screen could be reached.
+
+const SHOT_VPS = ['phone', 'desk'];
+const scene = (name, opts, fn) => check(name, { viewports: SHOT_VPS, shots: 'own', only: 'shots', ...opts }, fn);
+
+for (const state of ['fresh', 'busy']) {
+  scene(`shots-screens-${state}`, { state, route: ['today', 'calendar', 'day/8', 'progress', 'settings'], shots: 'auto' }, async () => {});
+}
+
+for (const demos of [true, false]) {
+  scene(`shots-player-demos-${demos ? 'on' : 'off'}`, { state: 'busy', demos }, async (page) => {
+    await startWorkout(page);
+    if (demos) await skipTo(page, 'clip'); // a work segment with a clip band
+    await settle(page);
+    await shot(page, 'work');
+    assert.ok(await skipTo(page, 'rest'), 'no rest segment reached');
+    await shot(page, 'rest');
+    await pause(page);
+    await shot(page, 'paused-rest');
+    await page.locator('[data-act="pl-toggle"]').click(); // resume
+    assert.ok(await skipTo(page, 'work'), 'no work segment reached');
+    await pause(page);
+    await shot(page, 'paused-work');
+  });
+}
+
+scene('shots-howto-today', { state: 'busy', demos: true, route: 'today' }, async (page) => {
+  await openHowto(page, false);
+  await shot(page, 'open');
+});
+
+scene('shots-howto-player', { state: 'busy', demos: true }, async (page) => {
+  await startWorkout(page);
+  await openHowto(page, true);
+  await shot(page, 'open');
+});
+
+scene('shots-done', { state: 'busy' }, async (page) => {
+  await startWorkout(page);
+  await finishWorkout(page);
+  await shot(page, 'done');
+});
+
+// ---------- runner ----------
+
+async function main() {
+  const names = new Set(checks.map((c) => c.name));
+  if (only) for (const n of only) if (!names.has(n)) die(`no check named ${n}. Checks: ${[...names].join(', ')}`);
+  const selected = checks.filter((c) => (only ? only.includes(c.name) : !c.opts.only || shotsDir));
+  if (shotsDir) { await mkdir(shotsDir, { recursive: true }); run.shotsDir = shotsDir; }
+
+  let browser;
+  let served;
+  try {
+    served = await serve();
+    browser = await chromium.launch();
+  } catch (err) {
+    console.error(`ui-check: cannot start Chromium: ${String(err && err.message).split('\n')[0]}`);
+    served?.server.close();
+    process.exit(2);
+  }
+
+  let total = 0;
+  let failed = 0;
+  try {
+    for (const c of selected) {
+      total++;
+      let bad = false;
+      const routes = c.opts.route === undefined ? [null] : [].concat(c.opts.route);
+      for (const v of c.opts.viewports) {
+        const vp = vpOf(v);
+        for (const r of routes) {
+          try {
+            await runOne(browser, served.base, c, vp, r);
+          } catch (err) {
+            bad = true;
+            const msg = String((err && err.message) || err).split('\n').filter(Boolean).slice(0, 3).join(' | ');
+            console.log(`FAIL ${c.name} @${vp.name}${r ? ` ${r}` : ''}: ${msg}`);
+          }
+        }
+      }
+      if (bad) failed++;
+      else console.log(`ok   ${c.name}`);
+    }
+  } finally {
+    await browser.close();
+    served.server.close();
+  }
+  console.log(`${total} checks, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch((err) => { console.error(`ui-check: ${err && err.stack || err}`); process.exit(2); });
