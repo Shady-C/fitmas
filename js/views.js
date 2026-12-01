@@ -9,6 +9,7 @@ import {
   completedDays, countWord,
 } from './progress.js';
 import { backupDue } from './store.js';
+import { statusText, NAME_MAX } from './cloud.js';
 
 // ---------- helpers ----------
 
@@ -610,6 +611,67 @@ export function dateAsk(ctx) {
     <button type="button" class="btn outline" data-act="date-cancel">Keep ${esc(shortDate(startOf(ctx)))}</button></div></div>`;
 }
 
+// "Sync and friends" (only when PROGRAM.cloud is set: app passes ui.cloud = cloud status + inviteLink).
+const DEFAULT_NAME = 'Fitmas friend';
+const privacyLink = '<p class="fine"><a href="#privacy">Privacy: what is stored and what friends see</a></p>';
+
+function codeForm(c) {
+  const email = c.lastEmail
+    ? `<input type="hidden" name="email" value="${esc(c.lastEmail)}"><p class="fine">Sent to <b>${esc(c.lastEmail)}</b>.</p>`
+    : '<label class="field"><span>Email</span><input type="email" name="email" autocomplete="email" required></label>';
+  return `<form class="controls" data-act="cloud-code">${email}
+    <label class="field"><span>6-digit code</span><input type="text" name="token" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+    <button type="submit" class="btn">Sign in with code</button></form>`;
+}
+
+function cloudSection(ctx) {
+  const c = ctx.ui.cloud;
+  const ui = ctx.ui;
+  const msg = ui.cloudMsg
+    ? `<p class="form-msg ${ui.cloudMsg.error ? 'is-error' : 'is-ok'}" role="${ui.cloudMsg.error ? 'alert' : 'status'}">${esc(ui.cloudMsg.text)}</p>` : '';
+  let body;
+  if (c.mode === 'owner-mismatch') {
+    body = `<div class="confirm" role="alert"><p><b>This device has progress from another account.</b> Fitmas never mixes two accounts' progress.</p>
+      <p>Set it aside to load your account's progress here. The other progress is kept on this device and can be restored later.</p>
+      <div class="controls"><button type="button" class="btn" data-act="cloud-set-aside">Set it aside and load mine</button>
+      <button type="button" class="btn outline" data-act="cloud-signout">Sign out</button></div></div>`;
+  } else if (!c.user) {
+    const sent = ui.cloudSent ? '<p class="form-msg is-ok" role="status">Check your email for a sign-in link.</p>' : '';
+    const elsewhere = c.linkElsewhere
+      ? '<p class="form-msg is-error" role="alert">That link was opened in a different browser. Open it in the browser where you asked for it, or enter the code from the email.</p>' : '';
+    body = `<p>Sign in to keep your progress on all your devices and see your friends' streaks. Optional: Fitmas works without an account.</p>
+      <form class="controls" data-act="cloud-email"><label class="field grow"><span>Email</span><input type="email" name="email" autocomplete="email" value="${esc(c.lastEmail || '')}" required></label>
+        <button type="submit" class="btn">Email me a link</button></form>
+      ${sent}${elsewhere}${ui.cloudSent || c.linkElsewhere ? codeForm(c) : ''}
+      <div class="controls"><button type="button" class="btn outline" data-act="cloud-google">Continue with Google</button></div>`;
+  } else {
+    const u = c.user;
+    const name = String(u.name || '').trim();
+    const first = !name || name === DEFAULT_NAME;
+    const invite = c.inviteLink
+      ? `<label class="field grow"><span>Invite link</span><input type="text" name="inviteLink" value="${esc(c.inviteLink)}" readonly></label>
+        <div class="controls"><button type="button" class="btn" data-act="cloud-copy-invite">Copy invite link</button>
+        <button type="button" class="btn outline" data-act="cloud-regen-invite">New link</button></div>
+        <p class="fine">Anyone with the link can add you as a friend. A new link stops the old one working.</p>` : '';
+    const del = ui.cloudDeleteArmed
+      ? `<div class="confirm" role="alert"><p><b>Delete your account?</b> This removes your progress, name, friends and invite link from the server. Progress on this device stays.</p>
+        <label class="field"><span>Type DELETE to confirm</span><input type="text" name="deleteConfirm" autocomplete="off" autocapitalize="characters"></label>
+        <div class="controls"><button type="button" class="btn danger" data-act="cloud-delete-confirm">Delete my account</button>
+        <button type="button" class="btn outline" data-act="cloud-delete-cancel">Keep it</button></div></div>`
+      : '<button type="button" class="btn outline" data-act="cloud-delete-arm">Delete account</button>';
+    body = `<p>Signed in as <b>${esc(first ? (u.email || 'you') : name)}</b>${u.email && !first ? ` <span class="muted">(${esc(u.email)})</span>` : ''}. <span class="sync-state">${esc(statusText(c, ctx.now))}</span></p>
+      ${first ? '<p><b>Pick the name your friends see.</b></p>' : ''}
+      <form class="controls" data-act="cloud-name"><label class="field grow"><span>Display name</span><input type="text" name="displayName" maxlength="${NAME_MAX}" value="${esc(first ? '' : name)}" autocomplete="nickname" required></label>
+        <button type="submit" class="btn${first ? '' : ' outline'}">Save name</button></form>
+      ${invite}
+      <div class="controls"><button type="button" class="btn outline" data-act="cloud-signout">Sign out</button>
+        <button type="button" class="btn outline" data-act="cloud-signout-forget">Sign out and remove progress from this device</button></div>
+      <p class="fine">Signing out keeps your progress on this device. Removing it leaves the copy in your account${c.mode === 'synced' ? '' : ', but changes not synced yet are lost'}.</p>
+      ${del}`;
+  }
+  return `<section class="setting" aria-labelledby="cloud-h"><h2 id="cloud-h">Sync and friends</h2>${body}${msg}${privacyLink}</section>`;
+}
+
 export function settings(ctx) {
   const p = ctx.program;
   const st = ctx.state;
@@ -650,7 +712,7 @@ export function settings(ctx) {
        <button type="button" class="btn outline" data-act="import-undo-cancel">Keep the import</button></div></div>` : '';
   const lastExport = st.lastExportAt ? `Last export: ${esc(stampDate(st.lastExportAt))}.` : 'No backup exported yet.';
   const dateMsg = ui.dateMsg ? `<p class="form-msg is-ok" role="status">${esc(ui.dateMsg)}</p>` : '';
-  return page(`<div class="pagehead"><div><p class="kicker">This device only</p><h1>Settings.</h1></div></div>
+  return page(`<div class="pagehead"><div><p class="kicker">${ui.cloud && ui.cloud.user ? 'Synced to your account' : 'This device only'}</p><h1>Settings.</h1></div></div>
     <div class="settings">
       <div class="settings-col">
         <section class="setting" aria-labelledby="voice-h"><h2 id="voice-h">Coach voice</h2>
@@ -670,8 +732,9 @@ export function settings(ctx) {
           <p class="fine">Pick a date between ${shortDate(min)}, ${min.slice(0, 4)} and ${shortDate(max)}, ${max.slice(0, 4)}. Moving the start date re-maps which date each day falls on. Finished days stay finished.</p></section>
       </div>
       <div class="settings-col">
+        ${ui.cloud ? cloudSection(ctx) : ''}
         <section class="setting" aria-labelledby="backup-h"><h2 id="backup-h">Backup</h2>
-          <p>Progress lives in this browser only. Export a file now and then; import it on a new phone.</p>
+          <p>${ui.cloud && ui.cloud.user ? 'Your progress syncs to your account. A backup file is still a good idea: export one now and then.' : 'Progress lives in this browser only. Export a file now and then; import it on a new phone.'}</p>
           <div class="controls"><button type="button" class="btn" data-act="export">Export backup</button>
             <label class="btn outline file">Import backup<input type="file" name="import" accept="application/json,.json"></label>${undo}</div>
           ${ui.importAsk ? importAsk(ui.importAsk) : ''}
@@ -687,6 +750,28 @@ export function settings(ctx) {
           <a class="btn outline" href="https://github.com/Shady-C/fitmas" rel="noopener">Fork on GitHub</a></section>
       </div>
     </div>`, 'settingsview');
+}
+
+// ---------- privacy (route only when PROGRAM.cloud is set) ----------
+
+export function privacy(ctx) {
+  const t = esc(ctx.program.title);
+  return page(`<div class="pagehead"><div><p class="kicker">${t}</p><h1>Privacy.</h1></div></div>
+    <div class="narrow prose">
+      <p>Fitmas works without an account. Signing in is optional: it syncs your progress between devices and lets friends you invite see how you are doing.</p>
+      <h2>What is stored when you sign in</h2>
+      <ul><li>Your email address, to sign you in.</li>
+        <li>Your display name.</li>
+        <li>Your progress: finished days, notes, benchmarks, exercise swaps and settings.</li></ul>
+      <h2>What friends see</h2>
+      <p>Only people you are friends with (through an invite link) see: your display name, current streak, best streak, lifetime best, days done, and today's status (done or not yet) with the time you finished.</p>
+      <p>Friends never see your email, notes, benchmarks, swaps, settings or time zone.</p>
+      <h2>Deleting your data</h2>
+      <p>Go to Settings → Delete account. It removes everything stored about you on the server. Progress on your device stays until you clear it.</p>
+      <h2>Where it lives</h2>
+      <p>${t} is a static website on GitHub Pages. Accounts and synced progress are stored with Supabase.</p>
+      <p><a class="btn outline" href="#settings">Back to Settings</a></p>
+    </div>`, 'privacyview');
 }
 
 // ---------- player, done, story ----------

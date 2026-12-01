@@ -295,6 +295,12 @@ legend{padding:0;margin-bottom:.75rem;font-weight:700}
 .toggle-state{margin-left:auto;font-size:.72rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;min-width:2rem;text-align:right}
 .field{display:inline-flex;flex-direction:column;gap:.2rem;font-size:.7rem;font-weight:800;letter-spacing:.13em;text-transform:uppercase;color:var(--muted)}
 .field input{min-height:48px;border:2px solid var(--pine);border-radius:var(--radius);background:var(--paper);padding:.4rem .7rem;font-size:1rem;letter-spacing:0;text-transform:none;color:var(--ink);font-weight:600}
+.field.grow{flex:1 1 15rem}
+.field.grow input{width:100%}
+.sync-state{font-weight:700;color:var(--pine)}
+.prose>*+*{margin-top:1rem}
+.prose h2{font-size:1.7rem;font-style:italic;color:var(--pine);margin-top:2rem}
+.prose ul{padding-left:1.2rem;margin-bottom:0}
 .file{position:relative;overflow:hidden}
 .file input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
 .file:focus-within{outline:3px solid var(--focus);outline-offset:4px}

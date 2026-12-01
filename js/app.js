@@ -19,7 +19,7 @@ import {
 const main = document.querySelector('main');
 const toastEl = document.querySelector('#toast');
 const ROUTES = ['today', 'calendar', 'day', 'player', 'done', 'story', 'progress', 'settings'];
-const NAV_FOR = { day: 'calendar', done: 'today', story: 'today', player: 'today' };
+const NAV_FOR = { day: 'calendar', done: 'today', story: 'today', player: 'today', privacy: 'settings' };
 
 // ---------- "now", with ?debug&date=YYYY-MM-DD override ----------
 
@@ -106,7 +106,7 @@ function persist({ replace = false, next = null } = {}) {
 }
 
 // One-shot Settings messages: shown after the change that set them, cleared by the next change.
-const MSG_KEYS = ['dateMsg', 'importOk', 'importError', 'exportOk'];
+const MSG_KEYS = ['dateMsg', 'importOk', 'importError', 'exportOk', 'cloudMsg'];
 
 function commit(opts = {}) {
   if (!opts.keepMsg) MSG_KEYS.forEach((k) => { delete ui[k]; });
@@ -124,7 +124,8 @@ function toast(text, ms = 4500) {
 
 function route() {
   const [name, param = null] = location.hash.replace(/^#\/?/, '').split('/');
-  return ROUTES.includes(name) ? { name, param } : { name: 'today', param: null };
+  const known = ROUTES.includes(name) || (name === 'privacy' && cloud.status().mode !== 'off');
+  return known ? { name, param } : { name: 'today', param: null };
 }
 
 const ctxFor = (param = null, extra = null, st = state) => views.makeCtx({
@@ -790,6 +791,69 @@ function submitStartDate(form) {
   toast(ui.dateMsg);
 }
 
+// ---------- account (Settings): cloud calls are never awaited by anything else; errors show inline ----------
+
+function cloudRun(fn, okMsg = '', extra = {}) {
+  Promise.resolve().then(fn).then(() => {
+    if (route().name !== 'settings') return;
+    ui = { ...ui, ...extra, cloudMsg: okMsg ? { text: okMsg } : null };
+    if (okMsg) toast(okMsg);
+  }, (err) => {
+    if (route().name !== 'settings') return;
+    const text = String((err && err.message) || 'Something went wrong').replace(/\.+$/, '');
+    ui = { ...ui, cloudMsg: { text: `${text}.`, error: true } };
+  }).finally(() => { if (route().name === 'settings') render({ keepFocus: true }); });
+}
+
+function copyInvite() {
+  const link = cloud.inviteLink();
+  const field = main.querySelector('input[name="inviteLink"]');
+  const fallback = () => {
+    if (field) { field.focus(); field.select(); }
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { /* not supported */ }
+    toast(ok ? 'Invite link copied' : 'Link selected. Copy it from the box.');
+  };
+  if (!link) return;
+  try { navigator.clipboard.writeText(link).then(() => toast('Invite link copied'), fallback); } catch { fallback(); }
+}
+
+const CLOUD_FORMS = {
+  'cloud-email': (f) => cloudRun(() => cloud.signInEmail(f.elements.email.value), '', { cloudSent: true }),
+  'cloud-code': (f) => cloudRun(() => cloud.verifyEmailCode(f.elements.email.value, f.elements.token.value), 'Signed in.', { cloudSent: false }),
+  'cloud-name': (f) => cloudRun(() => cloud.setDisplayName(f.elements.displayName.value.trim().slice(0, 30)), 'Name saved.'),
+};
+
+const CLOUD_ACTIONS = {
+  'cloud-google': () => cloudRun(() => cloud.signInGoogle()),
+  'cloud-copy-invite': copyInvite,
+  'cloud-regen-invite': () => cloudRun(() => cloud.regenerateInvite(), 'New invite link made. The old one no longer works.'),
+  'cloud-signout': () => cloudRun(() => cloud.signOut(), 'Signed out. Your progress stays on this device.', { cloudDeleteArmed: false }),
+  'cloud-signout-forget': () => cloudRun(() => cloud.signOut({ forget: true }), 'Signed out. Progress removed from this device.'),
+  'cloud-set-aside': () => cloudRun(async () => {
+    if (!(await cloud.resolveOwnerMismatch('set-aside'))) throw new Error('Could not load your account. Try again when you are online');
+  }, 'The other progress is set aside on this device.'),
+  'cloud-delete-arm': () => {
+    ui = { cloudDeleteArmed: true };
+    render({ keepFocus: true });
+    main.querySelector('input[name="deleteConfirm"]')?.focus();
+  },
+  'cloud-delete-cancel': () => {
+    ui = {};
+    render({ keepFocus: true });
+    main.querySelector('[data-act="cloud-delete-arm"]')?.focus();
+  },
+  'cloud-delete-confirm': () => {
+    const typed = main.querySelector('input[name="deleteConfirm"]');
+    if (!typed || typed.value.trim() !== 'DELETE') {
+      ui = { ...ui, cloudMsg: { text: 'Type DELETE in the box to delete your account.', error: true } };
+      render({ keepFocus: true });
+      return;
+    }
+    cloudRun(() => cloud.deleteAccount(), 'Account deleted. Your progress stays on this device.', { cloudDeleteArmed: false });
+  },
+};
+
 const ACTIONS = {
   ...PLAYER_ACTIONS,
   'story-download': downloadStory,
@@ -835,6 +899,7 @@ const ACTIONS = {
     render({ keepFocus: true });
     main.querySelector('[data-act="import-undo"]')?.focus();
   },
+  ...CLOUD_ACTIONS,
   'reset-arm': () => { ui = { resetArmed: true }; render({ keepFocus: true }); main.querySelector('[data-act="reset-cancel"]')?.focus(); },
   'reset-cancel': () => { ui = {}; render(); main.querySelector('[data-act="reset-arm"]')?.focus(); },
   'reset-confirm': () => {
@@ -873,6 +938,7 @@ main.addEventListener('change', (e) => {
 
 main.addEventListener('submit', (e) => {
   const f = e.target;
+  if (f.dataset && CLOUD_FORMS[f.dataset.act]) { e.preventDefault(); CLOUD_FORMS[f.dataset.act](f); return; }
   if (!f.dataset || !f.dataset.form) return;
   e.preventDefault();
   syncFromStorage();
