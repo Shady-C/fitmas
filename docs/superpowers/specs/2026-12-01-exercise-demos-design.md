@@ -1,6 +1,6 @@
 # Exercise demos — design
 
-Date: 2026-12-01 · Status: draft for owner review
+Date: 2026-12-01 · Status: approved by the owner
 
 ## Intent
 
@@ -84,7 +84,7 @@ disturbing anyone's progress, and must never make a workout worse than it is tod
    Rejected by the owner in favour of 1.
 4. **Snapshot data into the repo.** Best offline story; blocked on permission. Deferred.
 
-Player layout: the owner picked **A · clip band** over "clip first" (clip above the name)
+Player layout (mockups: `2026-12-01-exercise-demos-layout-a.png` work, `…-layout-a-rest.png` rest; the coach line at their top is a screenshot leftover): the owner picked **A · clip band** over "clip first" (clip above the name)
 and "small clip, tap to enlarge". Mockups: clip band under the name, cue under the clip,
 timer below, coach line hidden while a clip shows; during rest the next move's clip sits
 under "Next".
