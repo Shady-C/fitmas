@@ -216,7 +216,7 @@ test('player states read clearly: ready, running, paused, quit confirm, rest, pr
   assert.match(ready, />Go<span/);
   assert.match(ready, /Ready · Warm-up/);
   assert.match(ready, /is-work/);
-  assert.match(ready, /Day 8 of 30/);
+  assert.match(ready, /Day\u00a08\u00a0of\u00a030/);
 
   const resume = views.player(sessionCtx(paused, '2026-12-08'));
   assert.match(resume, />Resume<span/, 'a saved snapshot offers Resume');
@@ -364,11 +364,11 @@ test('player: make-up only when the workout really started late, not after cross
   const midnight = new Date(2026, 11, 2, 0, 10);
   const ctx = views.makeCtx({ program: P, state: s, now: midnight, plan: buildPlan(P, s.seed), ui: { player: { status: 'running' } } });
   const html = views.player(ctx);
-  assert.match(html, /Fitmas · Day 1 of 30/);
+  assert.match(html, /Fitmas · Day\u00a01\u00a0of\u00a030/);
   assert.doesNotMatch(html, /make-up/);
   const late = { ...s, session: { ...s.session, startedOn: '2026-12-03' } };
   const ctx2 = views.makeCtx({ program: P, state: late, now: new Date(2026, 11, 3, 9), plan: buildPlan(P, s.seed) });
-  assert.match(views.player(ctx2), /Day 1 of 30 · make-up/);
+  assert.match(views.player(ctx2), /Day\u00a01\u00a0of\u00a030 · make-up/);
 });
 
 test('player: Quit sits in the top line, the confirm state is marked, the wake-lock note shows when asked', () => {

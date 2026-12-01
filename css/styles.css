@@ -371,7 +371,7 @@ body.is-playing .toast{top:auto;bottom:calc(var(--pl-ctl-h) + var(--space-6) + e
 .pl-live{display:flex;flex-direction:column;align-items:center;gap:var(--space-1)}
 .pl-label{text-wrap:balance}
 .is-work .pl-label{color:var(--lime)}
-.is-rest .pl-label{color:var(--cranberry-deep)}
+.is-rest .pl-label{background:var(--cranberry-deep);color:var(--cream);border-radius:var(--radius-chip);padding:var(--space-1) var(--space-2);inline-size:fit-content;max-inline-size:100%;margin-inline:auto}
 .pl-name{font-size:clamp(1.9rem,min(10vw,6.6vh),5rem);line-height:.92;overflow-wrap:anywhere;max-width:100%}
 .is-work .pl-name{color:var(--cream)}
 .is-rest .pl-name{color:var(--pine)}
@@ -381,7 +381,7 @@ body.is-playing .toast{top:auto;bottom:calc(var(--pl-ctl-h) + var(--space-6) + e
 .pl-side.is-flash{display:block;width:100%;font-size:var(--t-d1);letter-spacing:0;padding:.3em .4em;background:var(--cranberry);color:var(--cream);border-radius:var(--radius)}
 .pl-side.is-flash .pl-side-sub{display:none}
 .pl-side-sub{font-weight:700;opacity:.85}
-.pl-cue{font-size:var(--t-body);line-height:1.35;max-width:38ch;margin:0 auto;font-weight:600}
+.pl-cue{text-wrap:pretty;font-size:var(--t-body);line-height:1.35;max-width:38ch;margin:0 auto;font-weight:600}
 .is-work .pl-cue{color:var(--cream)}
 .pl-note{font-size:var(--t-small);font-weight:700;line-height:1.3;max-width:34ch;margin:0 auto;padding:var(--space-2) var(--space-3);background:var(--pine-soft);border-radius:var(--radius)}
 .is-rest .pl-note{background:var(--cream-deep)}
@@ -390,6 +390,7 @@ body.is-playing .toast{top:auto;bottom:calc(var(--pl-ctl-h) + var(--space-6) + e
 .is-work .timer{color:var(--lime)}
 .is-rest .timer{color:var(--pine)}
 .is-paused .timer,.is-ready .timer{opacity:.45}
+.is-rest.is-paused .timer,.is-rest.is-ready .timer{opacity:.6}
 /* Last three seconds: the timer turns inside out (cranberry on cream at work, cream on cranberry at rest). */
 .is-work .timer.is-final{background:var(--cream);color:var(--cranberry)}
 .is-rest .timer.is-final{background:var(--cranberry);color:var(--cream)}
@@ -397,7 +398,8 @@ body.is-playing .toast{top:auto;bottom:calc(var(--pl-ctl-h) + var(--space-6) + e
 .pl-paused{position:relative;z-index:1;translate:0 -45%;margin:0 0 calc(-1em - 2 * var(--space-1));font-size:var(--t-d2);line-height:1;background:var(--cranberry);color:var(--cream);padding:var(--space-1) var(--space-3);transform:rotate(-4deg)}
 /* Two lines are kept for next-up even when it needs one, so a long name wrapping never lifts the timer. */
 .pl-nextbox{min-height:calc(2 * 1.6 * var(--t-body))}
-.pl-next{display:flex;justify-content:center;align-items:baseline;gap:var(--space-2);text-align:left;font-weight:700;font-size:var(--t-body);line-height:1.6;text-wrap:balance}
+.pl-next{display:block;text-align:center;font-weight:700;font-size:var(--t-body);line-height:1.6;text-wrap:balance}
+.pl-next .chip{vertical-align:.12em;margin-right:var(--space-2)}
 .pl-coach{display:flex;justify-content:center;text-align:left}
 .pl-coach .coach p{font-size:var(--t-title)}
 .is-work .coach{border-left-color:var(--lime)}
@@ -438,7 +440,7 @@ body.is-playing .toast{top:auto;bottom:calc(var(--pl-ctl-h) + var(--space-6) + e
   .pl-cue{display:none}
 }
 @media (max-height:560px){
-  .pl-nextbox,.pl-meta,.pl-label{display:none}
+  .pl-nextbox,.pl-meta,.is-work .pl-label,.pl-upnext-at{display:none}
 }
 
 /* ---------- exercise demos: the player's clip band ---------- */
@@ -455,7 +457,7 @@ body.is-playing .toast{top:auto;bottom:calc(var(--pl-ctl-h) + var(--space-6) + e
 .pl-howto,.pl-clip-play{position:absolute;min-height:var(--tap);min-width:var(--tap);padding:0 var(--space-3);background:var(--cream);color:var(--pine);border:var(--bw) solid var(--pine);border-radius:var(--radius-chip)}
 .pl-howto{right:var(--space-2);bottom:var(--space-2)}
 .pl-clip-play{left:50%;top:50%;transform:translate(-50%,-50%);padding:0 var(--space-5)}
-.player .pl-clip :focus-visible{outline:var(--focus-w) solid var(--cream);outline-offset:2px;box-shadow:0 0 0 5px var(--pine)}
+.player .pl-clip :focus-visible{outline:var(--focus-w) solid var(--cream);outline-offset:2px;box-shadow:0 0 0 calc(2px + var(--focus-w) + 2px) var(--pine)}
 /* A clip replaces the coach line; the cue stays under the clip. */
 .player.has-demo:not(.no-room) .pl-coach{display:none}
 .player.no-room .pl-demo,.player.is-confirm .pl-demo{display:none}

@@ -122,7 +122,7 @@ export function player(ctx) {
   const bar = pm.blocks.map((b) => `<span class="pbar-block${b.id === seg.block ? ' is-current' : ''}" style="flex-grow:${b.seconds}">`
     + `<i class="pbar-fill" data-fill="${b.id}" style="width:${(b.fill * 100).toFixed(2)}%"></i></span>`).join('');
   const who = s.practice ? `${ctx.program.title} · Practice run · Day ${s.day} · not recorded`
-    : `${ctx.program.title} · Day ${s.day} of ${total(ctx)}${late ? ' · make-up' : ''}`;
+    : `${ctx.program.title} · Day\u00a0${s.day}\u00a0of\u00a0${total(ctx)}${late ? ' · make-up' : ''}`;
   const quitBtn = ui.confirmQuit ? '' : '<button type="button" class="pl-quit" data-act="pl-quit">Quit<span class="sr-only"> workout</span></button>';
   const top = `<div class="pl-whorow"><p class="pl-who">${esc(who)}</p>${quitBtn}</div>
     <div class="pbar" data-pbar role="progressbar" aria-label="Whole workout" aria-valuemin="0" aria-valuemax="${pm.total}"

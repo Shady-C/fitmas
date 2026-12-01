@@ -74,6 +74,16 @@ const STATES = {
       days: Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13].map((n) => [n, record(n, n === 5)])),
     },
   },
+  // 'long': 16 Dec 2026 (Day 16 is today, days 1-15 done). With the fixed seed Day 16's plan has the longest
+  // next-up lines in the program ("Rest 0:20, then Slow backpack good morning"); no hand-made markup.
+  long: {
+    date: '2026-12-16',
+    storage: {
+      version: 1,
+      seed: 20261201,
+      days: Object.fromEntries(Array.from({ length: 15 }, (_, i) => [i + 1, record(i + 1)])),
+    },
+  },
 };
 
 // ---------- command line ----------
@@ -398,6 +408,13 @@ async function playerNoScroll(page) {
       return out;
     });
     assert.deepEqual(bad, [], `segment ${i}: ${bad.join(' ; ')}`);
+    // At rest "Rest" must be on screen somewhere, in a visible element (the headline is the next move).
+    const restSeen = await page.evaluate(() => {
+      if (!document.querySelector('.player.is-rest')) return null;
+      return [...document.querySelectorAll('[data-player] *')].some((el) => el.children.length === 0 && /\bRest\b/.test(el.textContent) && el.getClientRects().length > 0
+        && getComputedStyle(el).visibility !== 'hidden' && el.getBoundingClientRect().width > 0);
+    });
+    if (restSeen !== null) assert.ok(restSeen, `segment ${i}: a rest segment shows no visible "Rest"`);
     await skip(page);
   }
 }
@@ -800,8 +817,8 @@ function assertStill(seen) {
 
 // The timer and the next-up line stay put across clip and no-clip moves, work and rest: the clock is
 // bottom-anchored, so whatever sits above it (clip, coach line, cue) never moves them.
-check('timer-stable', { viewports: ['phone', 'short', 'desk'], state: 'busy', demos: true },
-  async (page) => {
+check('timer-stable', { viewports: ['phone', 'short', 'desk', [320, 568], [360, 640]], state: 'busy', demos: true },
+  async (page, vp) => {
     await startWorkout(page);
     const seen = [await anchors(page)];
     for (let i = 0; i < 10; i++) {
@@ -809,8 +826,98 @@ check('timer-stable', { viewports: ['phone', 'short', 'desk'], state: 'busy', de
       seen.push(await anchors(page));
     }
     const kinds = new Set(seen.map((s) => s.seg));
-    assert.ok(kinds.has('work+clip') && kinds.has('rest+clip'), `segments seen: ${[...kinds].join(', ')}`);
+    // Short screens have no room for the clip band at all, so only taller ones must show clips.
+    if (vp.h >= 667) assert.ok(kinds.has('work+clip') && kinds.has('rest+clip'), `segments seen: ${[...kinds].join(', ')}`);
+    assert.ok(kinds.has('work') || kinds.has('rest'), `no segment without a clip was seen (it would prove nothing about the no-clip layout): ${[...kinds].join(', ')}`);
     assertStill(seen);
+  });
+
+// The longest real next-up lines ("Rest 0:20, then Slow backpack good morning") fit the two lines kept for
+// them on narrow phones, so the timer never moves. Runs the whole Day 16 and requires that line to have shown.
+check('timer-stable-long-next', { viewports: ['phone', [320, 568], [360, 640]], state: 'long', demos: true },
+  async (page) => {
+    await startWorkout(page);
+    const seen = [];
+    let longest = '';
+    for (let i = 0; i < 80 && (await page.locator('[data-player]').count()); i++) {
+      seen.push(await anchors(page));
+      const n = await page.evaluate(() => {
+        const el = document.querySelector('.pl-next');
+        if (!el) return null;
+        const lh = parseFloat(getComputedStyle(el).lineHeight);
+        return { text: el.textContent.trim(), lines: Math.round(el.getBoundingClientRect().height / lh), clipped: el.scrollHeight > el.clientHeight + 1 };
+      });
+      if (n) {
+        if (n.text.length > longest.length) longest = n.text;
+        assert.ok(n.lines <= 2, `next-up "${n.text}" takes ${n.lines} lines`);
+        assert.ok(!n.clipped, `next-up "${n.text}" is clipped`);
+      }
+      if (!(await skip(page))) break;
+    }
+    assert.match(longest, /then (Slow backpack good morning|Backpack single-leg bridge)/, `the longest next-up seen was "${longest}"`);
+    assertStill(seen);
+  });
+
+// Luminance contrast of two [r,g,b] colours.
+const lum = (c) => { const f = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; };
+const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+const rgb = (css) => css.match(/[\d.]+/g).slice(0, 3).map(Number);
+
+// Rest screens: "Rest" is a small solid chip (cream on cranberry-deep, AA), "Day N of M" never breaks, and
+// the dimmed timer at rest (paused or ready) keeps 3:1 (large text) on the cream card.
+check('rest-chip-and-dim', { viewports: ['phone', [320, 568]], state: 'busy', demos: true },
+  async (page) => {
+    await startWorkout(page);
+    const who = await page.evaluate(() => {
+      const el = document.querySelector('.pl-who');
+      const node = [...el.childNodes].find((n) => n.nodeType === 3);
+      const at = node.textContent.indexOf('Day');
+      const r = document.createRange(); r.setStart(node, at); r.setEnd(node, node.textContent.length - (/make-up/.test(node.textContent) ? ' · make-up'.length : 0));
+      const tops = new Set([...r.getClientRects()].map((q) => Math.round(q.top)));
+      return { lines: tops.size, text: r.toString() };
+    });
+    assert.equal(who.lines, 1, `"${who.text}" wraps inside the top line`);
+    assert.ok(await skipTo(page, 'rest'), 'no rest segment reached');
+    const chipInfo = () => page.evaluate(() => {
+      const l = document.querySelector('.pl-label'); const cs = getComputedStyle(l); const b = l.getBoundingClientRect(); const p = document.querySelector('[data-player]').getBoundingClientRect();
+      const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2;
+      return { bg: cs.backgroundColor, fg: cs.color, radius: cs.borderRadius, pad: cs.padding, lines: Math.round((b.height - parseFloat(cs.paddingTop) * 2) / lh), centred: Math.abs((b.left + b.right) / 2 - (p.left + p.right) / 2) <= 2, text: l.textContent };
+    });
+    let c = await chipInfo();
+    assert.ok(ratio(rgb(c.fg), rgb(c.bg)) >= 4.5, `the Rest chip contrast is ${ratio(rgb(c.fg), rgb(c.bg)).toFixed(2)}`);
+    assert.equal(c.radius, '4px');
+    assert.ok(c.centred && c.lines === 1, `the Rest chip is ${c.lines} lines, centred ${c.centred}`);
+    await page.locator('[data-act="pl-toggle"]').click(); // pause
+    await page.waitForSelector('.player.is-rest.is-paused');
+    await settle(page);
+    c = await chipInfo();
+    assert.equal(c.text.replace(/\s/g, ' '), 'Paused · Rest');
+    assert.ok(c.lines === 1, `"Paused · Rest" is ${c.lines} lines`);
+    const t = await page.evaluate(() => {
+      const el = document.querySelector('[data-timer]');
+      const cs = getComputedStyle(el); let o = 1; for (let e = el; e && e.nodeType === 1; e = e.parentElement) o *= parseFloat(getComputedStyle(e).opacity);
+      return { fg: cs.color, bg: getComputedStyle(document.querySelector('[data-player]')).backgroundColor, o };
+    });
+    const f = rgb(t.fg); const b = rgb(t.bg); const mix = f.map((v, i) => v * t.o + b[i] * (1 - t.o));
+    assert.ok(ratio(mix, b) >= 3, `the dimmed rest timer is ${ratio(mix, b).toFixed(2)}:1 on cream (opacity ${t.o})`);
+  });
+
+// The focus ring over the footage reads pine, cream, pine: the pine shadow reaches past the cream outline.
+check('clip-focus-ring', { viewports: ['phone'], state: 'busy', demos: true },
+  async (page) => {
+    await startWorkout(page);
+    assert.ok(await skipTo(page, 'clip'), 'no clip segment reached');
+    await page.locator('.pl-howto').first().focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    const ring = await page.evaluate(() => {
+      const el = document.activeElement; const cs = getComputedStyle(el);
+      return { match: el.matches('.pl-clip :focus-visible'), outline: parseFloat(cs.outlineWidth), offset: parseFloat(cs.outlineOffset), colour: cs.outlineColor, shadow: cs.boxShadow };
+    });
+    assert.ok(ring.match, 'the How to button is not :focus-visible after keyboard focus');
+    const spread = parseFloat(ring.shadow.match(/\d+(\.\d+)?px(?=\s*$|\s*,)/)?.[0] || ring.shadow.split(/\s+/).filter((x) => /px/.test(x)).pop());
+    assert.ok(spread > ring.outline + ring.offset, `the pine shadow (${spread}px) does not extend past the cream outline (${ring.offset + ring.outline}px): ${ring.shadow}`);
+    await shot(page, 'focus');
   });
 
 // Cold start: the demo data arrives a while after the move began, the band appears mid-move, and
