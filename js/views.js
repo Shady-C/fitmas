@@ -10,6 +10,7 @@ import {
 } from './progress.js';
 import { backupDue } from './store.js';
 import { esc, chip, lrow } from './views-ui.js';
+import { demoView } from './demos.js';
 
 // ---------- helpers ----------
 
@@ -168,9 +169,9 @@ function blockSeconds(ctx, dp) {
 }
 
 // With exercise demos on, the name opens the move's "How to" sheet (ref: see plan.moveByRef).
-function moveRow(idx, { pattern = '', name, meta = '', right = '', ref = null }) {
+function moveRow(idx, { pattern = '', name, meta = '', right = '', ref = null, demo = false }) {
   const label = ref
-    ? `<button type="button" class="move-name move-howto" data-act="howto" data-ref="${esc(ref)}">${esc(name)}<span class="sr-only">: how to</span></button>`
+    ? `<button type="button" class="move-name move-howto" data-act="howto" data-ref="${esc(ref)}">${esc(name)}<span class="sr-only">: how to</span></button>${demo ? chip('Demo', 'line') : ''}`
     : `<span class="move-name">${esc(name)}</span>`;
   return `<li class="move"><span class="move-idx" aria-hidden="true">${pad2(idx)}</span>
     <div class="move-main">${pattern ? `<span class="move-pattern">${esc(pattern)}</span>` : ''}
@@ -204,24 +205,26 @@ function runSheet(ctx, n, mode = 'plain') {
     + `<span class="block-note">${esc(note)}</span><span class="block-time">${clock(seconds)}</span></header>`;
   const secs = (s) => `<span class="move-secs">${clock(s)}</span>`;
   const ref = (r) => (ctx.demos ? r : null);
+  // A clip is known (fetched, has a video, did not fail on this device): the row says so with a Demo chip.
+  const clip = (m) => !!(ctx.demos && m && m.demo && demoView(ctx.demos.get(m.demo)).clip && !ctx.demos.bad.has(m.demo));
   let i = 0;
-  const warm = p.warmup.map((m, k) => moveRow(++i, { name: m.name, right: secs(m.seconds), ref: ref(`warmup:${k}`) })).join('');
+  const warm = p.warmup.map((m, k) => moveRow(++i, { name: m.name, right: secs(m.seconds), ref: ref(`warmup:${k}`), demo: clip(m) })).join('');
   const strength = dp.strength.map((id, k) => {
     const e = exerciseById(p, id);
     return moveRow(++i, {
       pattern: p.patterns[k].label, name: e.name, meta: e.perSide ? 'Switch sides halfway' : '',
-      right: swapControl(ctx, n, `s${k}`, e.name, mode), ref: ref(`ex:${id}`),
+      right: swapControl(ctx, n, `s${k}`, e.name, mode), ref: ref(`ex:${id}`), demo: clip(e),
     });
   }).join('');
   const hiit = dp.hiit.map((id, k) => {
     const e = exerciseById(p, id);
     return moveRow(++i, {
       pattern: dp.light ? 'Gentle cardio' : `Interval ${k === 0 ? 'A' : 'B'}`, name: e.name,
-      meta: e.perSide ? 'Switch sides halfway' : '', right: swapControl(ctx, n, `h${k}`, e.name, mode), ref: ref(`ex:${id}`),
+      meta: e.perSide ? 'Switch sides halfway' : '', right: swapControl(ctx, n, `h${k}`, e.name, mode), ref: ref(`ex:${id}`), demo: clip(e),
     });
   }).join('');
   const mob = p.mobility.map((m, k) => moveRow(++i, {
-    name: m.name, meta: m.perSide ? 'Switch sides halfway' : '', right: secs(m.seconds), ref: ref(`mobility:${k}`),
+    name: m.name, meta: m.perSide ? 'Switch sides halfway' : '', right: secs(m.seconds), ref: ref(`mobility:${k}`), demo: clip(m),
   })).join('');
   const hiitRounds = p.hiitSlots / dp.hiit.length;
   return `<div class="runsheet">

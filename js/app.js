@@ -176,6 +176,31 @@ function demoArrived(id) {
     if ([timeline[engine.index], timeline[engine.index + 1]].some((seg) => seg && seg.demo === id)) renderPlayer();
   }
   if (howto && howto.demo === id) drawHowto();
+  if (!live || !onPlayer()) scheduleRunSheetRefresh();
+}
+
+// The run sheet's Demo chips depend on fetched data, which can land after the page was drawn. Patch
+// only the rows' name blocks that changed (no full redraw, so notes, scroll and focus stay put).
+let runSheetTimer = 0;
+function scheduleRunSheetRefresh() {
+  clearTimeout(runSheetTimer);
+  runSheetTimer = setTimeout(refreshRunSheet, 120);
+}
+function refreshRunSheet() {
+  const { name, param } = route();
+  if (name !== 'today' && name !== 'day') return;
+  const old = main.querySelectorAll('.runsheet .move-main');
+  if (!old.length) return;
+  const tpl = document.createElement('template');
+  try { tpl.innerHTML = views[name](ctxFor(param)); } catch { return; }
+  const fresh = tpl.content.querySelectorAll('.runsheet .move-main');
+  if (fresh.length !== old.length) return;
+  old.forEach((el, i) => {
+    if (el.innerHTML === fresh[i].innerHTML) return;
+    const ref = el.contains(document.activeElement) ? document.activeElement.dataset.ref : null;
+    el.innerHTML = fresh[i].innerHTML;
+    if (ref) el.querySelector(`[data-ref="${CSS.escape(ref)}"]`)?.focus({ preventScroll: true });
+  });
 }
 
 // Fetch a day's demos (with that day's swaps) and warm their clips, once per day and plan.
@@ -200,7 +225,7 @@ function prefetchFor(name, param) {
 // ---------- "How to" sheet: a modal over the current screen, never a route ----------
 
 const dialog = document.createElement('dialog');
-dialog.className = 'howto';
+dialog.className = 'sheet howto';
 dialog.setAttribute('aria-labelledby', 'howto-title');
 document.body.append(dialog);
 let howto = null; // { ref, demo, opener, done }
@@ -211,7 +236,7 @@ function drawHowto() {
   if (!move) return;
   let data = move.demo && demos ? demos.peek(move.demo) : null;
   if (data === undefined && howto.done) data = null; // the fetch failed: say so instead of "Loading"
-  const html = `<div class="howto-inner">${howToSheet(move, data, { still: stillClips(), loading: true })}</div>`;
+  const html = `<div class="howto-inner sheet-inner">${howToSheet(move, data, { still: stillClips(), loading: true })}</div>`;
   if (html === howto.html) return; // nothing new: keep the playing clip, scroll and focus
   howto.html = html;
   const scroll = dialog.firstElementChild ? dialog.firstElementChild.scrollTop : 0;

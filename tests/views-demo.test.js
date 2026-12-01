@@ -125,7 +125,7 @@ test('demoBand escapes what it is given', () => {
 test('How to sheet: every section, in order, with the credit', () => {
   const move = moveByRef(P, 'ex:glute-bridge');
   const html = howToSheet(move, GLUTE, { still: false });
-  const order = ['<video', 'Glute bridge', 'Works', 'Gluteus maximus', GLUTE.overview.slice(0, 30), '<ol', 'Tips', 'Common mistakes', 'Safety', 'Fitmas cue', move.cue, 'exerciseapi.dev'];
+  const order = ['<video', 'Works', 'Gluteus maximus', GLUTE.overview.slice(0, 30), '<ol', 'Tips', 'Common mistakes', 'Safety', 'Fitmas cue', move.cue, 'exerciseapi.dev'];
   let last = -1;
   for (const bit of order) {
     const at2 = html.indexOf(bit, last + 1);
@@ -167,6 +167,47 @@ test('How to sheet: no data at all shows the name, the cue and a plain line', ()
   assert.match(howToSheet(moveByRef(P, 'ex:shadowboxing'), null, {}), /No demo for this move yet\./);
 });
 
+const sheetOf = (still) => howToSheet(moveByRef(P, 'ex:glute-bridge'), GLUTE, { still });
+
+test('How to sheet: the title sits once in the pinned bar, with the close button', () => {
+  const html = sheetOf(false);
+  assert.match(html, /<div class="sheet-bar">.*<h2 id="howto-title">Glute bridge<\/h2>.*data-howto-close/s);
+  assert.equal((html.match(/id="howto-title"/g) || []).length, 1);
+  assert.equal((html.match(/Glute bridge/g) || []).length, 1, 'the move name appears only in the header');
+  for (const data of [null, undefined]) {
+    const bare = howToSheet(moveByRef(P, 'warmup:2'), data, {});
+    assert.equal((bare.match(/id="howto-title"/g) || []).length, 1);
+    assert.match(bare, /<div class="sheet-bar">/);
+  }
+});
+
+test('How to sheet: body order, one boxed note, cue in a coach block', () => {
+  const html = sheetOf(false);
+  const body = html.slice(html.indexOf('<div class="sheet-body">'));
+  const order = ['<video', 'Works', GLUTE.overview.slice(0, 30), 'Steps', 'Tips', 'Common mistakes', 'Safety', 'Fitmas cue', 'exerciseapi.dev'];
+  let last = -1;
+  for (const bit of order) {
+    const i = body.indexOf(bit, last + 1);
+    assert.ok(i > last, `${bit} in order`);
+    last = i;
+  }
+  assert.equal((html.match(/card-note/g) || []).length, 1);
+  assert.match(html, /<section class="[^"]*card-note[^"]*"[^>]*><h3>Safety</);
+  for (const h of ['Tips', 'Common mistakes']) {
+    const sec = new RegExp(`<section class="([^"]*)"[^>]*><h3>${h}<`).exec(html);
+    assert.ok(sec, h);
+    assert.doesNotMatch(sec[1], /\bcard\b/);
+  }
+  assert.match(html, /<figure class="coach[^"]*">(?:(?!<\/figure>).)*Fitmas cue(?:(?!<\/figure>).)*<\/figure>/s);
+});
+
+test('How to sheet: the clip has controls in every mode, autoplay only in normal mode', () => {
+  assert.match(sheetOf(false), /<video[^>]* controls/);
+  assert.match(sheetOf(false), /<video[^>]* autoplay/);
+  assert.match(sheetOf(true), /<video[^>]* controls/);
+  assert.doesNotMatch(sheetOf(true), /autoplay/);
+});
+
 test('How to sheet: still mode shows controls instead of autoplay', () => {
   const html = howToSheet(moveByRef(P, 'ex:glute-bridge'), GLUTE, { still: true });
   assert.doesNotMatch(html, /autoplay/);
@@ -184,5 +225,20 @@ test('run sheet: move names become How to buttons only with the feature on', () 
   assert.equal(refs[0], 'warmup:0');
   assert.equal(refs[refs.length - 1], `mobility:${P.mobility.length - 1}`);
   assert.equal((on.match(/data-act="swap"/g) || []).length, (off.match(/data-act="swap"/g) || []).length, 'swap buttons unchanged');
-  assert.equal(on.replace(/<button type="button" class="move-name move-howto" data-act="howto" data-ref="[^"]+">([^<]*)<span class="sr-only">: how to<\/span><\/button>/g, '<span class="move-name">$1</span>'), off);
+  assert.equal(on.replace(/<button type="button" class="move-name move-howto" data-act="howto" data-ref="[^"]+">([^<]*)<span class="sr-only">: how to<\/span><\/button>(<span class="chip chip-line">Demo<\/span>)?/g, '<span class="move-name">$1</span>'), off);
+});
+
+test('run sheet: a Demo chip follows the name only where the clip is known', () => {
+  const s = defaultState(P, 4242);
+  const chips = (html) => (html.match(/chip-line">Demo</g) || []).length;
+  const withClip = views.today(ctxFor(s, { ui: {}, demos: demosFor() }));
+  assert.ok(chips(withClip) > 0, 'rows with a clip get the chip');
+  assert.match(withClip, /<\/button><span class="chip chip-line">Demo<\/span>/, 'the chip comes right after the name button');
+  assert.equal(chips(views.today(ctxFor(s, { ui: {}, demos: null }))), 0, 'demos off: no chip');
+  for (const get of [() => null, () => undefined]) {
+    assert.equal(chips(views.today(ctxFor(s, { ui: {}, demos: { still: false, bad: new Set(), get } }))), 0, 'no data: no chip');
+  }
+  assert.equal(chips(views.today(ctxFor(s, { ui: {}, demos: { still: false, bad: new Set(), get: () => COSSACK } }))), 0, 'data without a clip: no chip');
+  const badAll = { still: false, get: demosFor().get, bad: { has: () => true } };
+  assert.equal(chips(views.today(ctxFor(s, { ui: {}, demos: badAll }))), 0, 'clip failed on this device: no chip');
 });

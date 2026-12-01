@@ -25,7 +25,7 @@ h3{font-size:var(--t-d2)}
 .statline dd,.pagehead-meta b,.intervals b,.block-time,.move-idx,.phase-no,.shut-date,.bignum,.split3 dd,.rung-no,.badge-mark,.delta,.history-day,.empty-title,.bigstats dd,.pl-side.is-flash,.bench-row input{font-family:var(--display);font-weight:700;font-style:normal;line-height:1}
 /* Numbers that change or sit in columns keep their width. */
 .statline dd,.pagehead-meta b,.intervals b,.block-time,.move-idx,.phase-no,.bignum,.split3 dd,.rung-no,.delta,.history-day,.bigstats dd,.bench-row input,.number,.timer,.door-tile b,.pl-meta b,.phase-int,.move-secs,.btn-start-time{font-variant-numeric:tabular-nums}
-.t-label,.kicker,.statline dt,.block-note,.swap,.facts dt,.split3 dt,.count-pill,.table thead th,.toggle-state,.field,.bigstats dt,.pl-who,.pl-meta,.pl-label,.pl-upnext-at,.pl-side,.pl-quit,.pl-howto,.pl-clip-play,.howto-close,.howto-muscles b,.howto-note b,.award .award-kind,
+.t-label,.kicker,.statline dt,.block-note,.swap,.facts dt,.split3 dt,.count-pill,.table thead th,.toggle-state,.field,.bigstats dt,.pl-who,.pl-meta,.pl-label,.pl-upnext-at,.pl-side,.pl-quit,.pl-howto,.pl-clip-play,.sheet-close,.howto-muscles b,.howto-note b,.award .award-kind,
 .t-micro,.brand small,.move-pattern,.swap-note,.door-tile small,.rung-state,.badge-state{font-family:var(--body);font-size:var(--t-label);font-weight:800;font-style:normal;letter-spacing:var(--track);text-transform:uppercase}
 .t-micro,.brand small,.move-pattern,.swap-note,.door-tile small,.rung-state,.badge-state{font-size:var(--t-micro)}
 a{color:inherit}
@@ -158,9 +158,10 @@ a.nextdoor:hover{background:var(--pine-tint)}
 .move-pattern{display:block;color:var(--muted)}
 .move-name{display:block;font-weight:700;font-size:var(--t-title);line-height:1.25}
 /* With exercise demos on, the name opens its "How to" sheet. */
-.move-howto{background:none;border:0;padding:var(--space-1) 0;margin:calc(-1 * var(--space-1)) 0;text-align:left;text-decoration:underline var(--cranberry) var(--bw-hair);text-underline-offset:.22em;color:inherit}
-.move-howto::after{content:"\2009\203A";color:var(--cranberry);font-weight:800;text-decoration:none;display:inline-block}
-.move-howto:hover{color:var(--cranberry-deep)}
+.move-howto{display:inline-flex;align-items:center;vertical-align:middle;min-height:var(--tap);margin-block:calc(-1 * var(--space-1));padding:0;border:0;background:none;text-align:left;text-decoration:none;color:inherit;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.move-howto+.chip{margin-left:var(--space-2);vertical-align:middle}
+.move-howto:active{color:var(--cranberry-deep)}
+@media (hover:hover) and (pointer:fine){.move-howto:hover{color:var(--cranberry-deep)}}
 .move-meta{display:block;font-size:var(--t-small);color:var(--muted)}
 .move-secs{font-weight:700;color:var(--muted)}
 .swap{min-height:var(--tap);min-width:5rem;border:var(--bw) solid var(--pine);background:transparent;color:var(--pine);border-radius:var(--radius);padding:0 var(--space-3)}
@@ -463,30 +464,25 @@ body.is-playing .toast{top:auto;bottom:calc(var(--pl-ctl-h) + var(--space-6) + e
 }
 
 /* ---------- exercise demos: the "How to" sheet ---------- */
-.howto{width:min(40rem,100vw - 1rem);max-width:none;max-height:calc(100vh - 1rem);max-height:calc(100dvh - 1rem);padding:0;border:0;border-radius:var(--radius-card);background:var(--paper);color:var(--ink);overflow:hidden}
+/* The frame (bar, scroller, bottom sheet / card) is .sheet in ui.css; this is only its content. */
 html:has(dialog[open]){overflow:hidden}
-.howto::backdrop{background:color-mix(in srgb,var(--pine) 62%,transparent)}
-.howto-inner{max-height:inherit;overflow:auto;overscroll-behavior:contain;padding:var(--space-3) clamp(.9rem,4vw,1.6rem) var(--space-6)}
-.howto-bar{position:sticky;top:calc(-1 * var(--space-3));z-index:1;display:flex;justify-content:flex-end;margin:calc(-1 * var(--space-3)) calc(-1 * clamp(.9rem,4vw,1.6rem)) var(--space-2);padding:var(--space-2) clamp(.9rem,4vw,1.6rem);background:var(--paper);border-bottom:var(--bw-hair) solid var(--line)}
-.howto-close{min-height:var(--tap);padding:0 var(--space-4);border:var(--bw) solid var(--pine);border-radius:var(--radius);background:var(--paper);color:var(--pine)}
+@media (max-width:699.98px){
+  /* Loading and no-demo states keep the height the full sheet has, so it does not jump. */
+  .sheet.howto .sheet-inner{min-height:50vh;min-height:50dvh}
+}
 .howto-body>*+*{margin-top:var(--space-6)}
 .howto-clip{margin:0;width:100%;aspect-ratio:var(--ar,1.7778);border-radius:var(--radius);overflow:hidden;background:var(--pine-soft)}
 .howto-clip video{display:block;width:100%;height:100%;object-fit:cover}
-.howto-kicker{color:var(--cranberry-deep)}
-.howto-body .howto-kicker+h2{margin-top:var(--space-1);color:var(--pine)}
+.howto-body>.howto-shows{margin-top:var(--space-2)}
 .howto-shows,.howto-muscles{font-size:var(--t-small)}
-.howto-shows{color:var(--muted);margin-top:var(--space-1)}
+.howto-shows{color:var(--muted)}
 .howto-muscles b,.howto-note b{margin-right:var(--space-1)}
-.howto-body h3{color:var(--pine);margin-bottom:var(--space-2)}
-.howto-steps ol,.howto-callout ul{margin:0;padding-left:var(--space-5)}
-.howto-steps li+li,.howto-callout li+li{margin-top:var(--space-1)}
-/* Callouts are told apart by their fill and heading, not a stripe (the stripe is the coach's). */
-.howto-callout{background:var(--pine-tint);padding:var(--space-3) var(--space-4);border-radius:var(--radius)}
-.howto-callout.is-warn{background:var(--cranberry-tint)}
-.howto-callout.is-safety{background:var(--cream-deep)}
-.howto-note{border:var(--bw-hair) solid var(--line);border-radius:var(--radius);padding:var(--space-2) var(--space-3)}
-.howto-cue{border-top:var(--bw-hair) solid var(--pine);padding-top:var(--space-3)}
-.howto-cue p{font-weight:700}
+.howto-body h3{margin-bottom:var(--space-2);font-size:var(--t-title);color:var(--pine)}
+.howto-body :is(p,li){text-wrap:pretty}
+.howto-steps ol,.howto-list ul{margin:0;padding-left:var(--space-5)}
+.howto-steps li+li,.howto-list li+li{margin-top:var(--space-1)}
+.howto-safety p{margin:0}
+.howto-note{padding-top:var(--space-3);border-top:var(--bw-hair) solid var(--line)}
 .howto-none{font-weight:700;color:var(--muted)}
 .howto-credit{font-size:var(--t-small);color:var(--muted)}
 

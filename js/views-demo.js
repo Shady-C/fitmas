@@ -7,6 +7,7 @@
 //   bad       ids whose clip failed to play on this device (treated as no clip)
 
 import { demoView } from './demos.js';
+import { sheet, chip } from './views-ui.js';
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
@@ -36,26 +37,24 @@ export function demoBand(demos, seg, { status = 'ready' } = {}) {
 }
 
 const list = (items, tag = 'ul') => `<${tag}>${items.map((s) => `<li>${esc(s)}</li>`).join('')}</${tag}>`;
-const callout = (kind, title, body) => `<section class="howto-callout is-${kind}"><h3>${title}</h3>${body}</section>`;
+const plain = (title, items) => `<section class="howto-list"><h3>${title}</h3>${list(items)}</section>`;
 
-// The "How to" sheet's content for a move (program entry) and its API data.
-// data: object, null (no demo), or undefined (still loading).
+// The "How to" sheet's content for a move (program entry) and its API data: a pinned header with the
+// move's name, then the body. data: object, null (no demo), or undefined (still loading).
 export function howToSheet(move, data, { still = false, loading = false } = {}) {
-  const close = '<div class="howto-bar"><button type="button" class="howto-close" data-howto-close>Close<span class="sr-only"> how to</span></button></div>';
-  const title = `<p class="kicker howto-kicker">How to</p><h2 id="howto-title">${esc(move.name)}</h2>`;
-  const cue = `<section class="howto-cue"><h3>Fitmas cue</h3><p>${esc(move.cue)}</p></section>`;
+  const frame = (bodyHtml) => sheet({ kicker: 'How to', title: move.name, titleId: 'howto-title', closeAttr: 'data-howto-close', bodyHtml });
+  const cue = `<figure class="coach coach-compact howto-cue"><figcaption>${chip('Fitmas cue', 'solid')}</figcaption><blockquote><p>${esc(move.cue)}</p></blockquote></figure>`;
   const credit = '<p class="howto-credit">Exercise info and clips: <a href="https://exerciseapi.dev" rel="noopener" target="_blank">exerciseapi.dev</a></p>';
   if (!data) {
     const msg = loading && data === undefined ? 'Loading the demo…' : 'No demo for this move yet.';
-    return `${close}<div class="howto-body">${title}${cue}<p class="howto-none" role="status">${msg}</p></div>`;
+    return frame(`<div class="howto-body">${cue}<p class="howto-none" role="status">${msg}</p></div>`);
   }
   const v = demoView(data);
   const out = [];
   if (v.clip) {
-    out.push(`<figure class="howto-clip" style="--ar:${v.clip.ratio.toFixed(4)}"><video src="${esc(still ? `${v.clip.url}#t=0.1` : v.clip.url)}" muted loop playsinline`
-      + `${still ? ' controls preload="metadata"' : ' autoplay preload="auto"'} disablepictureinpicture aria-label="Demo clip: ${esc(data.name || move.name)}"></video></figure>`);
+    out.push(`<figure class="howto-clip" style="--ar:${v.clip.ratio.toFixed(4)}"><video src="${esc(still ? `${v.clip.url}#t=0.1` : v.clip.url)}" muted loop playsinline controls`
+      + `${still ? ' preload="metadata"' : ' autoplay preload="auto"'} disablepictureinpicture aria-label="Demo clip: ${esc(data.name || move.name)}"></video></figure>`);
   }
-  out.push(title);
   if (data.name && data.name.toLowerCase() !== String(move.name).toLowerCase()) out.push(`<p class="howto-shows">Demo shows: ${esc(data.name)}</p>`);
   const muscles = [...data.primaryMuscles, ...data.secondaryMuscles];
   if (muscles.length) {
@@ -65,9 +64,9 @@ export function howToSheet(move, data, { still = false, loading = false } = {}) 
   }
   if (data.overview) out.push(`<p class="howto-overview">${esc(data.overview)}</p>`);
   if (v.steps.length) out.push(`<section class="howto-steps"><h3>Steps</h3>${list(v.steps, 'ol')}</section>`);
-  if (data.exerciseTips.length) out.push(callout('tip', 'Tips', list(data.exerciseTips)));
-  if (data.commonMistakes.length) out.push(callout('warn', 'Common mistakes', list(data.commonMistakes)));
-  if (data.safetyInfo) out.push(callout('safety', 'Safety', `<p>${esc(data.safetyInfo)}</p>`));
+  if (data.exerciseTips.length) out.push(plain('Tips', data.exerciseTips));
+  if (data.commonMistakes.length) out.push(plain('Common mistakes', data.commonMistakes));
+  if (data.safetyInfo) out.push(`<section class="card card-note howto-safety"><h3>Safety</h3><p>${esc(data.safetyInfo)}</p></section>`);
   if (move.demoNote) out.push(`<p class="howto-note"><b>Fitmas version</b> ${esc(move.demoNote)}</p>`);
-  return `${close}<div class="howto-body">${out.join('')}${cue}${credit}</div>`;
+  return frame(`<div class="howto-body">${out.join('')}${cue}${credit}</div>`);
 }

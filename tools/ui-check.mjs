@@ -561,6 +561,81 @@ check('dialog-locks-scroll', { viewports: ['desk'], state: 'busy', demos: true, 
     assert.equal(await page.evaluate(() => scrollY), 0, 'page scrolled behind the dialog');
   });
 
+// ---------- Task 7: How to sheet and run-sheet Demo label ----------
+
+// Phone: the sheet is a bottom sheet, flush with the screen's left and bottom edge.
+check('sheet-bottom-on-phone', { viewports: ['phone', 'short'], state: 'busy', demos: true, route: 'today' },
+  async (page, vp) => {
+    // The emulated browser reserves a classic scrollbar gutter (scrollbar-gutter: stable) that real phones
+    // with overlay scrollbars do not have. Fixed boxes (the sheet too) fill the column without it: measure it with a probe.
+    const gutter = await page.evaluate(() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;visibility:hidden'; document.body.append(d); const w = d.getBoundingClientRect().width; d.remove(); return innerWidth - w; });
+    await openHowto(page, false);
+    const r = await page.evaluate((g) => { const b = document.querySelector('dialog.howto[open]').getBoundingClientRect(); return { l: b.left, r: b.right, bottom: b.bottom, cw: innerWidth - g }; }, gutter);
+    assert.ok(Math.abs(r.bottom - vp.h) <= 1, `bottom edge ${r.bottom}, viewport ${vp.h}`);
+    assert.ok(Math.abs(r.l) <= 1 && Math.abs(r.r - r.cw) <= 1, `sheet spans ${r.l}..${r.r} of ${r.cw}`);
+  });
+
+// Desk: a centred 640px card.
+check('sheet-centred-on-desk', { viewports: ['desk'], state: 'busy', demos: true, route: 'today' },
+  async (page) => {
+    const gutter = await page.evaluate(() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;visibility:hidden'; document.body.append(d); const w = d.getBoundingClientRect().width; d.remove(); return innerWidth - w; }); // see the phone check
+    await openHowto(page, false);
+    const r = await page.evaluate((g) => { const b = document.querySelector('dialog.howto[open]').getBoundingClientRect(); return { l: b.left, r: b.right, w: b.width, cw: innerWidth - g }; }, gutter);
+    assert.ok(Math.abs(r.w - 640) <= 1, `sheet is ${r.w}px wide`);
+    assert.ok(Math.abs((r.l + r.r) / 2 - r.cw / 2) <= 1, `sheet centre ${(r.l + r.r) / 2}, page centre ${r.cw / 2}`);
+  });
+
+// The header (move name and Close) stays on screen while the body scrolls to the end.
+check('sheet-title-pinned', { viewports: ['phone'], state: 'busy', demos: true, route: 'today' },
+  async (page, vp) => {
+    await openHowto(page, false);
+    const r = await page.evaluate(() => {
+      const inner = document.querySelector('dialog.howto[open] .howto-inner');
+      const room = inner.scrollHeight - inner.clientHeight;
+      inner.scrollTop = inner.scrollHeight;
+      const t = document.querySelector('#howto-title').getBoundingClientRect();
+      const c = document.querySelector('.sheet-close').getBoundingClientRect();
+      return { room, top: inner.scrollTop, t: [t.top, t.bottom], c: [c.top, c.bottom] };
+    });
+    assert.ok(r.room > 200 && r.top > 100, `the sheet does not scroll (room ${r.room}), so the check proves nothing`);
+    assert.ok(r.t[0] >= 0 && r.t[1] <= vp.h, `title left the screen: ${r.t}`);
+    assert.ok(r.c[0] >= 0 && r.c[1] <= vp.h, `Close left the screen: ${r.c}`);
+  });
+
+// While the demo is still loading the sheet is already tall, so it does not jump when data arrives.
+check('sheet-height-steady', { viewports: ['phone'], state: 'busy', demos: true, demoDelay: 1500, route: 'today' },
+  async (page, vp) => {
+    await page.locator('[data-act="howto"]').first().click();
+    await page.locator('dialog.howto[open] #howto-title').waitFor();
+    assert.equal(await page.locator('dialog.howto[open] video').count(), 0, 'data arrived before the check could start');
+    const h = (await box(page, 'dialog.howto[open]')).h;
+    assert.ok(h >= vp.h * 0.5 - 1, `loading sheet is ${h}px tall, under half of ${vp.h}`);
+    await shot(page, 'loading');
+  });
+
+// Phone: the run sheet's name is a 44px target with no underline, and rows with a clip carry a Demo chip.
+check('runsheet-hit-44', { viewports: ['phone'], state: 'busy', demos: true, route: 'today' },
+  async (page) => {
+    await page.waitForSelector('.runsheet .move-howto + .chip-line'); // the data lands after the first draw
+    const r = await page.evaluate(() => [...document.querySelectorAll('button.move-howto')].map((b) => {
+      const cs = getComputedStyle(b);
+      const next = b.nextElementSibling;
+      return { h: b.getBoundingClientRect().height, deco: cs.textDecorationLine, after: getComputedStyle(b, '::after').content, chip: !!next && next.matches('.chip-line') };
+    }));
+    assert.ok(r.length >= 10, `only ${r.length} name buttons`);
+    assert.ok(r.every((x) => x.h >= 44), `a name button is under 44px tall: ${r.map((x) => x.h).join(',')}`);
+    assert.ok(r.every((x) => x.deco === 'none'), 'a name is still underlined');
+    assert.ok(r.every((x) => /^(none|normal)$/.test(x.after)), 'a name still has a chevron');
+    assert.ok(r.some((x) => x.chip), 'no row carries a Demo chip although the fixture answers for every move');
+  });
+
+check('sheet-close-reach', { viewports: ['phone'], state: 'busy', demos: true, route: 'today' },
+  async (page) => {
+    await openHowto(page, false);
+    const c = await box(page, '.sheet-close');
+    assert.ok(c.w >= 44 && c.h >= 44, `Close is ${c.w}x${c.h}`);
+  });
+
 // ---------- Task 3: display font and type scale ----------
 
 // No rendered text is smaller than 11px: every element with its own visible text, and every ::before
@@ -822,6 +897,19 @@ for (const demos of [true, false]) {
 scene('shots-howto-today', { state: 'busy', demos: true, route: 'today' }, async (page) => {
   await openHowto(page, false);
   await shot(page, 'open');
+});
+
+scene('shots-howto-end', { state: 'busy', demos: true, route: 'today' }, async (page) => {
+  await openHowto(page, false);
+  await page.evaluate(() => { const i = document.querySelector('dialog.howto[open] .howto-inner'); i.scrollTop = i.scrollHeight; });
+  await settle(page);
+  await shot(page, 'end');
+});
+
+scene('shots-howto-loading', { state: 'busy', demos: true, demoDelay: 3000, route: 'today' }, async (page) => {
+  await page.locator('[data-act="howto"]').first().click();
+  await page.locator('dialog.howto[open] #howto-title').waitFor();
+  await shot(page, 'loading');
 });
 
 scene('shots-howto-player', { state: 'busy', demos: true }, async (page) => {
