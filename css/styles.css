@@ -85,7 +85,7 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .band{padding:1.6rem 0}
 
 /* ---------- ticket ---------- */
-.ticket{position:relative;background:var(--pine);color:var(--cream);padding:clamp(1.3rem,4vw,2.4rem);border-radius:.6rem;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:clamp(1rem,3vw,2rem);mask:radial-gradient(circle at left center,transparent .65rem,black .7rem) left/51% 100% no-repeat,radial-gradient(circle at right center,transparent .65rem,black .7rem) right/51% 100% no-repeat;-webkit-mask:radial-gradient(circle at left center,transparent .65rem,black .7rem) left/51% 100% no-repeat,radial-gradient(circle at right center,transparent .65rem,black .7rem) right/51% 100% no-repeat}
+.ticket{position:relative;background:var(--pine);color:var(--cream);padding:clamp(1.3rem,4vw,2.4rem);border-radius:.6rem;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:clamp(1rem,3vw,2rem);mask:radial-gradient(circle at 0 50%,#0000 .7rem,#000 calc(.7rem + .5px)),radial-gradient(circle at 100% 50%,#0000 .7rem,#000 calc(.7rem + .5px));mask-composite:intersect;-webkit-mask:radial-gradient(circle at 0 50%,#0000 .7rem,#000 calc(.7rem + .5px)),radial-gradient(circle at 100% 50%,#0000 .7rem,#000 calc(.7rem + .5px));-webkit-mask-composite:source-in}
 .ticket .number{border-right:2px dashed var(--cream);padding-right:clamp(.6rem,3vw,1.1rem);font-size:clamp(3.4rem,17vw,8rem);font-style:italic;font-variant-numeric:tabular-nums}
 .ticket-body{min-width:0;container-type:inline-size}
 .ticket h2,.ticket h3{margin:.3rem 0}
@@ -98,7 +98,8 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .tag{font-size:.68rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;padding:.25rem .45rem;border-radius:.2rem}
 .tag-light{background:var(--lime);color:var(--pine)}
 .tag-test{background:var(--cream);color:var(--cranberry-deep)}
-.stamp{position:absolute;bottom:.9rem;right:1.4rem;font:italic 900 1.4rem/1 var(--display);text-transform:uppercase;padding:.3rem .6rem;border:3px solid currentColor;transform:rotate(-7deg)}
+.stamp{position:absolute;top:.5rem;right:1.6rem;bottom:auto;font:italic 900 1.4rem/1 var(--display);text-transform:uppercase;padding:.3rem .6rem;border:3px solid currentColor;transform:rotate(-7deg)}
+.ticket:has(.stamp) .ticket-body{padding-top:2rem}
 .stamp-done{color:var(--lime)}
 .stamp-late{color:var(--cream);background:var(--cranberry)}
 
@@ -325,7 +326,10 @@ legend{padding:0;margin-bottom:.75rem;font-weight:700}
    the card is exactly the viewport tall, the controls sit at the bottom above the safe area, and the
    clock takes whatever height is left. Short screens drop the coach line, then the cue. */
 body.is-playing .top,body.is-playing footer{display:none}
-body.is-playing .toast{bottom:auto;top:calc(.5rem + env(safe-area-inset-top))}
+/* Control row height; the toast rides just above it. */
+:root{--pl-ctl-h:4.75rem}
+@media (max-height:700px){:root{--pl-ctl-h:4rem}}
+body.is-playing .toast{top:auto;bottom:calc(var(--pl-ctl-h) + 1.6rem + env(safe-area-inset-bottom));pointer-events:none}
 .playerpage{padding:.35rem 0}
 .player{position:relative;max-width:46rem;margin:auto;border-radius:1rem;text-align:center;display:flex;flex-direction:column;gap:clamp(.3rem,1.4vh,.85rem);border:3px solid var(--pine);overflow:hidden;
   height:calc(100vh - .7rem);height:calc(100dvh - .7rem);
@@ -374,7 +378,7 @@ body.is-playing .toast{bottom:auto;top:calc(.5rem + env(safe-area-inset-top))}
 /* Last three seconds: the timer turns inside out (cranberry on cream at work, cream on cranberry at rest). */
 .is-work .timer.is-final{background:var(--cream);color:var(--cranberry)}
 .is-rest .timer.is-final{background:var(--cranberry);color:var(--cream)}
-.pl-paused{font:italic 900 1.5rem/1 var(--display);text-transform:uppercase;background:var(--cranberry);color:var(--cream);padding:.3rem .8rem;transform:rotate(-4deg);margin-bottom:.3rem}
+.pl-paused{position:absolute;top:0;left:50%;translate:-50% 0;margin:0;font:italic 900 1.5rem/1 var(--display);text-transform:uppercase;background:var(--cranberry);color:var(--cream);padding:.3rem .8rem;transform:rotate(-4deg)}
 .pl-next{font-weight:700;font-size:.95rem}
 .pl-next-k{font-size:.7rem;font-weight:800;letter-spacing:.15em;text-transform:uppercase;margin-right:.35rem;padding:.2rem .4rem;border:2px solid currentColor;border-radius:.2rem}
 .pl-coach{display:flex;justify-content:center;text-align:left}
@@ -429,13 +433,10 @@ body.is-playing .toast{bottom:auto;top:calc(.5rem + env(safe-area-inset-top))}
 .pl-clip{container-type:inline-size;position:relative;margin:0;width:min(100%,calc(var(--clip-h) * var(--ar,1.7778)));aspect-ratio:var(--ar,1.7778);border-radius:.6rem;overflow:hidden;background:var(--pine-soft)}
 .is-rest .pl-clip{background:var(--pine-tint)}
 .pl-video{display:block;width:100%;height:100%;object-fit:cover}
-.pl-clip-tag{position:absolute;left:.45rem;bottom:.45rem;font-size:.64rem;font-weight:800;letter-spacing:.13em;text-transform:uppercase;line-height:1;background:var(--pine);color:var(--cream);padding:.35rem .5rem;border-radius:.25rem;opacity:.92;pointer-events:none}
 .pl-howto,.pl-clip-play{position:absolute;bottom:.45rem;min-height:2.5rem;padding:0 .8rem;border:0;border-radius:.3rem;font-size:.72rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;background:var(--lime);color:var(--pine)}
 .pl-howto{right:.45rem}
 .pl-clip-play{left:50%;bottom:auto;top:50%;transform:translate(-50%,-50%);background:var(--cream);font-size:.85rem;min-height:3rem;padding:0 1.2rem}
 .pl-clip.is-on .pl-clip-play{opacity:.55}
-/* A small clip (short screens shrink it) keeps only the How to button. */
-@container (max-width:290px){.pl-clip-tag{display:none}}
 .player.is-work .pl-clip :focus-visible{outline-color:var(--cream)}
 /* A clip replaces the coach line; the cue stays under the clip. */
 .player.has-demo:not(.no-room) .pl-coach{display:none}
@@ -446,6 +447,7 @@ body.is-playing .toast{bottom:auto;top:calc(.5rem + env(safe-area-inset-top))}
 
 /* ---------- exercise demos: the "How to" sheet ---------- */
 .howto{width:min(40rem,100vw - 1rem);max-width:none;max-height:calc(100vh - 1rem);max-height:calc(100dvh - 1rem);padding:0;border:3px solid var(--pine);border-radius:var(--radius-card);background:var(--paper);color:var(--ink);overflow:hidden}
+html:has(dialog[open]){overflow:hidden}
 .howto::backdrop{background:rgb(18 61 50 / .62)}
 .howto-inner{max-height:inherit;overflow:auto;overscroll-behavior:contain;padding:.75rem clamp(.9rem,4vw,1.6rem) 1.4rem}
 .howto-bar{position:sticky;top:-.75rem;z-index:1;display:flex;justify-content:flex-end;margin:-.75rem calc(-1 * clamp(.9rem,4vw,1.6rem)) .5rem;padding:.5rem clamp(.9rem,4vw,1.6rem);background:var(--paper);border-bottom:1px solid var(--line)}
@@ -562,7 +564,10 @@ textarea{font:inherit;color:var(--ink);width:100%;min-height:7rem;border:2px sol
   .over{grid-template-columns:1.4fr 1fr}
   .split{grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:3.5rem;align-items:start}
   .split.even{grid-template-columns:1fr 1fr;gap:3rem}
-  .phases{grid-template-columns:repeat(6,1fr);gap:1rem}
+  .phases{grid-template-columns:repeat(6,minmax(0,1fr));gap:1rem}
+  .phase-head{min-width:0;gap:.35rem}
+  .phase-head h2{font-size:1rem;min-width:0;white-space:nowrap}
+  .phase-int{font-size:.75rem}
   .ladder{grid-template-columns:repeat(6,1fr);align-items:end;gap:.5rem}
   .rung{grid-template-columns:1fr;grid-template-areas:"no" "name" "pips" "state";align-content:end;padding:.9rem .85rem;gap:.45rem}
   .rung-state{justify-self:start}

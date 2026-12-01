@@ -20,17 +20,15 @@ function clipOf(demos, id) {
 // The player's clip band for `seg` (the current move at work, the next move at rest).
 // key changes only when another clip (or still mode) is needed, so app.js keeps the same
 // <video> across the 1 s ticks and pauses instead of rebuilding it.
-export function demoBand(demos, seg, { rest = false, status = 'ready' } = {}) {
+export function demoBand(demos, seg, { status = 'ready' } = {}) {
   const clip = seg && seg.kind === 'work' ? clipOf(demos, seg.demo) : null;
   if (!clip) return { html: '', key: '', has: false };
   const still = !!demos.still;
   const auto = status === 'running' && !still;
   const src = still ? `${clip.url}#t=0.1` : clip.url;
-  const tag = rest ? 'Next move · loops' : 'Demo · loops';
   const html = `<figure class="pl-clip" style="--ar:${clip.ratio.toFixed(4)}">`
     + `<video class="pl-video" data-demo-clip="${esc(seg.demo)}" src="${esc(src)}" muted loop playsinline${auto ? ' autoplay' : ''}`
     + ` preload="${still ? 'metadata' : 'auto'}" disablepictureinpicture disableremoteplayback aria-hidden="true"></video>`
-    + `<figcaption class="pl-clip-tag">${tag}</figcaption>`
     + (still ? `<button type="button" class="pl-clip-play" data-act="clip-play">Play<span class="sr-only"> the demo of ${esc(seg.name)}</span></button>` : '')
     + `<button type="button" class="pl-howto" data-act="howto" data-ref="${esc(seg.ref)}">How to<span class="sr-only"> do ${esc(seg.name)}</span></button>`
     + '</figure>';

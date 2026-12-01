@@ -218,7 +218,7 @@ function drawHowto() {
   const hadFocus = dialog.contains(document.activeElement);
   dialog.innerHTML = html;
   dialog.firstElementChild.scrollTop = scroll;
-  if (hadFocus || dialog.open) dialog.querySelector('[data-howto-close]')?.focus({ preventScroll: true });
+  if ((hadFocus || dialog.open) && !dialog.contains(document.activeElement)) dialog.querySelector('[data-howto-close]')?.focus({ preventScroll: true });
 }
 
 // Opening it from the player pauses the workout; closing leaves the player paused.
@@ -281,6 +281,7 @@ function fitPlayer() {
   // The clock centres its content, so overflow spills both ways: measure what it holds instead.
   const need = [...clock.children].reduce((sum, el) => {
     const cs = getComputedStyle(el);
+    if (cs.position === 'absolute') return sum;
     return sum + el.offsetHeight + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom);
   }, 0);
   const short = need + 4 - clock.clientHeight;

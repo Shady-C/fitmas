@@ -59,7 +59,7 @@ test('work with a clip: band between live and cue, keyed, looping, muted, with H
   assert.match(p.inner, /style="--ar:1\.7778"/);
   assert.match(p.inner, new RegExp(`data-act="howto" data-ref="ex:${seg.ref.slice(3)}"`));
   assert.match(p.inner, /How to/);
-  assert.match(p.inner, /Demo · loops/);
+  assert.doesNotMatch(p.inner, /figcaption|loops/);
   assert.match(html, /class="player [^"]*has-demo/);
 });
 
@@ -69,7 +69,7 @@ test('rest shows the next move\'s clip; the last segment and clip-less moves sho
   const html = views.player(ctxFor(stateAt(r), { demos: demosFor() }));
   const p = part(html);
   assert.equal(p.key, `${tl[r + 1].demo}|play`);
-  assert.match(p.inner, /Next move · loops/);
+  assert.doesNotMatch(p.inner, /figcaption|loops/);
   assert.match(p.inner, new RegExp(`data-ref="${tl[r + 1].ref}"`));
 
   const last = tl.length - 1;

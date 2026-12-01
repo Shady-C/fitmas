@@ -285,8 +285,8 @@ async function runOne(browser, base, c, vp, routeName) {
 // ---------- CHECKS ----------
 // Everything below is what later tasks extend. Keep each check small and name it for what it guards.
 
-// Nothing may be wider than the screen on any page. (Calendar overflows today: Task 2 adds it.)
-check('no-h-overflow', { viewports: ['phone', 'short', 'desk'], state: 'busy', route: ['today', 'day/8', 'progress', 'settings'] },
+// Nothing may be wider than the screen on any page.
+check('no-h-overflow', { viewports: ['phone', 'short', 'desk'], state: 'busy', route: ['today', 'day/8', 'progress', 'settings', 'calendar'] },
   async (page) => {
     const o = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert.equal(o, 0, `page is ${o}px wider than the viewport`);
@@ -304,6 +304,88 @@ check('player-no-scroll', { viewports: ['phone', 'short', 'desk'], state: 'busy'
       assert.deepEqual(d, [0, 0], `segment ${i}: [page overflow, player overflow] is ${JSON.stringify(d)}`);
       await skip(page);
     }
+  });
+
+// ---------- Task 2: visible bugs ----------
+
+const hit = (a, b) => a && b && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+// The skip toast in the player never covers Quit, the top rows, the How to button or the controls.
+check('toast-clear-of-quit', { viewports: ['phone', 'short', 'desk'], state: 'busy', demos: true },
+  async (page) => {
+    await startWorkout(page);
+    assert.ok(await skipTo(page, 'clip'), 'no clip segment reached');
+    await skip(page);
+    await page.waitForTimeout(350); // the toast slides in for 200ms
+    const t = await box(page, '#toast');
+    assert.ok(t, 'no toast is showing after Skip');
+    for (const sel of ['[data-act="pl-quit"]', '.pl-top', '.pl-howto', '.pl-controls']) {
+      const b = await box(page, sel);
+      assert.ok(!hit(t, b), `toast ${JSON.stringify(t)} covers ${sel} ${JSON.stringify(b)}`);
+    }
+    const q = await box(page, '[data-act="pl-quit"]');
+    const onTop = await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-act="pl-quit"]'), [q.x + q.w / 2, q.y + q.h / 2]);
+    assert.ok(onTop, 'Quit is not the element at its own centre');
+  });
+
+// The DONE / LATE stamp sits clear of the ticket's text.
+check('stamp-clear-of-text', { viewports: ['phone', 'desk'], state: 'busy', route: 'day/8' },
+  async (page) => {
+    const r = await page.evaluate(() => {
+      const st = document.querySelector('.stamp');
+      if (!st) return { none: true };
+      const s = st.getBoundingClientRect();
+      const body = document.querySelector('.ticket-body');
+      const hits = [];
+      for (const el of body.querySelectorAll('*')) {
+        if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+        const b = el.getBoundingClientRect();
+        if (b.width && b.height && s.left < b.right && b.left < s.right && s.top < b.bottom && b.top < s.bottom) hits.push(`${el.tagName}.${el.className}: ${el.textContent.trim().slice(0, 24)}`);
+      }
+      return { hits };
+    });
+    assert.ok(!r.none, 'no .stamp on day/8');
+    assert.deepEqual(r.hits, [], `stamp overlaps text: ${r.hits.join(' ; ')}`);
+  });
+
+// Every calendar tile ends inside the page wrapper.
+check('calendar-inside-wrap', { viewports: ['desk'], state: 'busy', route: 'calendar' },
+  async (page) => {
+    const r = await page.evaluate(() => {
+      const w = document.querySelector('main .wrap, .wrap').getBoundingClientRect().right;
+      let max = 0;
+      for (const t of document.querySelectorAll('.door-tile')) max = Math.max(max, t.getBoundingClientRect().right);
+      return { w, max };
+    });
+    assert.ok(r.max <= r.w + 1, `a tile ends at ${r.max}px, the wrapper at ${r.w}px`);
+  });
+
+// Pausing a work segment does not take the clip's room.
+check('pause-keeps-clip', { viewports: ['short'], state: 'busy', demos: true },
+  async (page) => {
+    await startWorkout(page);
+    assert.ok(await skipTo(page, 'clip'), 'no clip segment reached');
+    const before = await box(page, '.pl-clip');
+    const cueBefore = (await box(page, '.pl-cuebox'))?.h ?? 0;
+    assert.ok(before, 'clip not visible while running');
+    await pause(page);
+    const after = await box(page, '.pl-clip');
+    assert.ok(after, 'clip hidden after Pause');
+    // The cue box may grow (the screen-dim note replaces the cue while paused); the PAUSED stamp must cost nothing.
+    const cueGrew = Math.max(0, ((await box(page, '.pl-cuebox'))?.h ?? 0) - cueBefore);
+    assert.ok(after.h >= before.h - cueGrew - 1, `Pause shrank the clip from ${Math.round(before.h)}px to ${Math.round(after.h)}px (cue grew ${Math.round(cueGrew)}px)`);
+    assert.equal(await page.locator('[data-player].no-room').count(), 0, 'player got no-room after Pause');
+  });
+
+// Wheeling over the How to backdrop does not scroll the page behind it.
+check('dialog-locks-scroll', { viewports: ['desk'], state: 'busy', demos: true, route: 'today' },
+  async (page) => {
+    assert.ok(await page.evaluate(() => document.documentElement.scrollHeight > innerHeight), 'Today does not scroll here, so the check proves nothing');
+    await openHowto(page, false);
+    await page.mouse.move(40, 450);
+    await page.mouse.wheel(0, 600);
+    await settle(page);
+    assert.equal(await page.evaluate(() => scrollY), 0, 'page scrolled behind the dialog');
   });
 
 // ---------- SCREENSHOT PASS (only with --shots) ----------
