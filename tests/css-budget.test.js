@@ -143,3 +143,29 @@ test('no bare length in padding, margin or gap', () => {
   }
   assert.deepEqual(bad, []);
 });
+
+// ---------- Task 5 review: no literal colours outside tokens.css ----------
+
+const NAMED = 'aliceblue|antiquewhite|aqua|aquamarine|azure|beige|bisque|black|blanchedalmond|blue|blueviolet|brown|burlywood|cadetblue|chartreuse|chocolate|coral|cornflowerblue|cornsilk|crimson|cyan|darkblue|darkcyan|darkgoldenrod|darkgray|darkgreen|darkgrey|darkkhaki|darkmagenta|darkolivegreen|darkorange|darkorchid|darkred|darksalmon|darkseagreen|darkslateblue|darkslategray|darkturquoise|darkviolet|deeppink|deepskyblue|dimgray|dimgrey|dodgerblue|firebrick|floralwhite|forestgreen|fuchsia|gainsboro|ghostwhite|gold|goldenrod|gray|green|greenyellow|grey|honeydew|hotpink|indianred|indigo|ivory|khaki|lavender|lavenderblush|lawngreen|lemonchiffon|lightblue|lightcoral|lightcyan|lightgoldenrodyellow|lightgray|lightgreen|lightgrey|lightpink|lightsalmon|lightseagreen|lightskyblue|lightslategray|lightslategrey|lightsteelblue|lightyellow|lime|limegreen|linen|magenta|maroon|mediumaquamarine|mediumblue|mediumorchid|mediumpurple|mediumseagreen|mediumslateblue|mediumspringgreen|mediumturquoise|mediumvioletred|midnightblue|mintcream|mistyrose|moccasin|navajowhite|navy|oldlace|olive|olivedrab|orange|orangered|orchid|palegoldenrod|palegreen|paleturquoise|palevioletred|papayawhip|peachpuff|peru|pink|plum|powderblue|purple|rebeccapurple|red|rosybrown|royalblue|saddlebrown|salmon|sandybrown|seagreen|seashell|sienna|silver|skyblue|slateblue|slategray|slategrey|snow|springgreen|steelblue|tan|teal|thistle|tomato|turquoise|violet|wheat|white|whitesmoke|yellow|yellowgreen';
+test('no literal colours in ui.css or styles.css (tokens live in tokens.css)', () => {
+  const bad = [];
+  for (const file of ['css/ui.css', 'css/styles.css']) {
+    for (const m of read(file).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      for (const d of m[2].split(';')) {
+        const k = d.match(/^\s*([a-z-]+)\s*:\s*([\s\S]*)$/);
+        if (!k) continue;
+        const [, prop, rawValue] = k;
+        let v = rawValue.replace(/url\([^)]*\)/g, '').replace(/"[^"]*"|'[^']*'/g, '');
+        if (/^(-webkit-)?mask(-image)?$/.test(prop)) v = v.replace(/#0{3,4}\b|#000\b/g, '');
+        if (/^--/.test(prop)) continue;
+        const hits = [...v.matchAll(/#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(/g)].map((x) => x[0]);
+        // Named colours only count in colour-bearing properties, so `font-style:normal` etc. are never scanned.
+        if (/(^|-)(color|background|border|outline|fill|stroke|shadow)($|-)|^(background|border|outline|box-shadow|text-shadow|filter|accent-color|caret-color)$/.test(prop)) {
+          hits.push(...(v.match(new RegExp(`(?<![\\w-])(?:${NAMED})(?![\\w-])`, 'gi')) || []));
+        }
+        if (hits.length) bad.push(`${file}: ${m[1].trim()} { ${prop}: ${hits.join(', ')} }`);
+      }
+    }
+  }
+  assert.deepEqual(bad, []);
+});

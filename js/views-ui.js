@@ -1,5 +1,7 @@
 // Shared UI pieces as pure string templates (chip, avatar, list row, status line, sheet).
-// Every text argument is escaped; arguments ending in `Html` (and `closeAttr`) are trusted markup.
+// Every text argument is escaped (title, meta, href, cls, kicker, closeLabel, ...). The ONLY trusted
+// arguments, inserted as raw markup, are those ending in `Html` (leadHtml, endHtml, noteHtml, bodyHtml,
+// footerHtml) and `closeAttr`. Callers must never pass user text to those.
 // No DOM access, so they render in Node. Styles live in css/ui.css.
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -13,30 +15,38 @@ export function chip(text, kind = '') {
   return `<span class="chip${k ? ` chip-${k}` : ''}">${esc(text)}</span>`;
 }
 
-// First grapheme of a string: whole emoji and combined letters stay in one piece.
+// Graphemes of a string: whole emoji and combined letters stay in one piece.
 const segmenter = () => (typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null);
-function firstChar(word) {
+const graphemes = (word) => {
   const seg = segmenter();
-  if (seg) { for (const s of seg.segment(word)) return s.segment; return ''; }
-  return String.fromCodePoint(word.codePointAt(0)); // fallback: one code point
+  return seg ? [...seg.segment(word)].map((s) => s.segment) : Array.from(word);
+};
+const COUNTS = /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u;
+// The first grapheme worth showing: skips leading punctuation and zero-width characters.
+// Upper-cased only while it stays one grapheme ('ß' -> 'SS' stays 'ß', a ligature stays whole).
+function firstChar(word) {
+  const g = graphemes(word).find((x) => COUNTS.test(x));
+  if (!g) return '';
+  const up = g.toUpperCase();
+  return graphemes(up).length === 1 ? up : g;
 }
 
-// One or two capitals from the first and last word; '?' when there is no name.
+// One or two capitals from the first and last word; '?' when nothing qualifies.
 export function initials(name) {
   const words = String(name ?? '').trim().split(/\s+/).filter(Boolean);
-  if (!words.length) return '?';
-  const pickWords = words.length === 1 ? [words[0]] : [words[0], words[words.length - 1]];
-  return pickWords.map((w) => firstChar(w).toUpperCase()).join('');
+  const pickWords = words.length > 1 ? [words[0], words[words.length - 1]] : words;
+  return pickWords.map(firstChar).join('') || '?';
 }
 
 export const avatar = (name) => `<span class="avatar" aria-hidden="true">${esc(initials(name))}</span>`;
 
 // List row. With `href` the title is the link and its ::after stretches over the whole row.
-// `noteHtml` is a full-width line under the row.
-export function lrow({ leadHtml = '', title, meta = '', endHtml = '', cls = '', href = '', noteHtml = '' }) {
+// `noteHtml` is a full-width line under the row. `wrap: true` lets the title take two lines
+// (class `lrow-wrap`) instead of truncating; Crew can choose either per list. Default is one line.
+export function lrow({ leadHtml = '', title, meta = '', endHtml = '', cls = '', href = '', noteHtml = '', wrap = false }) {
   const t = esc(title);
   const text = href ? `<a href="${esc(href)}">${t}</a>` : t;
-  return `<li class="lrow${cls ? ` ${cls}` : ''}">`
+  return `<li class="lrow${wrap ? ' lrow-wrap' : ''}${cls ? ` ${esc(cls)}` : ''}">`
     + (leadHtml ? `<span class="lrow-lead">${leadHtml}</span>` : '')
     + `<span class="lrow-main"><b class="lrow-title" title="${t}">${text}</b>${meta ? `<span class="lrow-meta">${esc(meta)}</span>` : ''}</span>`
     + (endHtml ? `<span class="lrow-end">${endHtml}</span>` : '')
@@ -48,7 +58,9 @@ export function lrow({ leadHtml = '', title, meta = '', endHtml = '', cls = '', 
 export const status = (text, kind = 'ok') => `<p class="status is-${pick(kind, ['ok', 'wait', 'off'], 'ok')}">${esc(text)}</p>`;
 
 // Contents of a `<dialog class="sheet"><div class="sheet-inner">…</div></dialog>`.
-export function sheet({ kicker, title, titleId, bodyHtml, footerHtml = '', closeAttr, closeLabel = 'Close' }) {
+export function sheet({ kicker, title, titleId, bodyHtml = '', footerHtml = '', closeAttr, closeLabel = 'Close' }) {
+  if (!closeAttr) throw new Error('sheet(): closeAttr is required (the attribute the close handler looks for)');
+  if (!titleId) throw new Error('sheet(): titleId is required (the dialog is labelled by it)');
   return `<div class="sheet-bar"><div>${kicker ? `<p class="kicker">${esc(kicker)}</p>` : ''}<h2 id="${esc(titleId)}">${esc(title)}</h2></div>`
     + `<button type="button" class="sheet-close" ${closeAttr}>${esc(closeLabel)}</button></div>`
     + `<div class="sheet-body">${bodyHtml}</div>`

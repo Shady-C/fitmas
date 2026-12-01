@@ -10,6 +10,16 @@ test('initials', () => {
   assert.equal(initials('sam lee'), 'SL');
   assert.equal(initials(undefined), '?');
 });
+test('initials skip punctuation and zero-width characters, keep graphemes whole', () => {
+  assert.equal(initials('(Sam) Lee'), 'SL'); assert.equal(initials('"Bob"'), 'B'); assert.equal(initials('<b>'), 'B');
+  assert.equal(initials('\u200b'), '?'); assert.equal(initials('\u200b \u200b'), '?');
+  assert.equal(initials('ßen ßo'), 'ßß');
+  const lig = initials('ﬁona ﬂynn');
+  assert.notEqual(lig, 'FIFL'); assert.equal([...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(lig)].length, 2);
+  assert.equal(initials('van der Berg'), 'VB'); assert.equal(initials("O'Neil"), 'O');
+  const fam = '👨‍👩‍👧'; assert.equal(initials(`${fam} Kid`), `${fam}K`);
+  const flag = '🇳🇿'; assert.equal(initials(`${flag} Kiwi`), `${flag}K`);
+});
 test('initials works by code point when Intl.Segmenter is missing', () => {
   const seg = Intl.Segmenter;
   Intl.Segmenter = undefined;
@@ -44,6 +54,26 @@ test('lrow omits empty slots; sheet has a labelled title and a close hook', () =
   assert.match(s, /<h2 id="howto-title">Plank<\/h2>/); assert.match(s, /<button type="button" class="sheet-close" data-howto-close>/);
   assert.doesNotMatch(s, /sheet-foot/);
   assert.match(sheet({ kicker: 'k', title: 't', titleId: 'i', bodyHtml: '', footerHtml: '<p>f</p>', closeAttr: 'data-x' }), /<div class="sheet-foot"><p>f<\/p><\/div>/);
+});
+test('lrow escapes cls; only *Html slots and closeAttr are trusted', () => {
+  const h = lrow({ title: 'A', cls: '"><img src=x onerror=alert(1)>' });
+  assert.doesNotMatch(h, /<img/); assert.match(h, /^<li class="lrow &quot;&gt;&lt;img/);
+});
+test('lrow wrap option adds lrow-wrap, default does not', () => {
+  assert.match(lrow({ title: 'A', wrap: true }), /^<li class="lrow lrow-wrap">/);
+  assert.match(lrow({ title: 'A', wrap: true, cls: 'x' }), /^<li class="lrow lrow-wrap x">/);
+  assert.doesNotMatch(lrow({ title: 'A' }), /lrow-wrap/);
+});
+test('late history rows carry is-late and the chip is cranberry', async () => {
+  const src = (await import('node:fs')).readFileSync(new URL('../js/views.js', import.meta.url), 'utf8');
+  assert.match(src, /cls: `is-\$\{r\.late \? 'late' : 'done'\}`/);
+  const css = (await import('node:fs')).readFileSync(new URL('../css/styles.css', import.meta.url), 'utf8');
+  assert.match(css, /\.lrow\.is-late \.chip\{[^}]*color:var\(--cranberry-deep\)/);
+});
+test('sheet defaults the body and refuses a missing close hook or title id', () => {
+  assert.match(sheet({ title: 't', titleId: 'i', closeAttr: 'data-x' }), /<div class="sheet-body"><\/div>/);
+  assert.throws(() => sheet({ title: 't', titleId: 'i', bodyHtml: '' }), /closeAttr/);
+  assert.throws(() => sheet({ title: 't', closeAttr: 'data-x' }), /titleId/);
 });
 test('lrow with a link makes the title the link, trusted slots stay raw', () => {
   const h = lrow({ leadHtml: '<b>01</b>', title: 'Tue 1 Dec', href: '#day/1', endHtml: chip('Late', 'line'), cls: 'x', noteHtml: '<p>n</p>' });

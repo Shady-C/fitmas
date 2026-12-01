@@ -610,10 +610,13 @@ check('lrow-truncates', { viewports: ['phone', [320, 568]], state: 'busy', route
       const { lrow, chip, avatar } = await import('/js/views-ui.js');
       const list = document.querySelector('.history');
       const make = (title) => lrow({ leadHtml: avatar(title), title, meta: '4 days on the rota', endHtml: chip('On time', 'line'), href: '#day/1', cls: 'fixture' });
-      list.insertAdjacentHTML('afterbegin', make('Bartholomew Featherstonehaugh!') + make('W'.repeat(60)));
+      const withButton = lrow({ leadHtml: avatar('Btn'), title: 'Row with a nudge button', meta: 'Crew', endHtml: '<button type="button" class="fx-btn" style="min-width:44px;min-height:44px">Nudge</button>', href: '#day/1', cls: 'fixture fx-btn-row' });
+      const withChip = lrow({ title: 'Row with a plain chip', endHtml: chip('Late', 'line'), href: '#day/1', cls: 'fixture fx-chip-row' });
+      const wrapped = lrow({ leadHtml: avatar('Wrap'), title: 'Bartholomew Featherstonehaugh!', meta: '4 days on the rota', endHtml: chip('On time', 'line'), href: '#day/1', cls: 'fixture fx-wrap', wrap: true });
+      list.insertAdjacentHTML('afterbegin', make('Bartholomew Featherstonehaugh!') + make('W'.repeat(60)) + withButton + withChip + wrapped);
       return [...list.querySelectorAll('.lrow.fixture')].length;
     });
-    assert.equal(rows, 2);
+    assert.equal(rows, 5);
     await settle(page);
     const m = await page.evaluate(() => [...document.querySelectorAll('.history .lrow')].map((r) => {
       const list = r.parentElement.getBoundingClientRect();
@@ -626,7 +629,7 @@ check('lrow-truncates', { viewports: ['phone', [320, 568]], state: 'busy', route
         endOut: end ? Math.max(0, end.right - b.right) : 0, height: b.height,
       };
     }));
-    const fx = m.filter((r) => r.fixture);
+    const fx = m.filter((r) => r.fixture).slice(0, 2); // the two single-line fixtures (inserted first, in this order)
     assert.equal(fx.length, 2);
     for (const r of m) {
       assert.equal(r.wide, 0, `a row is ${r.wide}px wider than its list`);
@@ -635,9 +638,48 @@ check('lrow-truncates', { viewports: ['phone', [320, 568]], state: 'busy', route
       assert.ok(r.height >= 56 - 0.5, `row is ${r.height}px tall (min 3.5rem)`);
     }
     assert.ok(fx.every((r) => r.clipped), `a long title is not truncated at ${vp.name}: ${JSON.stringify(fx)}`);
+    // Taps: a control in the end slot is the target at its centre; a plain chip lets the tap reach the row link.
+    const taps = await page.evaluate(() => {
+      const at = (el) => { const r = el.getBoundingClientRect(); el.scrollIntoView({ block: 'center' }); const r2 = el.getBoundingClientRect(); return document.elementFromPoint(r2.left + r2.width / 2, r2.top + r2.height / 2) || r; };
+      const btn = document.querySelector('.fx-btn');
+      const chipEl = document.querySelector('.fx-chip-row .lrow-end .chip');
+      return { btnHit: at(btn) === btn, chipHitsLink: !!at(chipEl).closest('.lrow-title a') || at(chipEl).matches('.lrow-title a') };
+    });
+    assert.ok(taps.btnHit, 'a button in the end slot cannot be tapped (the row link covers it)');
+    assert.ok(taps.chipHitsLink, 'a tap on a plain end chip does not reach the row link');
+    // Wrapped row: at most two lines, nothing overflows its row or the list.
+    const w = await page.evaluate(() => {
+      const r = document.querySelector('.fx-wrap'); const t = r.querySelector('.lrow-title'); const list = r.parentElement.getBoundingClientRect(); const b = r.getBoundingClientRect();
+      const lh = parseFloat(getComputedStyle(t).lineHeight);
+      return { lines: Math.round(t.getBoundingClientRect().height / lh), wide: Math.max(0, b.right - list.right, list.left - b.left), clip: t.scrollWidth > t.clientWidth + 1, align: getComputedStyle(r).alignItems };
+    });
+    assert.ok(w.lines >= 1 && w.lines <= 2, `wrapped title is ${w.lines} lines`);
+    assert.equal(w.wide, 0, 'wrapped row is wider than its list');
+    assert.ok(!w.clip, 'wrapped title overflows sideways');
+    assert.match(w.align, /^(flex-|flow-)?start$/);
     assert.ok(!m.filter((r) => !r.fixture).some((r) => r.clipped), 'a normal history title was truncated');
     await noHOverflow(page);
     await shot(page, 'long-rows');
+  });
+
+// Keyboard focus on a row link is visible: the ring is drawn on the stretched ::after because the
+// title (overflow: hidden) would clip an outline on the link itself.
+check('lrow-focus-visible', { viewports: ['phone', [320, 568]], state: 'busy', route: 'progress' },
+  async (page) => {
+    let hit = false;
+    for (let i = 0; i < 80 && !hit; i++) {
+      await page.keyboard.press('Tab');
+      hit = await page.evaluate(() => document.activeElement?.matches('.history .lrow-title a') && document.activeElement === document.querySelector('.history .lrow-title a'));
+    }
+    assert.ok(hit, 'could not Tab onto the first history row link');
+    const o = await page.evaluate(() => {
+      const a = document.activeElement;
+      const cs = getComputedStyle(a, '::after');
+      return { focusVisible: a.matches(':focus-visible'), style: cs.outlineStyle, width: parseFloat(cs.outlineWidth), own: getComputedStyle(a).outlineStyle };
+    });
+    assert.ok(o.focusVisible, ':focus-visible does not match after keyboard focus');
+    assert.notEqual(o.style, 'none', 'the row link shows no focus ring (::after outline-style is none)');
+    assert.ok(o.width >= 2, `focus ring is ${o.width}px wide`);
   });
 
 // ---------- SCREENSHOT PASS (only with --shots) ----------
