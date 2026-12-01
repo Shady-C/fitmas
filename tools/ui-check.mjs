@@ -1546,6 +1546,183 @@ check('lock-glyph', { viewports: ['phone'], state: 'busy', route: ['calendar', '
     assert.ok(!open || open.content === 'none' || open.mask === 'none', `${open && open.sel} shows a lock`);
   });
 
+// ---------- Task 13: focus rings and tap targets ----------
+
+// Tab through the page. For every control that takes focus, find what is painted behind its ring and
+// require 3:1 between the ring colour and that surface. Pine and lime surfaces are where a cranberry or
+// lime ring used to vanish. `pine` routes must also put at least one focused control on a pine surface.
+export async function tabAll(page, max = 140) {
+  const seen = [];
+  await page.evaluate(() => { document.activeElement?.blur?.(); window.scrollTo(0, 0); });
+  for (let i = 0; i < max; i++) {
+    await page.keyboard.press('Tab');
+    const r = await page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el || el === document.body || el === document.documentElement) return null;
+      window.__tabbed = window.__tabbed || new WeakSet();
+      if (window.__tabbed.has(el)) return { chrome: true }; // a second stop inside the same control (the parts of a date input)
+      window.__tabbed.add(el);
+      if (el.closest('.top')) return { chrome: true }; // the header and tab bar are not what is under test
+      const num = (s) => s.match(/[\d.]+/g).map(Number);
+      const opaque = (c) => { const n = num(c); return n.length === 3 || n[3] > 0.95; };
+      // Which box carries the ring: the element, its stretched ::after (list rows), or the wrapper that
+      // draws it for a visually hidden input (choice, toggle, file).
+      let owner = el; let pseudo = null; let cs = getComputedStyle(el);
+      if (el.matches('.toggle input')) { owner = el.parentElement.querySelector('.toggle-track'); cs = getComputedStyle(owner); }
+      else if (el.matches('.file input')) { owner = el.closest('.file'); cs = getComputedStyle(owner); }
+      else if (cs.outlineStyle === 'none') {
+        const a = getComputedStyle(el, '::after');
+        if (a.outlineStyle !== 'none') { pseudo = '::after'; cs = a; } else {
+          const w = el.closest('.choice,.file,.toggle');
+          if (w) { owner = w; cs = getComputedStyle(w); const t = w.querySelector('.toggle-track'); if (cs.outlineStyle === 'none' && t) { owner = t; cs = getComputedStyle(t); } }
+        }
+      }
+      const rect = (pseudo ? el : owner).getBoundingClientRect();
+      const off = parseFloat(cs.outlineOffset) || 0;
+      const w = parseFloat(cs.outlineWidth) || 0;
+      const d = off + w / 2; // distance from the edge to the middle of the ring (negative: inside the box)
+      const spots = [[rect.left - d, rect.top + rect.height / 2], [rect.right + d, rect.top + rect.height / 2], [rect.left + rect.width / 2, rect.top - d], [rect.left + rect.width / 2, rect.bottom + d]];
+      const behind = spots.filter(([x, y]) => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight).map(([x, y]) => {
+        let e = document.elementsFromPoint(x, y).find((n) => !n.matches('.top, .top *')) || document.body;
+        for (; e; e = e.parentElement) { const bg = getComputedStyle(e).backgroundColor; if (opaque(bg)) return { bg, cls: String(e.className || e.tagName).slice(0, 30) }; }
+        return { bg: 'rgb(255, 250, 241)', cls: 'canvas' };
+      });
+      return {
+        name: (el.getAttribute('aria-label') || el.textContent || el.className || el.tagName).trim().replace(/\s+/g, ' ').slice(0, 30),
+        ring: cs.outlineColor, style: cs.outlineStyle, width: w, behind,
+        pine: behind.some((b) => b.bg === 'rgb(18, 61, 50)' || b.bg === 'rgb(30, 81, 67)'), // the ring is drawn on pine / pine-soft
+      };
+    });
+    if (r === null) break; // focus left the page: the loop is done
+    if (!r.chrome) seen.push(r);
+  }
+  return seen;
+}
+const lumStr = (c) => { const [r, g, b] = c.match(/[\d.]+/g).slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const ringContrast = (a, b) => { const [x, y] = [lumStr(a), lumStr(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+const CRANBERRY_FOCUS = 'rgb(150, 49, 66)';
+
+check('focus-visible-on-pine', { viewports: ['phone'], state: 'busy', route: ['today', 'calendar', 'progress', 'settings', 'done/13'] },
+  async (page, vp) => {
+    const seen = await tabAll(page);
+    assert.ok(seen.length >= 3, `only ${seen.length} controls took focus`);
+    const bad = [];
+    for (const s of seen) {
+      assert.notEqual(s.style, 'none', `"${s.name}" shows no focus ring`);
+      assert.ok(s.width >= 3, `"${s.name}" ring is ${s.width}px wide`);
+      if (s.pine) assert.notEqual(s.ring, CRANBERRY_FOCUS, `"${s.name}" is on a pine surface and its ring is cranberry`);
+      for (const b of s.behind) {
+        const c = ringContrast(s.ring, b.bg);
+        if (c < 3) bad.push(`"${s.name}" ring ${s.ring} on ${b.cls} ${b.bg} is ${c.toFixed(2)}:1`);
+      }
+    }
+    assert.deepEqual([...new Set(bad)], [], 'rings that do not stand out from what is behind them');
+    // The surfaces this guards are only guarded if a control on one was really visited. Only Settings has
+    // one today (the About card's link). Progress (hours card, earned badges) and the done screen (awards,
+    // stats slab) hold no focusable control on pine, so they only get the contrast pass above; the
+    // next check puts a control on every pine surface to cover them.
+    if (vp.route === 'settings') {
+      const onPine = seen.filter((s) => s.pine);
+      assert.ok(onPine.length >= 1, `no focusable control on a pine surface was visited on ${vp.route}`);
+    }
+  });
+
+// Each pine-filled surface on a page gets a probe button; tabbing onto it must draw a lime ring, and a
+// probe on the lime award must get pine. Needed because no real control sits on most of these surfaces yet.
+const PINE_SURFACES = { today: ['.ticket'], progress: ['.hours', '.badge.is-earned', '.about'], settings: ['.about'], 'done/13': ['.award:not(.award-rank)', '.award-rank', '.bigstats', '.ticket'] };
+check('focus-ring-per-pine-surface', { viewports: ['phone'], state: 'busy', route: Object.keys(PINE_SURFACES) },
+  async (page, vp) => {
+    let probed = 0;
+    for (const sel of PINE_SURFACES[vp.route]) {
+      const got = await page.evaluate((q) => {
+        document.querySelectorAll('details').forEach((d) => { d.open = true; });
+        const host = [...document.querySelectorAll(q)].find((e) => e.getClientRects().length);
+        if (!host) return null;
+        host.scrollIntoView({ block: 'center' });
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = 'probe'; b.dataset.probe = '1';
+        host.appendChild(b);
+        return true;
+      }, sel);
+      if (!got) continue;
+      await page.keyboard.press('Tab'); // so the next focus() counts as keyboard focus
+      await page.evaluate(() => document.querySelector('[data-probe]').focus());
+      const r = await page.evaluate(() => {
+        const b = document.querySelector('[data-probe]');
+        const cs = getComputedStyle(b);
+        const out = { visible: b.matches(':focus-visible'), ring: cs.outlineColor, style: cs.outlineStyle, w: parseFloat(cs.outlineWidth), host: b.parentElement.className };
+        b.remove();
+        return out;
+      });
+      assert.ok(r.visible && r.style !== 'none' && r.w >= 3, `${sel}: probe shows no focus ring`);
+      const want = sel === '.award-rank' ? 'rgb(18, 61, 50)' : 'rgb(217, 245, 100)';
+      assert.equal(r.ring, want, `${sel}: ring is ${r.ring}, want ${want}`);
+      probed++;
+    }
+    assert.ok(probed >= 1, `no pine surface found on ${vp.route}`);
+  });
+
+// Every tappable control is at least 44x44, measured as the hit area: the element's own box, or its
+// stretched ::after when that is what takes the tap. Exemptions, each with its reason:
+//   - links inside running text (the sentence sets the target, WCAG 2.5.8 inline exception), but not .note-link
+//   - the skip link: visually hidden until focused
+//   - inputs inside a switch/choice/file label: the label is the target and is measured instead
+const TAP_SEL = 'a, button, input, select, textarea, summary, label.choice, label.toggle, label.file';
+export async function tapTargets(page) {
+  return page.evaluate((sel) => {
+    const out = [];
+    for (const el of document.querySelectorAll(sel)) {
+      if (el.matches('.skip')) continue; // visually hidden until focused
+      if (el.matches('input') && el.closest('label.toggle, label.choice, label.file')) continue; // the label is the target
+      if (el.matches('input[type=hidden]')) continue;
+      if (el.closest('[hidden], [inert]')) continue;
+      const cs = getComputedStyle(el);
+      if (cs.visibility === 'hidden' || cs.display === 'none') continue;
+      if (el.closest('details:not([open])') && !el.matches('summary')) continue; // closed details content is not rendered
+      let r = el.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      const after = getComputedStyle(el, '::after');
+      if (el.matches('.lrow-title a') && after.position === 'absolute') r = el.closest('.lrow').getBoundingClientRect(); // the stretched link covers the row
+      // Inline text link inside a paragraph or sentence: exempt unless it is a padded .note-link.
+      if (el.matches('a') && !el.matches('.note-link') && el.closest('p, dd, .fine, small') && !el.closest('.lrow') && cs.display === 'inline') continue;
+      if (r.width < 43.5 || r.height < 43.5) out.push({ name: (el.getAttribute('aria-label') || el.textContent || el.className || el.tagName).trim().replace(/\s+/g, ' ').slice(0, 30), sel: `${el.tagName.toLowerCase()}${el.className ? '.' + String(el.className).trim().split(/\s+/).join('.') : ''}`, w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 });
+    }
+    return out;
+  }, TAP_SEL);
+}
+const TAP_ROUTES = ['today', 'calendar', 'day/8', 'progress', 'settings', 'done/13'];
+check('tap-targets', { viewports: ['phone', 'short'], state: ['busy', 'fresh'], route: TAP_ROUTES, demos: true },
+  async (page) => {
+    // Open every disclosure so what is inside is measured too.
+    await page.evaluate(() => document.querySelectorAll('details').forEach((d) => { d.open = true; }));
+    await settle(page);
+    const bad = await tapTargets(page);
+    assert.deepEqual(bad, [], `under 44x44: ${bad.map((b) => `${b.sel} "${b.name}" ${b.w}x${b.h}`).join('; ')}`);
+  });
+check('tap-targets-player', { viewports: ['phone', 'short'], state: 'busy', demos: true },
+  async (page) => {
+    await startWorkout(page);
+    const run = await tapTargets(page);
+    assert.deepEqual(run, [], `player: under 44x44: ${run.map((b) => `${b.sel} "${b.name}" ${b.w}x${b.h}`).join('; ')}`);
+    await pause(page);
+    const paused = await tapTargets(page);
+    assert.deepEqual(paused, [], `paused player: under 44x44: ${paused.map((b) => `${b.sel} "${b.name}" ${b.w}x${b.h}`).join('; ')}`);
+    assert.ok(await skipTo(page, 'clip'), 'no segment with a How to button reached');
+    await page.locator('.pl-howto').first().click();
+    await page.locator('dialog.howto[open] #howto-title').waitFor();
+    await settle(page);
+    const sheet = await tapTargets(page);
+    assert.deepEqual(sheet, [], `How to sheet: under 44x44: ${sheet.map((b) => `${b.sel} "${b.name}" ${b.w}x${b.h}`).join('; ')}`);
+  });
+check('tap-targets-sheet-today', { viewports: ['phone', 'short'], state: 'busy', demos: true, route: 'today' },
+  async (page) => {
+    await page.locator('[data-act="howto"]').first().click();
+    await page.locator('dialog.howto[open] #howto-title').waitFor();
+    await settle(page);
+    const bad = await tapTargets(page);
+    assert.deepEqual(bad, [], `How to sheet: under 44x44: ${bad.map((b) => `${b.sel} "${b.name}" ${b.w}x${b.h}`).join('; ')}`);
+  });
+
 // ---------- runner ----------
 
 async function main() {

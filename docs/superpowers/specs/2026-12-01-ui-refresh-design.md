@@ -235,3 +235,21 @@ Project rules:
 - `npm test` passes, including a new CSS budget test.
 - `node tools/ui-check.mjs` passes at 390x844, 390x667 and 1440x900.
 - A third `/impeccable critique` scores at least 32/40 with no P0 or P1 issues.
+
+## 7. As built
+
+Deliberate differences from the text above:
+
+- `.pl-name` and `.brand` are two more fluid type one-offs outside the eight-step scale.
+- Two tokens the spec did not name: `--focus-w` (focus ring width, kept out of the border budget) and `--stripe` (the coach's stripe).
+- `.card-note-row` is a modifier of `card-note` for Today's one-line notices; `status` has a fourth kind, `plain` (no dot).
+- `lrow` takes three extra options: `href` (the title is a stretched link), `noteHtml` (a full-width note line) and `wrap` (two-line title).
+- The backup notice states its reason ("N workouts live only in this browser") and its two actions drop to a second row when they do not fit beside it.
+- The missed-day notice reads "It counts if you make it up."
+- The Over screen says "Time's up." when the challenge ended short of every day, "Challenge complete." only when all were done.
+- The history empty state has no coach line and no "Open today" button.
+- The Progress page head shows the rank name only once a rank is earned.
+- Run-sheet row numbers are muted and block times are pine.
+- On phones the lock glyph sits in the locked tile's top-right corner.
+- `refreshRunSheet` redraws the run sheet's move rows when clip data arrives, which adds the Demo labels.
+- Focus rings are lime on every pine surface (one rule in `css/styles.css`) and pine on the lime rank award.

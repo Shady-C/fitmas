@@ -244,28 +244,47 @@ port and uses no network. Run `node tools/ui-check.mjs` (exit 0 = pass, 1 = a ch
 could not start), `--only a,b` for named checks, and `--shots <dir>` to also save screenshots of
 every screen, the player and the How to sheet. Add a check with `check(...)` in that file.
 
+## Design system
+
+- **Tokens** (`css/tokens.css`): colours, the display and body faces, a spacing scale
+  (`--space-1` to `--space-12`), an eight-step type scale (`--t-hero` down to `--t-micro`, nothing
+  under 11px), border widths (`--bw-hair`, `--bw`, `--bw-strong`), three radii and the focus ring
+  width. Screens use these; they do not invent sizes or colours.
+- **Shared pieces** (`css/ui.css` and `js/views-ui.js`): `chip`, `card` (with `card-note` and the
+  one-line `card-note-row`), `lrow` (the list row), `avatar`, `status` and `sheet` (the bottom
+  sheet / dialog). Screens place them and do not restyle them. Drawn icons and the tree mark are in
+  `js/icons.js`.
+- **Two guards.** `tests/css-budget.test.js` (part of `npm test`) fails when the stylesheets drift:
+  off-scale font sizes, new colours, borders or radii outside the tokens, box shadows.
+  `tools/ui-check.mjs` (a real browser, see above) checks layout, 44px tap targets and focus rings
+  on pine and lime surfaces.
+
 ## Files
 
 ```
 index.html            app shell
-css/tokens.css        colours, fonts, spacing
-css/styles.css        all styles, mobile first
+css/tokens.css        design tokens: colours, fonts, type scale, borders, radii, spacing
+css/ui.css            shared pieces: chip, card, list row, avatar, status line, sheet
+css/styles.css        screen styles, mobile first
 js/program.js         the editable program
 js/plan.js            seeded plan builder, swaps, timeline, program checks
 js/progress.js        day status, streak, ranks, badges, totals, start-date rule
 js/store.js           localStorage, migrate, export/import, tab merge, backup reminder
 js/player.js          workout engine (timer), audio, vibration, wake lock, start/resume rules
 js/views.js           screen templates (pure functions returning HTML)
+js/views-ui.js        shared piece templates: chip, lrow, avatar, status, sheet
+js/icons.js           drawn icons and the tree mark
 js/views-session.js   player, result and story card templates
 js/views-demo.js      exercise demo templates: player clip band, "How to" sheet
 js/demos.js           exercise demo data: fetch through the Worker, 24 h cache, prefetch
 js/story.js           story card drawing (canvas)
 js/app.js             routing, events, state, saving
-assets/               artwork
+assets/               artwork and the bundled display font (assets/fonts/)
 worker/               Cloudflare Worker for exercise demos (index.js, wrangler.toml)
 tools/                check-demos.mjs (mapping check), dev-worker.mjs (Worker on localhost),
                       ui-check.mjs (browser layout checks, dev only)
-tests/                node --test suites (tests/fork-stubs.js: sample fork programs,
+tests/                node --test suites (tests/css-budget.test.js: the stylesheet guard,
+                      tests/fork-stubs.js: sample fork programs,
                       tests/fixtures/: saved exerciseapi.dev responses)
 ```
 
