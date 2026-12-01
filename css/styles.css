@@ -3,7 +3,7 @@
 
 /* ---------- base ---------- */
 *{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
+html{-webkit-text-size-adjust:100%;scrollbar-gutter:stable}
 body{margin:0;background:var(--cream);color:var(--ink);font:var(--t-body)/1.5 var(--body);min-height:100vh;display:flex;flex-direction:column}
 main{flex:1}
 main:focus{outline:none}
@@ -389,7 +389,8 @@ body.is-playing .toast{top:auto;bottom:calc(var(--pl-ctl-h) + 1.6rem + env(safe-
 /* Last three seconds: the timer turns inside out (cranberry on cream at work, cream on cranberry at rest). */
 .is-work .timer.is-final{background:var(--cream);color:var(--cranberry)}
 .is-rest .timer.is-final{background:var(--cranberry);color:var(--cream)}
-.pl-paused{position:absolute;top:0;left:50%;translate:-50% 0;margin:0;font-size:var(--t-d2);line-height:1;background:var(--cranberry);color:var(--cream);padding:.3rem .8rem;transform:rotate(-4deg)}
+/* In flow just above the timer at zero net height (margin cancels its own height), lifted by half so it straddles the digits' top edge; z-index lifts it over the dimmed timer's stacking context. */
+.pl-paused{position:relative;z-index:1;translate:0 -45%;margin:0 0 calc(-1em - .6rem);font-size:var(--t-d2);line-height:1;background:var(--cranberry);color:var(--cream);padding:.3rem .8rem;transform:rotate(-4deg)}
 .pl-next{font-weight:700;font-size:var(--t-body)}
 .pl-next-k{margin-right:.35rem;padding:.2rem .4rem;border:2px solid currentColor;border-radius:.2rem}
 .pl-coach{display:flex;justify-content:center;text-align:left}
@@ -571,9 +572,9 @@ textarea{font:inherit;color:var(--ink);width:100%;min-height:7rem;border:2px sol
   .split{grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:3.5rem;align-items:start}
   .split.even{grid-template-columns:1fr 1fr;gap:3rem}
   .phases{grid-template-columns:repeat(6,minmax(0,1fr));gap:1rem}
-  .phase-head{min-width:0;gap:.35rem}
-  .phase-head h2{font-size:var(--t-title);min-width:0;white-space:nowrap}
-  .phase-int{font-size:var(--t-label)}
+  .phase-head{min-width:0;gap:0 .35rem;flex-wrap:wrap}
+  .phase-head h2{font-size:var(--t-title);min-width:0;overflow-wrap:anywhere}
+  .phase-int{font-size:var(--t-label);margin-left:0;flex-basis:100%}
   .ladder{grid-template-columns:repeat(6,1fr);align-items:end;gap:.5rem}
   .rung{grid-template-columns:1fr;grid-template-areas:"no" "name" "pips" "state";align-content:end;padding:.9rem .85rem;gap:.45rem}
   .rung-state{justify-self:start}

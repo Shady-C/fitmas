@@ -24,9 +24,13 @@
 //              Omit it and the check starts on #today; use startWorkout(page) to get to the player.
 //   demos      true turns exercise demos on in the page (faked, offline). Default off.
 //   block      URL patterns (strings or RegExps) to abort, e.g. [/\.woff2$/] to test a blocked font.
+//   demoDelay  ms to hold back every fake /exercises/<id> answer (needs demos: true), to test the loading state.
 //   shots      'auto' (default) saves one full-page PNG when the run ends; 'own' means the check
 //              calls shot(page, 'tag') itself when it wants pictures.
 //   only       'shots' makes it a screenshot-pass scene: it runs only when --shots is given.
+//
+// A run FAILS when the page throws, logs a console error, gets a >= 400 answer from the app's own server,
+// or a same-origin request fails that the check did not `block` on purpose.
 //
 // Each run gets a fresh browser context (own localStorage, deviceScaleFactor 1), so checks cannot
 // leak into each other. Failures print `FAIL <check> @<viewport>[ <route>]: <message>`.
@@ -42,6 +46,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const KEY = 'fitmas.v1'; // localStorage key (js/store.js)
 const FAKE_ENDPOINT = 'http://demos.test'; // what demos: true points program.js at
 const FIXTURE = join(ROOT, 'tests/fixtures/exerciseapi/Glute_Bridge.json'); // answers every /exercises/<id>
+let fixtureBody = ''; // read once in main()
 
 // ---------- viewports and states ----------
 
@@ -83,6 +88,10 @@ function die(msg) { console.error(`ui-check: ${msg}`); process.exit(2); }
 
 const badFlag = args.find((a) => a.startsWith('--') && !['--only', '--shots'].includes(a));
 if (badFlag) die(`unknown flag ${badFlag}`);
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === '--only' || args[i] === '--shots') i++; // its value
+  else if (!args[i].startsWith('--')) die(`unexpected argument ${args[i]} (flags: --only a,b  --shots <dir>)`);
+}
 const only = flag('--only') ? flag('--only').split(',').map((s) => s.trim()).filter(Boolean) : null;
 const shotsDir = flag('--shots') ? resolve(flag('--shots')) : null;
 
@@ -138,10 +147,25 @@ const slug = (s) => String(s).replace(/[^a-z0-9.-]+/gi, '-').replace(/^-+|-+$/g,
 
 // ---------- helpers for checks ----------
 
-const run = { shotsDir: null, label: '', n: 0 }; // the run in progress (one at a time)
+const run = { shotsDir: null, label: '', n: 0, demo: { inflight: 0, answered: 0 } }; // the run in progress (one at a time)
 
 // Two animation frames: whatever the app just changed has been laid out and painted.
 export const settle = (page) => page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+
+// With demos on: wait until the app has had its fixture answers (at least one, unless the page asks for
+// none within `first` ms) and none is in flight, then settle, so a clip band exists before it is measured.
+export async function demosQuiet(page, first = 0) {
+  if (!run.demoOn) return settle(page);
+  const end = Date.now() + first;
+  for (;;) {
+    const d = run.demo;
+    if (d.inflight === 0 && (d.answered > 0 || Date.now() >= end)) break;
+    if (Date.now() > end + 8000) throw new Error('exercise demo requests never finished');
+    await page.waitForTimeout(25);
+  }
+  await page.waitForTimeout(40); // the page handles the last answer
+  await settle(page);
+}
 
 // Bounding box of the first visible match, or null when nothing matches or it is not rendered.
 export async function box(page, selector) {
@@ -172,7 +196,7 @@ export async function startWorkout(page, { run: go = true } = {}) {
   await page.locator('[data-act="start"]').first().click();
   await player(page).waitFor();
   if (go) await page.locator('[data-act="pl-toggle"]').click();
-  await settle(page);
+  await demosQuiet(page);
   if (run.shotsDir && run.segShots) await shot(page, 'seg00');
 }
 
@@ -181,7 +205,7 @@ export async function skip(page) {
   const btn = page.locator('[data-act="pl-skip"]');
   if (!(await btn.count())) return false;
   await btn.click();
-  await settle(page);
+  await demosQuiet(page);
   if (run.shotsDir && run.segShots && (await player(page).count())) await shot(page, `seg${String(++run.n).padStart(2, '0')}`);
   return true;
 }
@@ -191,6 +215,7 @@ export async function skip(page) {
 export async function skipTo(page, want, max = 40) {
   const sel = { work: '.player.is-work', rest: '.player.is-rest', clip: '.player.is-work.has-demo' }[want];
   assert.ok(sel, `skipTo: unknown segment kind ${want}`);
+  await demosQuiet(page);
   for (let i = 0; i <= max; i++) {
     if (await page.locator(sel).count()) return true;
     if (!(await skip(page))) return false;
@@ -228,26 +253,45 @@ export async function openHowto(page, fromPlayer = false) {
 
 // ---------- one run of one check ----------
 
-function installRoutes(context, base, opts) {
-  const blocked = (opts.block || []).map((b) => (b instanceof RegExp ? b : new RegExp(String(b).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))));
-  const fixture = readFile(FIXTURE, 'utf8');
+const blockRes = (opts) => (opts.block || []).map((b) => (b instanceof RegExp ? b : new RegExp(String(b).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))));
+
+function installRoutes(context, base, opts, errors) {
+  const blocked = blockRes(opts);
   return context.route('**/*', async (route) => {
+    try {
+      await handle(route);
+    } catch (err) {
+      errors.push(`route handler: ${err.message}`);
+      await route.abort().catch(() => {});
+    }
+  });
+
+  async function handle(route) {
     const url = route.request().url();
     if (url.startsWith('data:') || url.startsWith('blob:')) return route.continue();
     if (blocked.some((re) => re.test(url))) return route.abort();
     if (opts.demos && url.startsWith(`${FAKE_ENDPOINT}/exercises/`)) {
-      return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: await fixture });
+      const d = run.demo; // this run's counters, even if the answer lands after the next run has begun
+      d.inflight++;
+      try {
+        if (opts.demoDelay) await new Promise((ok) => setTimeout(ok, opts.demoDelay));
+        await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: fixtureBody });
+        d.answered++;
+      } finally {
+        d.inflight--;
+      }
+      return undefined;
     }
     if (opts.demos && /\.mp4(\?|$)/.test(url)) return undefined; // never answered: the clip stays in its loading state
     if (!url.startsWith(base)) return route.abort(); // no other host is ever reached
     if (opts.demos && new URL(url).pathname === '/js/program.js') {
       const res = await route.fetch();
       const text = (await res.text()).replace(/demos:\s*\{\s*endpoint:\s*''\s*\}/, `demos: { endpoint: '${FAKE_ENDPOINT}' }`);
-      assert.ok(text.includes(FAKE_ENDPOINT), 'could not point demos.endpoint at the fake Worker: js/program.js changed shape');
+      if (!text.includes(FAKE_ENDPOINT)) throw new Error("could not point demos.endpoint at the fake Worker: js/program.js no longer contains `demos: { endpoint: '' }`");
       return route.fulfill({ response: res, body: text });
     }
     return route.continue();
-  });
+  }
 }
 
 async function runOne(browser, base, c, vp, routeName) {
@@ -256,18 +300,36 @@ async function runOne(browser, base, c, vp, routeName) {
   const context = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, deviceScaleFactor: 1 });
   const errors = [];
   try {
-    await installRoutes(context, base, c.opts);
+    run.demo = { inflight: 0, answered: 0 };
+    run.demoOn = !!c.opts.demos;
+    await installRoutes(context, base, c.opts, errors);
     if (state.storage) {
       // Only when empty, so a reload inside a check keeps the progress the app saved.
       await context.addInitScript(([k, v]) => { try { if (!localStorage.getItem(k)) localStorage.setItem(k, v); } catch { /* ignore */ } }, [KEY, JSON.stringify(state.storage)]);
     }
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
+    const blocked = blockRes(c.opts);
     page.on('pageerror', (e) => errors.push(`page error: ${e.message}`));
-    await page.goto(`${base}/?debug&date=${state.date}#/${routeName || 'today'}`);
-    await page.waitForFunction(() => { const k = document.querySelector('main .kicker'); return !k || !/^Loading/.test(k.textContent); });
+    page.on('response', (r) => { if (r.status() >= 400 && r.url().startsWith(base)) errors.push(`${r.status()} for ${r.url()}`); });
+    page.on('requestfailed', (r) => {
+      const u = r.url();
+      if (u.startsWith(base) && !blocked.some((re) => re.test(u))) errors.push(`request failed: ${u} (${r.failure()?.errorText})`);
+    });
+    page.on('console', (m) => {
+      // A failed load also logs "Failed to load resource": the two handlers above already say which one.
+      if (m.type() === 'error' && !/^Failed to load resource/.test(m.text())) errors.push(`console error: ${m.text()}`);
+    });
+    try {
+      await page.goto(`${base}/?debug&date=${state.date}#/${routeName || 'today'}`);
+      // The app has drawn once when it marks the current tab (the static page has no aria-current).
+      await page.waitForSelector('[data-nav][aria-current="page"]', { state: 'attached' });
+    } catch (err) {
+      throw new Error(errors[0] || err.message); // the cause (a 404, a page error) beats "timed out"
+    }
     await page.evaluate(() => document.fonts && document.fonts.ready);
-    await settle(page);
+    if (!c.opts.demoDelay) await demosQuiet(page, 1500); // a check that delays the answers wants to see them pending
+    if (errors.length) throw new Error(errors[0]);
     run.label = [slug(c.name), slug(vp.name), routeName ? slug(routeName) : ''].filter(Boolean).join('__');
     run.n = 0;
     run.segShots = c.opts.shots === 'auto' && !c.opts.only; // per-segment pictures for player checks
@@ -288,7 +350,7 @@ async function runOne(browser, base, c, vp, routeName) {
 // Nothing may be wider than the screen on any page.
 const OVERFLOW_ROUTES = ['today', 'day/8', 'progress', 'settings', 'calendar'];
 async function noHOverflow(page) {
-  const o = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  const o = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - innerWidth)); // scrollbar-gutter makes scrollWidth smaller than innerWidth
   assert.equal(o, 0, `page is ${o}px wider than the viewport`);
 }
 check('no-h-overflow', { viewports: ['phone', 'short', 'desk'], state: 'busy', route: OVERFLOW_ROUTES }, noHOverflow);
@@ -349,16 +411,27 @@ check('stamp-clear-of-text', { viewports: ['phone', 'desk'], state: 'busy', rout
     assert.deepEqual(r.hits, [], `stamp overlaps text: ${r.hits.join(' ; ')}`);
   });
 
-// Every calendar tile ends inside the page wrapper.
-check('calendar-inside-wrap', { viewports: ['desk'], state: 'busy', route: 'calendar' },
+// Every calendar tile ends inside the page wrapper, and no phase heading spills out of its column.
+check('calendar-inside-wrap', { viewports: ['desk', [1024, 768]], state: 'busy', route: 'calendar' },
   async (page) => {
     const r = await page.evaluate(() => {
       const w = document.querySelector('main .wrap, .wrap').getBoundingClientRect().right;
       let max = 0;
       for (const t of document.querySelectorAll('.door-tile')) max = Math.max(max, t.getBoundingClientRect().right);
-      return { w, max };
+      const heads = [...document.querySelectorAll('.phase-head')];
+      const cut = heads.map((h) => h.querySelector('h2')).filter((h) => h.scrollWidth > h.clientWidth + 1).map((h) => `${h.textContent.trim()} (${h.scrollWidth} > ${h.clientWidth})`);
+      const spill = [];
+      heads.forEach((h, i) => {
+        const hr = h.getBoundingClientRect();
+        for (const el of h.children) if (el.getBoundingClientRect().right > hr.right + 1) spill.push(`${el.textContent.trim()} ends past its column`);
+        const next = heads[i + 1];
+        if (next && next.getBoundingClientRect().top < hr.bottom && h.querySelector('h2').getBoundingClientRect().right > next.getBoundingClientRect().left) spill.push(`${h.textContent.trim()} runs into the next column`);
+      });
+      return { w, max, cut, spill };
     });
     assert.ok(r.max <= r.w + 1, `a tile ends at ${r.max}px, the wrapper at ${r.w}px`);
+    assert.deepEqual(r.cut, [], `phase heading cut off: ${r.cut.join(' ; ')}`);
+    assert.deepEqual(r.spill, [], `phase heading overlaps: ${r.spill.join(' ; ')}`);
   });
 
 // Pausing a work segment does not take the clip's room.
@@ -376,6 +449,42 @@ check('pause-keeps-clip', { viewports: ['short'], state: 'busy', demos: true },
     const cueGrew = Math.max(0, ((await box(page, '.pl-cuebox'))?.h ?? 0) - cueBefore);
     assert.ok(after.h >= before.h - cueGrew - 1, `Pause shrank the clip from ${Math.round(before.h)}px to ${Math.round(after.h)}px (cue grew ${Math.round(cueGrew)}px)`);
     assert.equal(await page.locator('[data-player].no-room').count(), 0, 'player got no-room after Pause');
+  });
+
+// The PAUSED stamp sits on the timer, in front of it, at every size.
+check('paused-stamp-on-timer', { viewports: ['phone', 'short', 'desk'], state: 'busy', demos: true },
+  async (page) => {
+    await startWorkout(page);
+    assert.ok(await skipTo(page, 'work'), 'no work segment reached');
+    await pause(page);
+    const stamp = await box(page, '.pl-paused');
+    const timer = await box(page, '[data-timer]');
+    assert.ok(stamp && timer, 'no PAUSED stamp or timer');
+    assert.ok(hit(stamp, timer), `stamp ${JSON.stringify(stamp)} does not touch the timer ${JSON.stringify(timer)}`);
+    const top = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.className, [stamp.x + stamp.w / 2, stamp.y + stamp.h / 2]);
+    assert.equal(top, 'pl-paused', `the element at the stamp's centre is ${top}, not the stamp`);
+  });
+
+// Opening How to while the clip is still loading, then the data arriving, must not throw focus away.
+check('howto-keeps-focus', { viewports: ['desk'], state: 'busy', demos: true, demoDelay: 1200, route: 'today' },
+  async (page) => {
+    await page.locator('[data-act="howto"]').first().click();
+    await page.locator('dialog.howto[open] #howto-title').waitFor();
+    assert.equal(await page.locator('dialog.howto[open] video').count(), 0, 'data arrived before the check could start');
+    const focusable = await page.evaluate(() => document.querySelectorAll('dialog.howto a[href], dialog.howto button, dialog.howto [tabindex]:not([tabindex="-1"])').length);
+    if (focusable > 1) await page.keyboard.press('Tab'); // off Close, onto the next control
+    const scrollBefore = await page.evaluate(() => scrollY);
+    const where = () => page.evaluate(() => ({ inside: !!document.activeElement?.closest('dialog.howto'), close: !!document.activeElement?.matches('[data-howto-close]') }));
+    const before = await where();
+    assert.ok(before.inside, 'focus was not in the sheet before the data arrived');
+    if (focusable > 1) assert.ok(!before.close, 'could not move focus off Close');
+    await page.locator('dialog.howto[open] video').first().waitFor({ state: 'attached' });
+    await settle(page);
+    const after = await where();
+    assert.ok(after.inside, 'focus left the sheet when the data arrived');
+    if (focusable > 1) assert.ok(!after.close, 'focus was thrown back to Close when the data arrived');
+    assert.equal(await page.evaluate(() => scrollY), scrollBefore, 'the page scrolled when the data arrived');
+    // With only Close to focus while loading, "stays inside" and "does not scroll" is all there is to prove.
   });
 
 // Wheeling over the How to backdrop does not scroll the page behind it.
@@ -485,6 +594,12 @@ async function main() {
   if (only) for (const n of only) if (!names.has(n)) die(`no check named ${n}. Checks: ${[...names].join(', ')}`);
   const selected = checks.filter((c) => (only ? only.includes(c.name) : !c.opts.only || shotsDir));
   if (shotsDir) { await mkdir(shotsDir, { recursive: true }); run.shotsDir = shotsDir; }
+
+  try {
+    fixtureBody = await readFile(FIXTURE, 'utf8');
+  } catch {
+    die(`cannot read the demos fixture ${FIXTURE}`);
+  }
 
   let browser;
   let served;

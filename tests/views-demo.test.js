@@ -118,7 +118,7 @@ test('paused: no autoplay; still mode: first frame, metadata only, a play button
 
 test('demoBand escapes what it is given', () => {
   const seg = { kind: 'work', name: '<b>x</b>', demo: 'X"Y', ref: 'ex:a"b' };
-  const html = demoBand({ get: () => ({ video: { url: 'https://cdn.exerciseapi.dev/v1/a"b.mp4', aspectRatio: '16:9' } }), bad: new Set(), still: false }, seg, { rest: false, status: 'running' }).html;
+  const html = demoBand({ get: () => ({ video: { url: 'https://cdn.exerciseapi.dev/v1/a"b.mp4', aspectRatio: '16:9' } }), bad: new Set(), still: false }, seg, { status: 'running' }).html;
   assert.doesNotMatch(html, /a"b|X"Y|<b>/);
 });
 

@@ -186,7 +186,7 @@ export function player(ctx) {
   // a segment change; app.js toggles it, so it is not a [data-part].
   // Exercise demos (only when ctx.demos is set): the current move's clip at work, the next
   // move's at rest. data-key lets app.js keep the same <video> while the clip stays the same.
-  const band = ctx.demos ? demoBand(ctx.demos, isRest ? next : seg, { rest: isRest, status }) : null;
+  const band = ctx.demos ? demoBand(ctx.demos, isRest ? next : seg, { status }) : null;
   const demoPart = band ? `<div class="pl-demo" data-part="demo" data-key="${band.key}">${band.html}</div>
     ` : '';
   const cls = ['player', isRest ? 'is-rest' : 'is-work', `is-${status}`, ui.confirmQuit ? 'is-confirm' : '', band && band.has ? 'has-demo' : ''].filter(Boolean).join(' ');

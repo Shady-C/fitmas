@@ -215,10 +215,20 @@ function drawHowto() {
   if (html === howto.html) return; // nothing new: keep the playing clip, scroll and focus
   howto.html = html;
   const scroll = dialog.firstElementChild ? dialog.firstElementChild.scrollTop : 0;
-  const hadFocus = dialog.contains(document.activeElement);
+  // Decide where focus goes BEFORE the old content is thrown away: if it was inside the sheet, put it
+  // back on the equivalent control (same position among the focusable ones, else Close).
+  const focusables = () => [...dialog.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),video[controls],[tabindex]:not([tabindex="-1"])')];
+  const active = document.activeElement;
+  const inside = dialog.contains(active);
+  const wasClose = inside && active.matches('[data-howto-close]');
+  const index = inside ? focusables().indexOf(active) : -1;
   dialog.innerHTML = html;
   dialog.firstElementChild.scrollTop = scroll;
-  if ((hadFocus || dialog.open) && !dialog.contains(document.activeElement)) dialog.querySelector('[data-howto-close]')?.focus({ preventScroll: true });
+  if (inside || dialog.open) {
+    const close = dialog.querySelector('[data-howto-close]');
+    const target = inside && !wasClose && index >= 0 ? focusables()[index] || close : close;
+    target?.focus({ preventScroll: true });
+  }
 }
 
 // Opening it from the player pauses the workout; closing leaves the player paused.
