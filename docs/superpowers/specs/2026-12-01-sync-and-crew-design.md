@@ -1,6 +1,6 @@
 # Sync and Crew — design
 
-Date: 2026-12-01 · Status: draft for owner review
+Date: 2026-12-01 · Status: approved by the owner (builder's calls included)
 
 ## Intent
 
@@ -37,6 +37,8 @@ streak sitting next to yours, and a friend able to poke you, pull harder than ba
 ## Non-goals
 
 - Groups, shared start dates, group leaderboards (possible later, on top of friends).
+- "Run with a friend" (starting a run on a friend's Day 1 with their workouts): discussed
+  and deferred by the owner.
 - Chat, comments, reactions beyond nudges.
 - Push notifications (nudges and reminders are in-app only for now).
 - Profile photos (initials only), public profiles, global leaderboards, friend search by name.
