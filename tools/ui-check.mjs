@@ -286,25 +286,26 @@ async function runOne(browser, base, c, vp, routeName) {
 // Everything below is what later tasks extend. Keep each check small and name it for what it guards.
 
 // Nothing may be wider than the screen on any page.
-check('no-h-overflow', { viewports: ['phone', 'short', 'desk'], state: 'busy', route: ['today', 'day/8', 'progress', 'settings', 'calendar'] },
-  async (page) => {
-    const o = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-    assert.equal(o, 0, `page is ${o}px wider than the viewport`);
-  });
+const OVERFLOW_ROUTES = ['today', 'day/8', 'progress', 'settings', 'calendar'];
+async function noHOverflow(page) {
+  const o = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  assert.equal(o, 0, `page is ${o}px wider than the viewport`);
+}
+check('no-h-overflow', { viewports: ['phone', 'short', 'desk'], state: 'busy', route: OVERFLOW_ROUTES }, noHOverflow);
 
 // The player is one screen: the page never scrolls and neither does the player, on every segment.
-check('player-no-scroll', { viewports: ['phone', 'short', 'desk'], state: 'busy', demos: true },
-  async (page) => {
-    await startWorkout(page);
-    for (let i = 0; i < 6; i++) {
-      const d = await page.evaluate(() => {
-        const p = document.querySelector('[data-player]');
-        return [document.documentElement.scrollHeight - innerHeight, p.scrollHeight - p.clientHeight];
-      });
-      assert.deepEqual(d, [0, 0], `segment ${i}: [page overflow, player overflow] is ${JSON.stringify(d)}`);
-      await skip(page);
-    }
-  });
+async function playerNoScroll(page) {
+  await startWorkout(page);
+  for (let i = 0; i < 6; i++) {
+    const d = await page.evaluate(() => {
+      const p = document.querySelector('[data-player]');
+      return [document.documentElement.scrollHeight - innerHeight, p.scrollHeight - p.clientHeight];
+    });
+    assert.deepEqual(d, [0, 0], `segment ${i}: [page overflow, player overflow] is ${JSON.stringify(d)}`);
+    await skip(page);
+  }
+}
+check('player-no-scroll', { viewports: ['phone', 'short', 'desk'], state: 'busy', demos: true }, playerNoScroll);
 
 // ---------- Task 2: visible bugs ----------
 
@@ -386,6 +387,51 @@ check('dialog-locks-scroll', { viewports: ['desk'], state: 'busy', demos: true, 
     await page.mouse.wheel(0, 600);
     await settle(page);
     assert.equal(await page.evaluate(() => scrollY), 0, 'page scrolled behind the dialog');
+  });
+
+// ---------- Task 3: display font and type scale ----------
+
+// No rendered text is smaller than 11px: every element with its own visible text, on every page,
+// in the player (work and rest) and in the open How to sheet.
+async function smallText(page, where) {
+  const small = await page.evaluate(() => {
+    const out = [];
+    for (const el of document.querySelectorAll('body *')) {
+      if (!el.checkVisibility || !el.checkVisibility({ visibilityProperty: true })) continue;
+      if (el.closest('.sr-only')) continue;
+      if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+      const fs = parseFloat(getComputedStyle(el).fontSize);
+      if (fs < 11) out.push(`${el.tagName.toLowerCase()}.${String(el.className).trim().replace(/\s+/g, '.')} ${fs}px "${el.textContent.trim().slice(0, 20)}"`);
+    }
+    return out;
+  });
+  assert.deepEqual(small, [], `${where}: text under 11px: ${small.slice(0, 5).join(' ; ')}`);
+}
+check('min-font-11', { viewports: ['phone'], state: 'busy', demos: true, route: ['today', 'calendar', 'day/8', 'day/9', 'day/20', 'progress', 'settings'] },
+  async (page, vp) => {
+    await smallText(page, vp.route);
+    if (vp.route !== 'today') return;
+    await openHowto(page, false);
+    await smallText(page, 'How to (run sheet)');
+    await page.keyboard.press('Escape');
+    await startWorkout(page);
+    await smallText(page, 'player, first segment');
+    assert.ok(await skipTo(page, 'clip'), 'no clip segment reached');
+    await smallText(page, 'player, work with clip');
+    assert.ok(await skipTo(page, 'rest'), 'no rest segment reached');
+    await smallText(page, 'player, rest');
+    await pause(page);
+    await smallText(page, 'player, paused');
+  });
+
+// With the display font blocked (offline first visit, slow network), the wider fallback face
+// must not push anything off the side or make the player scroll.
+check('font-blocked', { viewports: ['phone', 'short'], state: 'busy', demos: true, block: [/\.woff2(\?|$)/], route: OVERFLOW_ROUTES },
+  async (page, vp) => {
+    const barlow = await page.evaluate(() => [...document.fonts].some((f) => /Barlow/.test(f.family) && f.status === 'loaded'));
+    assert.ok(!barlow, 'Barlow Condensed loaded although .woff2 is blocked');
+    await noHOverflow(page);
+    if (vp.route === 'today') await playerNoScroll(page);
   });
 
 // ---------- SCREENSHOT PASS (only with --shots) ----------

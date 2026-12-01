@@ -11,7 +11,7 @@ const TOKEN_FALLBACK = {
   '--pine': '#123d32',
   '--cream': '#fff7e8',
   '--lime': '#d9f564',
-  '--display': 'Impact,Haettenschweiler,"Arial Narrow Bold","Roboto Condensed","HelveticaNeue-CondensedBlack","Helvetica Neue Condensed Black","AvenirNextCondensed-Heavy","Avenir Next Condensed","Franklin Gothic Demi Cond","Arial Narrow",sans-serif',
+  '--display': '"Barlow Condensed","Arial Narrow","Roboto Condensed",sans-serif',
 };
 
 function tokens(el) {
@@ -44,7 +44,7 @@ export async function drawStory(canvas, { day, phase, streak, streakLabel, rank,
   ctx.textBaseline = 'alphabetic';
   const letter = (s, y, size, color) => {
     ctx.fillStyle = color;
-    ctx.font = `italic 900 ${size}px ${t.display}`;
+    ctx.font = `italic 800 ${size}px ${t.display}`; // the bundled 800 italic face
     ctx.fillText(String(s).toUpperCase(), 85, y, W - 170);
   };
 

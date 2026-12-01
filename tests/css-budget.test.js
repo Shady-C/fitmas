@@ -1,0 +1,65 @@
+// Budgets for the stylesheets: the type scale, the bundled display font and (later) borders and radii.
+// The CSS is read as text; these tests guard against the system quietly drifting back to one-offs.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, statSync } from 'node:fs';
+
+// Every stylesheet the budgets scan. Later tasks append theirs (Task 5: css/ui.css).
+export const CSS = ['css/tokens.css', 'css/styles.css'];
+
+const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '');
+const read = (f) => strip(readFileSync(f, 'utf8'));
+const tokens = read('css/tokens.css');
+
+// Every declaration of `prop` (not custom properties, not longer names such as `font-size-adjust`),
+// as { file, value } with the value trimmed and `!important` dropped.
+export function declarations(prop) {
+  const re = new RegExp(`(?<![-\\w])${prop}\\s*:\\s*([^;}]+)`, 'g');
+  const out = [];
+  for (const file of CSS) {
+    for (const m of read(file).matchAll(re)) out.push({ file, value: m[1].replace(/!important/, '').trim() });
+  }
+  return out;
+}
+
+// Split on whitespace that is not inside parentheses.
+function words(value) {
+  const out = [];
+  let depth = 0;
+  let cur = '';
+  for (const ch of value) {
+    if (ch === '(') depth++;
+    if (ch === ')') depth--;
+    if (/\s/.test(ch) && depth === 0) { if (cur) out.push(cur); cur = ''; } else cur += ch;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+// The size part of every `font:` shorthand, as { file, value }. `font:inherit` and friends have none.
+export function fontShorthandSizes() {
+  const KEYWORD = /^(normal|italic|oblique|bold|bolder|lighter|small-caps|\d{3})$/;
+  const out = [];
+  for (const d of declarations('font')) {
+    if (/^(inherit|initial|unset|revert)$/.test(d.value)) continue;
+    const size = words(d.value).find((w) => !KEYWORD.test(w));
+    if (size) out.push({ file: d.file, value: size.split('/')[0] });
+  }
+  return out;
+}
+
+test('display font is bundled and Impact is gone', () => {
+  assert.doesNotMatch(tokens, /Impact|Haettenschweiler/);
+  assert.equal((tokens.match(/@font-face/g) || []).length, 2);
+  for (const f of ['barlow-condensed-800-italic.woff2', 'barlow-condensed-700.woff2']) assert.ok(statSync(`assets/fonts/${f}`).size < 30000);
+});
+
+test('font sizes come from the scale', () => {
+  const raw = [...declarations('font-size'), ...fontShorthandSizes()].filter((d) => !/var\(--t-/.test(d.value));
+  assert.ok(raw.length <= 8, raw.map((d) => d.value).join(' | ')); // fluid one-offs only (timer, ticket number, pagehead h1, cqi labels)
+  for (const d of raw) assert.match(d.value, /clamp|min\(|cqi|em$/);
+});
+
+test('letter-spacing uses at most three values', () => {
+  assert.ok(new Set(declarations('letter-spacing').map((d) => d.value)).size <= 3);
+});
