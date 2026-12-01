@@ -79,6 +79,7 @@ export function coachRow(program, state, now) {
 
 export function canNudge(row, nudgedToday) {
   if (!row || row.is_self || row.is_coach || !row.user_id) return false;
+  if (row.finished) return false; // nothing left to train
   if (row.today_status !== 'not_yet') return false;
   return !(nudgedToday && nudgedToday.has(row.user_id));
 }

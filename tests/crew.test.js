@@ -154,6 +154,7 @@ test('canNudge: only a friend who has not trained today and was not nudged', () 
   const f = { user_id: 'u2', display_name: 'Sam', today_status: 'not_yet', is_self: false };
   assert.equal(canNudge(f, new Set()), true);
   assert.equal(canNudge(f, new Set(['u2'])), false);
+  assert.equal(canNudge({ ...f, finished: true }, new Set()), false); // board decays a finished 'done' to not_yet
   assert.equal(canNudge({ ...f, is_self: true }, new Set()), false);
   assert.equal(canNudge({ ...f, user_id: null, is_coach: true }, new Set()), false);
   for (const st of ['done', 'in_progress', 'not_started']) assert.equal(canNudge({ ...f, today_status: st }, new Set()), false);
