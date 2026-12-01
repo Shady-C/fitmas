@@ -292,6 +292,10 @@ export const PROGRAM = {
         'Thirty doors. Zero excuses that stuck. Hell yes.',
         "It's done. Remember this next time you think you can't.",
       ],
+      overShort: [
+        "The month ended. Your excuses didn't. Run it again and open every damn door.",
+        "Time's up. Some doors stayed shut. Go again and finish what you started.",
+      ],
       makeup: [
         'Making up a missed day. Late, but not a quitter. Go.',
         'Late beats never. Get this damn door open.',
@@ -405,6 +409,10 @@ export const PROGRAM = {
         'Fitmas complete. You never folded. Proud of you.',
         'Thirty doors. Zero excuses that stuck. Yes.',
         "It's done. Remember this next time you think you can't.",
+      ],
+      overShort: [
+        'The month ended with doors still shut. Run it again and open every one.',
+        "Time's up. Go again and finish what you started.",
       ],
       makeup: [
         'Making up a missed day. Late, but not a quitter. Go.',

@@ -153,10 +153,9 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .missed-note b{color:var(--cranberry-deep)}
 .today .backup-note{margin-top:var(--space-8)}
 .progress .backup-note{margin-bottom:var(--space-6)}
-.nextdoor{display:block;text-decoration:none;background:var(--cream-deep);border-radius:var(--radius-card);padding:var(--space-5);position:relative}
+.nextdoor{display:block;text-decoration:none;background:var(--cream-deep);border-radius:var(--radius-card);padding:var(--space-5)}
 .nextdoor h3{color:var(--pine);margin:var(--space-1) 0}
 .nextdoor .btn{margin-top:var(--space-2)}
-a.nextdoor::after{content:"";position:absolute;right:var(--space-5);top:50%;width:.55rem;height:1.6rem;margin-top:-.8rem;background:var(--cranberry);border-radius:var(--radius-chip)}
 a.nextdoor:hover{background:var(--pine-tint)}
 
 /* run sheet */
@@ -197,7 +196,7 @@ a.nextdoor:hover{background:var(--pine-tint)}
 .legend li{display:inline-flex;align-items:center;gap:var(--space-2)}
 .key{width:1.1rem;height:1.1rem;border:var(--bw) solid var(--pine);border-radius:var(--radius-chip);background:var(--paper)}
 .key.is-done{background:var(--pine)}
-.key.is-late{border-color:var(--cranberry);background:var(--cranberry-tint)}
+.key.is-late{border-color:var(--pine);background:var(--pine-tint)}
 .key.is-missed{border-style:dashed;border-color:var(--muted);background:transparent}
 .key.is-today{background:var(--lime)}
 .key.is-locked{background:var(--cream-deep);border-color:var(--line)}
@@ -214,22 +213,21 @@ a.nextdoor:hover{background:var(--pine-tint)}
 .door-info .chip{align-self:flex-start;padding:0 var(--space-1);border-width:0;line-height:1.45}
 .door-tile.is-done{background:var(--pine);color:var(--cream)}
 .door-tile.is-done .chip{background:var(--lime);color:var(--pine)}
-.door-tile.is-late{border-color:var(--cranberry);color:var(--cranberry-deep);background:var(--cranberry-tint)}
+.door-tile.is-late{border-color:var(--pine);color:var(--pine);background:var(--pine-tint)} /* made up late: a pale pine wash, not an error */
 .door-tile.is-missed{border-style:dashed;border-color:var(--muted);background:transparent;color:var(--muted)}
-.door-tile.is-missed b{text-decoration:line-through;text-decoration-thickness:2px}
 .door-tile.is-today{background:var(--lime);border-width:var(--bw-strong)}
 .door-tile.is-locked{background:var(--cream-deep);border-width:var(--bw-hair);border-color:var(--line);color:var(--muted)}
-.door-tile.is-locked::after{content:"";position:absolute;right:var(--space-2);top:var(--space-2);width:.3rem;height:.9rem;margin-top:0;background:var(--cranberry);border-radius:var(--radius-chip)}
 .door-tile.is-locked .chip{background:var(--muted);color:var(--cream)}
 .door-tile.is-locked:focus-visible{outline:var(--focus-w) solid var(--focus);outline-offset:3px}
-.door-tile:hover{border-color:var(--cranberry)}
+@media (hover:hover) and (pointer:fine){.door-tile:hover{border-color:var(--cranberry)}}
 
 /* ---------- day view ---------- */
 .back{margin-bottom:var(--space-2)}
 .dayview h1{margin:var(--space-2) 0 var(--space-6);line-height:.92}
 .daystate{font-weight:800}
 .status-done{color:var(--pine)}
-.status-late,.status-missed{color:var(--cranberry-deep)}
+.status-late{color:var(--pine)}
+.status-missed{color:var(--cranberry-deep)}
 .daystate.status-today{background:var(--lime);color:var(--pine);padding:0 var(--space-1)}
 .shut{background:var(--cream-deep);border-radius:var(--radius-card);padding:var(--space-5)}
 .shut-date{font-size:var(--t-d1);text-transform:uppercase;color:var(--cranberry-deep);margin:var(--space-1) 0 var(--space-2)}
@@ -298,7 +296,7 @@ a.nextdoor:hover{background:var(--pine-tint)}
 .delta.down{color:var(--cranberry-deep)}
 .history{list-style:none;margin:0;padding:0;border-top:var(--bw-hair) solid var(--pine)}
 .history-day{font-size:var(--t-d2);color:var(--pine);min-width:2.6rem;text-align:left}
-.lrow.is-late .chip{color:var(--cranberry-deep)}
+.lrow.is-late .chip{background:var(--pine-tint);color:var(--pine)} /* same wash as the calendar's late tile; "On time" stays an outline */
 .history .lrow-lead{max-width:none;justify-content:flex-start;margin-right:var(--space-3)}
 @media (hover:hover) and (pointer:fine){.history .lrow:hover .lrow-title{text-decoration:underline}}
 .history-note{margin:0;padding-bottom:var(--space-1)}
@@ -527,6 +525,19 @@ html:has(dialog[open]){overflow:hidden}
 .award p{font-size:var(--t-small)}
 .award-rank{background:var(--lime);color:var(--pine)}
 .award-rank h3,.award-rank .badge-mark{color:var(--pine)}
+/* The award that leads the screen is the moment: its name is one step larger and it has more room. */
+.awards>.awardlist .award{padding:var(--space-5) var(--space-4)}
+.awards>.awardlist .award h3{font-size:var(--t-d1);line-height:1;text-wrap:balance;overflow-wrap:anywhere}
+/* "N more": a full-width 44px bar, a chevron drawn from two borders (no glyph), turned when open. */
+.awards-more{margin-top:var(--space-2)}
+.awards-more summary{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);min-height:var(--tap);padding:0 var(--space-4);border:var(--bw) solid var(--pine);border-radius:var(--radius);background:var(--paper);color:var(--pine);font-weight:800;list-style:none;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.awards-more summary::-webkit-details-marker{display:none}
+.awards-more summary::after{content:"";flex-shrink:0;width:.5rem;height:.5rem;border-right:var(--bw) solid currentColor;border-bottom:var(--bw) solid currentColor;transform:translateY(-.15rem) rotate(45deg)}
+.awards-more[open] summary::after{transform:translateY(.15rem) rotate(-135deg)}
+.awards-more summary:focus-visible{outline-offset:calc(-1 * var(--focus-w) - var(--bw))}
+.awards-more summary:active{background:var(--pine-tint)}
+.awards-more .awardlist{margin-top:var(--space-2)}
+@media (hover:hover) and (pointer:fine){.awards-more summary:hover{background:var(--pine-tint)}}
 textarea{font:inherit;color:var(--ink);width:100%;min-height:7rem;border:var(--bw) solid var(--pine);border-radius:var(--radius);background:var(--paper);padding:var(--space-3);resize:vertical}
 .form-status{font-weight:700;color:var(--pine)}
 .bench-form{display:grid;gap:var(--space-4)}

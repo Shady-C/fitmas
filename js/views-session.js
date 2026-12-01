@@ -217,12 +217,15 @@ const SLOT_LABEL = (ctx, key, light) => {
   return light ? `Gentle cardio ${i === 0 ? 'A' : 'B'}` : `Interval ${i === 0 ? 'A' : 'B'}`;
 };
 
+// The first award leads the screen; any others wait in a closed "N more" so one earned thing reads as the moment.
 function awardsBlock(list) {
   if (!list.length) return '';
-  const items = list.map((a) => `<li class="award award-${a.kind}">
+  const item = (a) => `<li class="award award-${a.kind}">
       <span class="badge-mark" aria-hidden="true">${esc(a.mark)}</span>
-      <div><p class="award-kind">${a.kind === 'rank' ? 'New rank' : 'New badge'}</p><h3>${esc(a.name)}</h3><p>${esc(a.desc)}</p></div></li>`).join('');
-  return `<section class="awards" aria-labelledby="awards-h"><h2 class="section-title" id="awards-h">Just earned</h2><ul class="awardlist">${items}</ul></section>`;
+      <div><p class="award-kind">${a.kind === 'rank' ? 'New rank' : 'New badge'}</p><h3>${esc(a.name)}</h3><p>${esc(a.desc)}</p></div></li>`;
+  const rest = list.slice(1);
+  const more = rest.length ? `<details class="awards-more"><summary>${rest.length} more</summary><ul class="awardlist">${rest.map(item).join('')}</ul></details>` : '';
+  return `<section class="awards" aria-labelledby="awards-h"><h2 class="section-title" id="awards-h">Just earned</h2><ul class="awardlist">${item(list[0])}</ul>${more}</section>`;
 }
 
 function benchForm(ctx, n) {
@@ -258,7 +261,6 @@ export function done(ctx) {
   const title = rec.late ? `Day ${n}, made up.` : `Day ${n}. Done.`;
   const line = last && allDone(ctx) ? ctx.coach('finale', vars, 'done')
     : rec.late ? ctx.coach('makeup', vars, 'done') : ctx.coach('done', vars, 'done');
-  const extra = !rec.late && n === ctx.dayN && cur >= 3 ? coachLine(ctx.coach('streak', vars, 'done'), 'coach-compact') : '';
   const fresh = ctx.ui && ctx.ui.fresh && ctx.ui.fresh.day === n ? ctx.ui.fresh.list : freshAwards(p, ctx.state, ctx.now);
   const swapKeys = Object.keys(rec.swaps || {});
   const swaps = swapKeys.length
@@ -270,14 +272,13 @@ export function done(ctx) {
     <p class="kicker">${esc(shortDate(dateOf(ctx, n)))} · ${esc(dp.light ? 'Light day' : dp.phase)} · ${rec.late ? 'Made up late' : 'On time'}</p>
     <h1>${title}</h1>
     ${coachLine(line)}
+    ${awardsBlock(fresh)}
     <dl class="bigstats recap-stats">
       <div><dt>Day</dt><dd>${n}<small>/${total(ctx)}</small></dd></div>
       <div><dt>Streak</dt><dd>${cur}<small> ${cur === 1 ? 'day' : 'days'}</small></dd></div>
       <div><dt>Minutes</dt><dd>${t.minutes}<small>/${t.goal}</small></dd></div>
       <div><dt>Rank</dt><dd class="recap-rank">${esc(rankLabel(ctx))}</dd></div>
     </dl>
-    ${extra}
-    ${awardsBlock(fresh)}
     <dl class="facts"><div class="facts-wide"><dt>Swaps used</dt><dd>${esc(swaps)}</dd></div></dl>
     <section class="notes" aria-labelledby="notes-h"><h2 class="section-title" id="notes-h">Notes</h2>
       <form data-form="notes" data-day="${n}" class="stack">

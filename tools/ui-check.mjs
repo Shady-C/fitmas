@@ -98,6 +98,13 @@ const STATES = {
     date: '2026-12-10',
     storage: { version: 1, seed: 20261201, days: Object.fromEntries(Array.from({ length: 8 }, (_, i) => [i + 1, record(i + 1)])) },
   },
+  // 'award-one': Day 1 just finished, so the done screen has exactly one award ("First door").
+  'award-one': { date: '2026-12-01', storage: { version: 1, seed: 20261201, days: { 1: record(1) } } },
+  // 'rank-long': Days 1-25 done on 25 Dec: the rank cell reads "Performance", the longest rank name before the last.
+  'rank-long': {
+    date: '2026-12-25',
+    storage: { version: 1, seed: 20261201, days: Object.fromEntries(Array.from({ length: 25 }, (_, i) => [i + 1, record(i + 1)])), badgesSeen: [] },
+  },
   // 'before': the day before Day 1. 'over': after Day 30, with Days 1-11 done.
   before: { date: '2026-11-28', storage: null },
   over: {
@@ -482,28 +489,17 @@ check('stamp-clear-of-text', { viewports: ['phone', 'desk'], state: 'busy', rout
     assert.deepEqual(r.hits, [], `stamp overlaps text: ${r.hits.join(' ; ')}`);
   });
 
-// Phone calendar: no door's date or state text wraps, and the chip clears the locked tile's handle
-// (the ::after bar: right = --space-2, width .3rem, pinned to the top).
+// Phone calendar: no door's date, state or tag text wraps inside its tile.
 check('doors-no-wrap', { viewports: ['phone', [320, 568]], state: ['busy', 'fresh'], route: 'calendar' },
   async (page) => {
     const r = await page.evaluate(() => {
       const bad = [];
       for (const t of document.querySelectorAll('.door-tile')) {
-        const tr = t.getBoundingClientRect();
         for (const el of t.querySelectorAll('b, small, .chip')) {
           const cs = getComputedStyle(el);
           const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2;
           const h = el.getBoundingClientRect().height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
           if (h > lh * 1.6) bad.push(`${t.getAttribute('aria-label')}: "${el.textContent.trim()}" wraps (${Math.round(h)}px > ${Math.round(lh * 1.6)}px)`);
-        }
-        const chip = t.querySelector('.chip');
-        if (chip && t.classList.contains('is-locked')) {
-          const h = getComputedStyle(t, '::after');
-          const hl = tr.right - parseFloat(h.right) - parseFloat(h.width);
-          const ht = tr.top + parseFloat(h.top);
-          const c = chip.getBoundingClientRect();
-          const hit = c.right > hl && c.left < hl + parseFloat(h.width) && c.bottom > ht && c.top < ht + parseFloat(h.height);
-          if (hit) bad.push(`${t.getAttribute('aria-label')}: chip overlaps the handle`);
         }
       }
       return bad;
@@ -846,6 +842,104 @@ check('tabbar-hidden-in-player', { viewports: ['phone', 'short'], state: 'busy',
     await startWorkout(page);
     assert.equal(await box(page, '.top nav'), null, 'the tab bar is visible in the player');
     assert.equal(await page.evaluate(() => getComputedStyle(document.body).paddingBottom), '0px', 'the body still reserves room for the bar');
+  });
+
+// ---------- Task 10: Done, Over and Calendar states ----------
+
+// Done with several awards: coach line, ONE award, "N more" (a 44px bar with a drawn chevron and a ring on its surface),
+// the stats grid, notes; nothing is wider than the screen and the rank cell holds its text.
+check('done-order-and-more', { viewports: ['phone', [320, 568], 'desk'], state: 'busy', route: 'done/13', shots: 'own' },
+  async (page) => {
+    const r = await page.evaluate(() => {
+      const top = (sel) => document.querySelector(sel)?.getBoundingClientRect().top ?? null;
+      const sum = document.querySelector('.awards-more summary');
+      const sb = sum.getBoundingClientRect();
+      return {
+        coach: top('.coach'), award: top('.award'), more: top('.awards-more'), stats: top('.recap-stats'), notes: top('.notes'),
+        coaches: document.querySelectorAll('.coach').length, awards: document.querySelectorAll('.award').length,
+        shown: [...document.querySelectorAll('.award')].filter((a) => a.checkVisibility()).length,
+        w: sb.width, h: sb.height, label: sum.textContent.trim(), open: sum.parentElement.open,
+        chevron: getComputedStyle(sum, '::after').content, marker: getComputedStyle(sum).listStyleType,
+      };
+    });
+    assert.equal(r.coaches, 1, `the done screen shows ${r.coaches} coach blocks`);
+    assert.ok(r.coach < r.award && r.award < r.more && r.more < r.stats && r.stats < r.notes, `order: ${JSON.stringify(r)}`);
+    assert.equal(r.shown, 1, 'only the first award shows while "more" is closed');
+    assert.match(r.label, /^\d+ more$/);
+    assert.ok(r.h >= 44 && r.w >= 44, `the summary is ${r.w}x${r.h}`);
+    assert.notEqual(r.chevron, 'none', 'no chevron on the summary');
+    assert.equal(r.marker, 'none', 'the native marker is still showing next to the drawn chevron');
+    await shot(page, 'closed');
+    // Keyboard: focus lands on the summary with a ring drawn on its own surface (a negative offset), Space opens it.
+    await page.locator('.awards-more summary').focus();
+    await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab');
+    const ring = await page.evaluate(() => { const a = document.activeElement; return { on: a.matches('summary:focus-visible'), off: parseFloat(getComputedStyle(a).outlineOffset), w: parseFloat(getComputedStyle(a).outlineWidth) }; });
+    assert.ok(ring.on && ring.w >= 3 && ring.off < 0, `focus ring on the summary: ${JSON.stringify(ring)}`);
+    await page.keyboard.press('Space');
+    assert.ok(await page.evaluate(() => document.querySelector('.awards-more').open), 'Space did not open "more"');
+    await settle(page);
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('.award')].filter((a) => a.checkVisibility()).length), r.awards, 'not every award shows when open');
+    await noHOverflow(page);
+    await shot(page, 'open');
+  });
+
+// One award: no "more" at all.
+check('done-one-award', { viewports: ['phone', [320, 568], 'desk'], state: 'award-one', route: 'done/1', shots: 'own' },
+  async (page) => {
+    assert.equal(await page.locator('.award').count(), 1);
+    assert.equal(await page.locator('details').count(), 0, 'a single award has no "more"');
+    await noHOverflow(page);
+    await shot(page, 'one');
+  });
+
+// The Rank cell fits its cell (no clipped or overflowing text) with the real rank names, short and long.
+check('done-rank-cell-fits', { viewports: ['phone', [320, 568], 'desk'], state: ['award-one', 'rank-long'], route: 'done/1' },
+  async (page, vp) => {
+    if (vp.state === 'rank-long') await page.evaluate(() => { location.hash = '#/done/25'; });
+    await settle(page);
+    const r = await page.evaluate(() => {
+      const dd = document.querySelector('.recap-rank');
+      const cell = dd.parentElement.getBoundingClientRect();
+      const rg = document.createRange(); rg.selectNodeContents(dd);
+      const t = rg.getBoundingClientRect(); const cs = getComputedStyle(dd.parentElement);
+      const lh = parseFloat(getComputedStyle(dd).lineHeight);
+      return { text: dd.textContent, tl: t.left, tr: t.right, cl: cell.left + parseFloat(cs.paddingLeft), cr: cell.right - parseFloat(cs.paddingRight), lines: Math.round(t.height / lh), sw: dd.scrollWidth, cw: dd.clientWidth };
+    });
+    assert.ok(r.tl >= r.cl - 0.5 && r.tr <= r.cr + 0.5 && r.sw <= r.cw, `"${r.text}" runs out of its cell: ${JSON.stringify(r)}`);
+    assert.ok(r.lines <= 2, `"${r.text}" takes ${r.lines} lines`);
+  });
+
+// Late days are not errors: a pale pine wash with a pine border (Done is solid pine, Today is lime with a strong border);
+// shut doors and the next-door card carry no handle; missed numbers are not struck through.
+check('calendar-late-not-error', { viewports: ['phone', 'desk'], state: 'busy', route: 'calendar', shots: 'own' },
+  async (page) => {
+    const r = await page.evaluate(() => {
+      const css = (el, p, pseudo) => getComputedStyle(el, pseudo).getPropertyValue(p);
+      const tile = (c) => document.querySelector(`.door-tile.is-${c}`);
+      const root = getComputedStyle(document.documentElement);
+      const tok = (n) => { const d = document.createElement('i'); d.style.color = `var(${n})`; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; };
+      const late = tile('late'), key = document.querySelector('.key.is-late');
+      return {
+        late: { bg: css(late, 'background-color'), bc: css(late, 'border-top-color'), c: css(late, 'color'), bw: css(late, 'border-top-width'), label: late.querySelector('small').textContent },
+        key: { bg: css(key, 'background-color'), bc: css(key, 'border-top-color') },
+        done: css(tile('done'), 'background-color'), today: { bg: css(tile('today'), 'background-color'), bw: css(tile('today'), 'border-top-width') },
+        lockedAfter: css(tile('locked'), 'content', '::after'), nextAfter: document.querySelector('a.nextdoor') ? css(document.querySelector('a.nextdoor'), 'content', '::after') : 'none',
+        missed: css(tile('missed').querySelector('b'), 'text-decoration-line'),
+        pine: tok('--pine'), tint: tok('--pine-tint'), bwv: parseFloat(root.getPropertyValue('--bw')),
+      };
+    });
+    assert.equal(r.late.bg, r.tint, 'late fill is not --pine-tint');
+    assert.equal(r.late.bc, r.pine, 'late border is not pine');
+    assert.equal(r.late.c, r.pine, 'late text is not pine');
+    assert.equal(parseFloat(r.late.bw), r.bwv, 'late border is not --bw');
+    assert.equal(r.late.label, 'Late');
+    assert.equal(r.key.bg, r.tint); assert.equal(r.key.bc, r.pine);
+    assert.notEqual(r.late.bg, r.done, 'late looks like done');
+    assert.notEqual(r.late.bg, r.today.bg, 'late looks like today');
+    assert.ok(['none', 'normal', ''].includes(r.lockedAfter), `the locked tile still has an ::after (${r.lockedAfter})`);
+    assert.ok(['none', 'normal', ''].includes(r.nextAfter), `the next-door card still has an ::after (${r.nextAfter})`);
+    assert.equal(r.missed, 'none', 'missed numbers are struck through');
+    await shot(page, 'calendar');
   });
 
 // ---------- Task 3: display font and type scale ----------

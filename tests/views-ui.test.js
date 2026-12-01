@@ -64,11 +64,12 @@ test('lrow wrap option adds lrow-wrap, default does not', () => {
   assert.match(lrow({ title: 'A', wrap: true, cls: 'x' }), /^<li class="lrow lrow-wrap x">/);
   assert.doesNotMatch(lrow({ title: 'A' }), /lrow-wrap/);
 });
-test('late history rows carry is-late and the chip is cranberry', async () => {
+test('late history rows carry is-late and the chip is a pine wash, not an error colour', async () => {
   const src = (await import('node:fs')).readFileSync(new URL('../js/views.js', import.meta.url), 'utf8');
   assert.match(src, /cls: `is-\$\{r\.late \? 'late' : 'done'\}`/);
   const css = (await import('node:fs')).readFileSync(new URL('../css/styles.css', import.meta.url), 'utf8');
-  assert.match(css, /\.lrow\.is-late \.chip\{[^}]*color:var\(--cranberry-deep\)/);
+  assert.match(css, /\.lrow\.is-late \.chip\{[^}]*background:var\(--pine-tint\);color:var\(--pine\)/);
+  assert.doesNotMatch(css, /\.lrow\.is-late \.chip\{[^}]*cranberry/);
 });
 test('sheet defaults the body and refuses a missing close hook or title id', () => {
   assert.match(sheet({ title: 't', titleId: 'i', closeAttr: 'data-x' }), /<div class="sheet-body"><\/div>/);

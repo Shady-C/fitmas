@@ -457,7 +457,7 @@ test('{left} counts the calendar days after the day shown, pluralised', () => {
   for (const l of lefts) assert.match(l, /\b1 day to go/);
 });
 
-test('finale only when every day is done; otherwise the plain done line', () => {
+test('finale only when every day is done; otherwise the over-short line', () => {
   const all = defaultState(P, 77);
   for (let n = 1; n <= 30; n++) all.days[n] = { completedAt: new Date(2026, 11, n, 9).toISOString(), late: false, swaps: {}, notes: '' };
   const some = defaultState(P, 77);
@@ -473,6 +473,51 @@ test('finale only when every day is done; otherwise the plain done line', () => 
   const after = (s) => views.today(views.makeCtx({ program: P, state: s, now: at('2027-01-02'), plan: buildPlan(P, 77) }));
   assert.ok(P.coach.savage.finale.some((l) => after(all).includes(views.esc(l))));
   assert.ok(!P.coach.savage.finale.some((l) => after(some).includes(views.esc(l))));
+  // Over with doors still shut: one of the overShort lines for the voice, and no "done" line.
+  for (const voice of ['savage', 'clean']) {
+    const s = { ...some, settings: { ...some.settings, voice } };
+    const html = after(s);
+    assert.ok(P.coach[voice].overShort.some((l) => html.includes(views.esc(l))), `${voice}: no overShort line`);
+    assert.ok(!P.coach[voice].done.some((l) => html.includes(views.esc(l.replace(/\{\w+\}/g, '')))), `${voice}: a done line on a challenge that ended short`);
+    const cal = views.calendar(views.makeCtx({ program: P, state: s, now: at('2027-01-02'), plan: buildPlan(P, 77) }));
+    assert.ok(P.coach[voice].overShort.some((l) => cal.includes(views.esc(l))), `${voice}: no overShort line on the calendar`);
+  }
+});
+
+test('the four overShort lines are the approved ones', () => {
+  assert.deepEqual(P.coach.savage.overShort, [
+    "The month ended. Your excuses didn't. Run it again and open every damn door.",
+    "Time's up. Some doors stayed shut. Go again and finish what you started.",
+  ]);
+  assert.deepEqual(P.coach.clean.overShort, [
+    'The month ended with doors still shut. Run it again and open every one.',
+    "Time's up. Go again and finish what you started.",
+  ]);
+});
+
+test('done: one coach line, one award then "N more", stats, notes, in that order', () => {
+  const state = busyState();
+  const fresh = freshAwards(P, state, at('2026-12-08'));
+  assert.ok(fresh.length >= 3, 'the busy state earns three or more awards');
+  const html = views.done(sessionCtx(state, '2026-12-08', '6'));
+  assert.equal((html.match(/class="coach/g) || []).length, 1, 'exactly one coach block');
+  const iCoach = html.indexOf('class="coach'), iAward = html.indexOf('class="award '), iStats = html.indexOf('recap-stats'), iNotes = html.indexOf('class="notes"');
+  assert.ok(iCoach > 0 && iCoach < iAward && iAward < iStats && iStats < iNotes, `order: coach ${iCoach}, award ${iAward}, stats ${iStats}, notes ${iNotes}`);
+  const iMore = html.indexOf('<details class="awards-more">');
+  assert.ok(iMore > iAward, 'the details follow the first award');
+  assert.equal((html.slice(0, iMore).match(/class="award /g) || []).length, 1, 'exactly one award before the details');
+  assert.match(html, new RegExp(`<summary>${fresh.length - 1} more</summary>`));
+  assert.equal((html.slice(iMore, html.indexOf('</details>', iMore)).match(/class="award /g) || []).length, fresh.length - 1);
+  assert.ok(!/data-slot/.test(html), 'no sync slot');
+  const one = views.done(sessionCtx(state, '2026-12-08', '6', { fresh: { day: 6, list: fresh.slice(0, 1) } }));
+  assert.doesNotMatch(one, /<details/, 'a single award has no "more"');
+  assert.equal((one.match(/class="award /g) || []).length, 1);
+});
+
+test('calendar: a late tile keeps the Late label and the is-late class', () => {
+  const html = views.calendar(sessionCtx(busyState(), '2026-12-08'));
+  assert.match(html, /<a class="door-tile is-late" href="#day\/3"[^>]*aria-label="Day 3, [^"]*: late"/);
+  assert.match(html, /<small>Late<\/small>/);
 });
 
 // ---------- forks ----------

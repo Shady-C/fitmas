@@ -383,12 +383,12 @@ function todayDone(ctx, n, st) {
     ${backupNote(ctx)}`, 'today');
 }
 
-// After the last day: the finale line only if every day was done, else the plain done line
-// for the last finished day (none if nothing was done).
+// After the last day: the finale line only if every day was done; with doors still shut, the
+// honest overShort line (not a "done" line, which would praise a day that was not finished).
+// Nothing at all if no day was done.
 function endLine(ctx, salt) {
   if (allDone(ctx)) return ctx.coach('finale', { day: total(ctx) }, salt);
-  const done = completedDays(ctx.program, ctx.state);
-  return done.length ? ctx.coach('done', { day: done[done.length - 1], streak: 0 }, salt) : '';
+  return completedDays(ctx.program, ctx.state).length ? ctx.coach('overShort', { day: total(ctx), streak: 0 }, salt) : '';
 }
 
 function over(ctx) {
