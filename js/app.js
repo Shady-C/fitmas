@@ -86,21 +86,24 @@ function keepLiveSession(prev, next) {
 
 // Re-read storage and merge it in. True if anything came in.
 function syncFromStorage() {
-  const owner = state.cloudOwner;
   const tab = { state, lastSync };
   const changed = syncTab(tab, PROGRAM, undefined, keepLiveSession);
+  adoptTab(tab);
+  return changed;
+}
+
+// Every syncTab/saveTab result comes through here. If another tab switched this device to
+// another account, this tab's copy was set aside (store.js): stop whatever still runs on it.
+function adoptTab(tab) {
   state = tab.state;
   lastSync = tab.lastSync;
-  // Another tab switched this device to another account (this tab's copy was set aside).
-  if (owner && state.cloudOwner && state.cloudOwner !== owner) leaveOldProgress();
-  return changed;
+  if (tab.switched) leaveOldProgress();
 }
 
 function persist({ replace = false, next = null } = {}) {
   const tab = { state, lastSync };
   const ok = saveTab(tab, PROGRAM, undefined, { replace, next, keep: keepLiveSession });
-  state = tab.state;
-  lastSync = tab.lastSync;
+  adoptTab(tab);
   if (!ok) toast('Could not save on this device. Export a backup from Settings.');
   cloudDirty();
 }
@@ -1078,16 +1081,14 @@ function applyCloudState(next, { mode = 'merge' } = {}) {
     leaveOldProgress();
     const tab = { state: next, lastSync };
     saveTab(tab, PROGRAM, undefined, { skipSync: true });
-    state = tab.state;
-    lastSync = tab.lastSync;
+    adoptTab(tab);
   } else {
     syncFromStorage();
     // Skipped if another tab switched this device to another account while the sync was out.
     if (!state.cloudOwner || state.cloudOwner === next.cloudOwner) {
       const tab = { state: keepLiveSession(state, mergeStates(state, next)), lastSync };
       saveTab(tab, PROGRAM, undefined, { skipSync: true });
-      state = tab.state;
-      lastSync = tab.lastSync;
+      adoptTab(tab);
     }
   }
   // A merged-in plan can end the paused workout: leave the player rather than show dead buttons.

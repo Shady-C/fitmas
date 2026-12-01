@@ -317,3 +317,30 @@ test('a tab holding another account\'s copy sets it aside and adopts storage', a
   assert.deepEqual(Object.keys(aside.days).sort(), ['1', '2', '3'], 'B\'s unsaved day joins the stash');
   assert.equal(aside.cloudOwner, 'u1');
 });
+
+test('syncTab and saveTab report an account switch so the app can stop the old workout', async () => {
+  const { syncTab, saveTab, readSetAside } = await import('../js/store.js');
+  const storage = mem();
+  const live = { day: 3, index: 2, remaining: 10, startedOn: '2026-12-03', practice: false };
+  const u1 = st({ seed: 1, cloudOwner: 'u1', updatedAt: T(3), days: { 1: rec(T(1)) }, session: live });
+  save(st({ seed: 9, cloudOwner: 'u2', updatedAt: T(4), days: { 7: rec(T(4)) } }), storage);
+  const keepCalls = [];
+  const keep = (prev, next) => { keepCalls.push(next.cloudOwner); return { ...next, session: prev.session }; };
+
+  const viaSync = { state: u1, lastSync: syncToken(u1) };
+  assert.equal(syncTab(viaSync, P, storage, keep), true);
+  assert.equal(viaSync.switched, true);
+  assert.equal(viaSync.state.session, null, 'the old account\'s workout is not carried over');
+
+  const viaSave = { state: { ...u1, days: { ...u1.days, 3: rec(T(5)) } }, lastSync: syncToken(u1) };
+  saveTab(viaSave, P, storage, { now: Date.parse(T(6)), keep });
+  assert.equal(viaSave.switched, true);
+  assert.equal(viaSave.state.cloudOwner, 'u2');
+  assert.deepEqual(Object.keys(peek(P, storage).days), ['7']);
+  assert.ok(readSetAside(P, 'u1', storage).days[3], 'the day finished in the old tab is kept aside');
+  assert.deepEqual(keepCalls, [], 'keep never moves a session across accounts');
+
+  const same = { state: peek(P, storage), lastSync: null };
+  syncTab(same, P, storage, keep);
+  assert.equal(same.switched, undefined);
+});

@@ -385,7 +385,8 @@ export function reconcile(mine, theirs, lastSync) {
 }
 
 // ---------- one tab's save cycle (app.js uses these; tests run two tabs on one storage) ----------
-// tab = { state, lastSync }. `keep(prev, next)` lets the app keep a running workout's session.
+// tab = { state, lastSync }; syncTab (and so saveTab) sets tab.switched when it adopted another
+// account's copy. `keep(prev, next)` lets the app keep a running workout's session.
 
 export function syncTab(tab, program, storage = defaultStorage(), keep = (prev, next) => next) {
   const theirs = peek(program, storage);
@@ -395,6 +396,7 @@ export function syncTab(tab, program, storage = defaultStorage(), keep = (prev, 
     setAside(program, tab.state, storage);
     tab.state = theirs;
     tab.lastSync = syncToken(theirs);
+    tab.switched = true; // the app must stop anything still running on the old copy
     return true;
   }
   const r = reconcile(tab.state, theirs, tab.lastSync);
