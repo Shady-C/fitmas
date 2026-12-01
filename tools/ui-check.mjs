@@ -1341,7 +1341,7 @@ check('today-room-for-crew', { viewports: ['phone'], state: ['fresh', 'busy-done
     }
   });
 
-// The meta line and notices: one line on a phone, never wider than the screen at 320; links keep 44px hit areas.
+// The meta line and notices: one line on a phone (the backup note is two rows: its reason, then its actions), never wider than the screen at 320; links keep 44px hit areas.
 check('today-meta-and-notes', { viewports: ['phone', [320, 568], 'desk'], state: ['fresh', 'busy', 'busy-done', 'missed'], route: 'today' },
   async (page, vp) => {
     const r = await page.evaluate(() => {
@@ -1361,7 +1361,27 @@ check('today-meta-and-notes', { viewports: ['phone', [320, 568], 'desk'], state:
     assert.ok(r.dots.every((d) => d === 'none'), 'the plain meta line has no dot');
     for (const l of r.links) assert.ok(l.h >= 44 && l.w >= 44, `${l.text}: link hit area ${l.w}x${l.h}`);
     for (const n of r.notes) assert.ok(n.sw <= n.cw + 1, `${n.cls} overflows`);
-    if (vp.w >= 390 && vp.w < 700 && vp.state !== 'fresh') for (const n of r.notes) assert.ok(n.h <= 56 + (n.cls.includes('backup') ? 0 : 0), `${n.cls} is ${n.h}px tall`);
+    if (vp.w >= 390 && vp.w < 700 && vp.state !== 'fresh') for (const n of r.notes) assert.ok(n.h <= (n.cls.includes('backup') ? 84 : 56), `${n.cls} is ${n.h}px tall`); // the backup note is two rows on a phone (text, then actions)
+  });
+
+// The Safety box in the How to sheet is a plain note box: heading above its text, body size.
+check('safety-box-stacked', { viewports: ['phone'], state: 'busy', demos: true, route: 'today', shots: 'own' },
+  async (page) => {
+    await openHowto(page, false);
+    await page.locator('dialog.howto[open] .howto-safety').scrollIntoViewIfNeeded();
+    await shot(page, 'safety');
+    const r = await page.evaluate(() => {
+      const box = document.querySelector('dialog.howto[open] .howto-safety');
+      if (!box) return null;
+      const h = box.querySelector('h3').getBoundingClientRect(); const p = box.querySelector('p');
+      const pb = p.getBoundingClientRect();
+      return { hBottom: h.bottom, pTop: pb.top, hLeft: h.left, pLeft: pb.left, size: getComputedStyle(p).fontSize, pad: getComputedStyle(box).paddingLeft };
+    });
+    assert.ok(r, 'the fixture has no Safety box');
+    assert.ok(r.hBottom <= r.pTop + 0.5, `heading bottom ${r.hBottom} is below paragraph top ${r.pTop}`);
+    assert.ok(Math.abs(r.hLeft - r.pLeft) <= 1, `heading left ${r.hLeft}, paragraph left ${r.pLeft}`);
+    assert.equal(r.size, '16px');
+    assert.equal(r.pad, '20px', 'normal card padding');
   });
 
 // Every Today state renders on a phone and on the desk without overflow or a rank of "Unranked".

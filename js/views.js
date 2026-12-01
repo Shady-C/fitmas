@@ -287,11 +287,11 @@ function resultFacts(ctx, n, { brief = false } = {}) {
   </dl>`;
 }
 
-// Quiet one-line reminder on Today and Progress once there is progress worth keeping (store.backupDue).
+// Quiet reminder on Today and Progress once there is progress worth keeping (store.backupDue): the reason, then two actions.
 function backupNote(ctx) {
   if (!backupDue(ctx.state, ctx.now)) return '';
   const n = Object.keys(ctx.state.days).length;
-  return `<div class="card card-note backup-note" role="note"><p title="${esc(`${plural(n, 'workout')} live only in this browser. Export a backup file so a cleared browser cannot take them.`)}">Back up ${plural(n, 'workout')}.</p>
+  return `<div class="card card-note card-note-row backup-note" role="note"><p>${plural(n, 'workout')} ${n === 1 ? 'lives' : 'live'} only in this browser.</p>
     <span class="note-actions"><button type="button" class="note-link" data-act="export">Export</button>
     <button type="button" class="note-link" data-act="backup-snooze">Not now</button></span></div>`;
 }
@@ -343,7 +343,7 @@ function todayOpen(ctx, n) {
   else if (cur >= 3) line = ctx.coach('streak');
   else line = ctx.coach('idle');
   const notice = yesterdayMissed
-    ? `<div class="card card-note missed-note"><p><b>Day ${n - 1} is missed.</b> It still counts. <a class="note-link" href="#day/${n - 1}">Make it up</a></p></div>` : '';
+    ? `<div class="card card-note card-note-row missed-note"><p><b>Day ${n - 1} is missed.</b> It counts if you <a class="note-link" href="#day/${n - 1}">make it up</a>.</p></div>` : '';
   return page(`<h1 class="sr-only">Today: Day ${n}</h1>
     <div class="split">
       <div class="split-aside stack">
@@ -354,9 +354,8 @@ function todayOpen(ctx, n) {
         ${notice}
         ${coachLine(line, 'coach-compact')}
       </div>
-      <div><h2 class="section-title">Run sheet</h2>${runSheet(ctx, n, 'swap')}</div>
-    </div>
-    ${backupNote(ctx)}`, 'today');
+      <div><h2 class="section-title">Run sheet</h2>${runSheet(ctx, n, 'swap')}${backupNote(ctx)}</div>
+    </div>`, 'today');
 }
 
 function todayDone(ctx, n, st) {
@@ -378,9 +377,8 @@ function todayDone(ctx, n, st) {
         ${resultFacts(ctx, n, { brief: true })}
         ${coachLine(line, 'coach-compact')}
       </div>
-      <div class="stack">${next}<h2 class="section-title">What you did</h2>${runSheet(ctx, n, 'record')}</div>
-    </div>
-    ${backupNote(ctx)}`, 'today');
+      <div class="stack">${next}<h2 class="section-title">What you did</h2>${runSheet(ctx, n, 'record')}${backupNote(ctx)}</div>
+    </div>`, 'today');
 }
 
 // After the last day: the finale line only if every day was done; with doors still shut, the

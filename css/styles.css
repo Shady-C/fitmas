@@ -151,8 +151,8 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .metalines>.is-plain{padding-left:calc(.5rem + var(--space-2))}
 .missed-note{background:var(--cranberry-tint)}
 .missed-note b{color:var(--cranberry-deep)}
-.today .backup-note{margin-top:var(--space-8)}
-.progress .backup-note{margin-bottom:var(--space-6)}
+.today .backup-note{margin-top:var(--space-6)}
+.progress .backup-note{max-width:34rem;margin-bottom:var(--space-6)} /* text and actions stay together on a wide screen */
 .nextdoor{display:block;text-decoration:none;background:var(--cream-deep);border-radius:var(--radius-card);padding:var(--space-5)}
 .nextdoor h3{color:var(--pine);margin:var(--space-1) 0}
 .nextdoor .btn{margin-top:var(--space-2)}

@@ -669,17 +669,32 @@ test('today: one meta line for streak, best and rank; the backup notice comes af
   const at_ = (s) => html.indexOf(s);
   assert.ok(at_('class="ticket') < at_('btn-start') && at_('btn-start') < at_('class="status') && at_('class="status') < at_('class="coach') && at_('class="coach') < at_('class="runsheet"'), 'order: ticket, Start, meta, coach, run sheet');
   assert.ok(at_('data-act="export"') > at_('class="runsheet"'), 'the backup notice follows the run sheet');
-  assert.match(html, /class="card card-note backup-note"/);
+  assert.match(html, /class="card card-note card-note-row backup-note"/);
+  assert.match(html, /<p>4 workouts live only in this browser\.<\/p>/, 'the reason is in the text, not a tooltip');
+  assert.doesNotMatch(html.match(/<div class="card card-note card-note-row backup-note"[\s\S]*?<\/div>/)[0], /title=/);
+  assert.ok(at_('backup-note') > at_('class="runsheet"'), 'after the run sheet, inside its column');
   assert.doesNotMatch(html, /backup-card/, 'the backup card is gone');
   assert.ok(at_('data-act="backup-snooze"') > 0, 'Not now keeps its hook');
   assert.match(html, /class="coach coach-compact"/);
+});
+
+test('backup note: reason in the text, both actions, no tooltip', () => {
+  for (const [count, text] of [[3, '3 workouts live only in this browser.'], [12, '12 workouts live only in this browser.']]) {
+    const state = defaultState(P, 20);
+    for (let n = 1; n <= count; n++) state.days[n] = finishedDay(n);
+    const html = views.today(views.makeCtx({ program: P, state, now: at('2026-12-20'), plan: buildPlan(P, 20) }));
+    assert.ok(html.includes(`<p>${text}</p>`), text);
+    assert.match(html, /data-act="export">Export</);
+    assert.match(html, /data-act="backup-snooze">Not now</);
+  }
 });
 
 test('today: the missed-day notice is one note with an inline Make it up link', () => {
   const state = defaultState(P, 5);
   for (let n = 1; n <= 3; n++) state.days[n] = finishedDay(n);
   const html = views.today(views.makeCtx({ program: P, state, now: at('2026-12-05'), plan: buildPlan(P, 5) }));
-  assert.match(html, /<div class="card card-note missed-note"><p><b>Day 4 is missed\.<\/b> It still counts\. <a class="note-link" href="#day\/4">Make it up<\/a><\/p><\/div>/);
+  assert.match(html, /<div class="card card-note card-note-row missed-note"><p><b>Day 4 is missed\.<\/b> It counts if you <a class="note-link" href="#day\/4">make it up<\/a>\.<\/p><\/div>/);
+  assert.doesNotMatch(html, /It still counts/);
   assert.doesNotMatch(html, /class="notice"/);
 });
 
