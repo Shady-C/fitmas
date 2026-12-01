@@ -82,3 +82,8 @@ test('lrow with a link makes the title the link, trusted slots stay raw', () => 
   assert.match(h, /<span class="lrow-lead"><b>01<\/b><\/span>/);
   assert.match(h, /<div class="lrow-note"><p>n<\/p><\/div><\/li>$/);
 });
+
+test('status has a neutral kind without a dot meaning; unknown kinds fall back to ok', () => {
+  assert.equal(status('Streak 4 · Best 4', 'plain'), '<p class="status is-plain">Streak 4 · Best 4</p>');
+  assert.equal(status('x', 'nope'), '<p class="status is-ok">x</p>');
+});

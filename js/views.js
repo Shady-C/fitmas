@@ -9,7 +9,7 @@ import {
   completedDays, countWord,
 } from './progress.js';
 import { backupDue } from './store.js';
-import { esc, chip, lrow } from './views-ui.js';
+import { esc, chip, lrow, status } from './views-ui.js';
 import { demoView } from './demos.js';
 
 // ---------- helpers ----------
@@ -71,9 +71,20 @@ export const isTest = (ctx, n) => ctx.program.benchmarkDays.includes(n);
 const doneCount = (ctx) => completedDays(ctx.program, ctx.state).length;
 export const allDone = (ctx) => doneCount(ctx) === total(ctx);
 
-export function rankTitle(ctx) {
+// The last rank earned, or null. Names and counts come from the program, never from fixed text.
+export function rankEarned(ctx) {
   const earned = ranks(ctx.program, ctx.state).filter((r) => r.earned);
-  return earned.length ? earned[earned.length - 1].name : 'Unranked';
+  return earned.length ? earned[earned.length - 1].name : null;
+}
+
+// What a screen says about rank: the earned rank, or progress to the first one not earned yet
+// ('Foundation 4/5'). Never 'Unranked'.
+export function rankLabel(ctx) {
+  const earned = rankEarned(ctx);
+  if (earned) return earned;
+  const all = ranks(ctx.program, ctx.state);
+  const next = all.find((r) => !r.earned) || all[0];
+  return next ? `${next.name} ${next.count}/${next.of}` : '';
 }
 
 // ---------- context ----------
@@ -149,13 +160,10 @@ function ticket(ctx, n, { stamp = '', title = 'h2', kicker = '' } = {}) {
   </article>`;
 }
 
-function statline(ctx) {
-  const s = streak(ctx.program, ctx.state, ctx.now);
-  return `<dl class="statline">
-    <div><dt>Streak</dt><dd>${s.current}</dd></div>
-    <div><dt>Best</dt><dd>${s.best}</dd></div>
-    <div><dt>Rank</dt><dd class="statline-rank">${esc(rankTitle(ctx))}</dd></div>
-  </dl>`;
+// One quiet line under the Start button. A neutral status: the dot means ok/wait/off, and none of those apply.
+function metaLine(ctx) {
+  const c = streak(ctx.program, ctx.state, ctx.now);
+  return status(`Streak ${c.current} · Best ${c.best} · ${rankLabel(ctx)}`, 'plain');
 }
 
 function blockSeconds(ctx, dp) {
@@ -251,7 +259,17 @@ function startButton(ctx, n, label = 'Start workout') {
     <span>${resume ? 'Resume workout' : esc(label)}</span><span class="btn-start-time" aria-hidden="true">${workoutClock(ctx, n)}</span></button>${confirm}`;
 }
 
-function resultFacts(ctx, n) {
+// One status line for a finished day: how it was done, when, and how many swaps.
+function resultLine(ctx, n) {
+  const r = ctx.state.days[n];
+  if (!r) return '';
+  const swapped = Object.keys(r.swaps || {}).length;
+  const when = finishedAt(r.completedAt);
+  return status([r.late ? 'Made up late' : 'On time', when ? `Finished ${when}` : '', swapped ? plural(swapped, 'swap') : 'No swaps'].filter(Boolean).join(' · '), r.late ? 'wait' : 'ok');
+}
+
+// brief: only what the one-line result does not carry (notes and test results).
+function resultFacts(ctx, n, { brief = false } = {}) {
   const r = ctx.state.days[n];
   if (!r) return '';
   const swapped = Object.keys(r.swaps || {}).length;
@@ -259,24 +277,23 @@ function resultFacts(ctx, n) {
   const bench = ctx.state.benchmarks[n];
   const benchRows = bench ? ctx.program.benchmarks.filter((b) => typeof bench[b.id] === 'number')
     .map((b) => `<div><dt>${esc(b.name)}</dt><dd>${bench[b.id]} ${esc(b.unit)}</dd></div>`).join('') : '';
+  if (brief && !r.notes && !benchRows) return '';
   return `<dl class="facts">
-    <div><dt>Status</dt><dd>${r.late ? 'Made up late' : 'On time'}</dd></div>
+    ${brief ? '' : `<div><dt>Status</dt><dd>${r.late ? 'Made up late' : 'On time'}</dd></div>
     ${when ? `<div><dt>Finished</dt><dd>${when}</dd></div>` : ''}
-    <div><dt>Swaps</dt><dd>${swapped ? plural(swapped, 'swap') : 'None'}</dd></div>
+    <div><dt>Swaps</dt><dd>${swapped ? plural(swapped, 'swap') : 'None'}</dd></div>`}
     ${r.notes ? `<div class="facts-wide"><dt>Notes</dt><dd>${esc(r.notes)}</dd></div>` : ''}
     ${benchRows}
   </dl>`;
 }
 
-// Quiet reminder on Today and Progress once there is progress worth keeping (store.backupDue).
-function backupCard(ctx) {
+// Quiet one-line reminder on Today and Progress once there is progress worth keeping (store.backupDue).
+function backupNote(ctx) {
   if (!backupDue(ctx.state, ctx.now)) return '';
   const n = Object.keys(ctx.state.days).length;
-  return `<aside class="backup-card" aria-labelledby="backup-card-h">
-    <h2 class="backup-card-title" id="backup-card-h">Back up your progress</h2>
-    <p>${plural(n, 'workout')} live only in this browser. Export a backup file so a cleared browser cannot take them.</p>
-    <div class="controls"><button type="button" class="btn" data-act="export">Export backup</button>
-    <button type="button" class="btn outline" data-act="backup-snooze">Not now</button></div></aside>`;
+  return `<div class="card card-note backup-note" role="note"><p title="${esc(`${plural(n, 'workout')} live only in this browser. Export a backup file so a cleared browser cannot take them.`)}">Back up ${plural(n, 'workout')}.</p>
+    <span class="note-actions"><button type="button" class="note-link" data-act="export">Export</button>
+    <button type="button" class="note-link" data-act="backup-snooze">Not now</button></span></div>`;
 }
 
 // ---------- today ----------
@@ -326,21 +343,20 @@ function todayOpen(ctx, n) {
   else if (cur >= 3) line = ctx.coach('streak');
   else line = ctx.coach('idle');
   const notice = yesterdayMissed
-    ? `<div class="notice"><p><b>Day ${n - 1} is missed.</b> It still counts if you make it up.</p>
-       <a class="btn outline" href="#day/${n - 1}">Make it up</a></div>` : '';
+    ? `<div class="card card-note missed-note"><p><b>Day ${n - 1} is missed.</b> It still counts. <a class="note-link" href="#day/${n - 1}">Make it up</a></p></div>` : '';
   return page(`<h1 class="sr-only">Today: Day ${n}</h1>
     <div class="split">
       <div class="split-aside stack">
         <p class="kicker">${esc(longDate(dateOf(ctx, n)))} · Today</p>
         ${ticket(ctx, n, { title: 'h2' })}
         ${startButton(ctx, n)}
+        ${metaLine(ctx)}
         ${notice}
-        ${coachLine(line)}
-        ${statline(ctx)}
-        ${backupCard(ctx)}
+        ${coachLine(line, 'coach-compact')}
       </div>
       <div><h2 class="section-title">Run sheet</h2>${runSheet(ctx, n, 'swap')}</div>
-    </div>`, 'today');
+    </div>
+    ${backupNote(ctx)}`, 'today');
 }
 
 function todayDone(ctx, n, st) {
@@ -357,14 +373,14 @@ function todayDone(ctx, n, st) {
       <div class="split-aside stack">
         <p class="kicker">${esc(longDate(dateOf(ctx, n)))} · Door ${n} open</p>
         ${ticket(ctx, n, { stamp: st, title: 'h2' })}
-        ${coachLine(line)}
         <div class="controls"><a class="btn" href="#done/${n}">See result</a><a class="btn outline" href="#story/${n}">Story card</a></div>
-        ${resultFacts(ctx, n)}
-        ${statline(ctx)}
-        ${backupCard(ctx)}
+        <div class="metalines">${resultLine(ctx, n)}${metaLine(ctx)}</div>
+        ${resultFacts(ctx, n, { brief: true })}
+        ${coachLine(line, 'coach-compact')}
       </div>
       <div class="stack">${next}<h2 class="section-title">What you did</h2>${runSheet(ctx, n, 'record')}</div>
-    </div>`, 'today');
+    </div>
+    ${backupNote(ctx)}`, 'today');
 }
 
 // After the last day: the finale line only if every day was done, else the plain done line
@@ -567,8 +583,8 @@ export function progress(ctx) {
       <a class="btn" href="#today">Open today</a></div>`;
 
   return page(`<div class="pagehead"><div><p class="kicker">The tally</p><h1>Progress.</h1></div>
-      <p class="pagehead-meta">Rank: <b>${esc(rankTitle(ctx))}</b></p></div>
-    ${backupCard(ctx)}
+      <p class="pagehead-meta">Rank: <b>${esc(rankLabel(ctx))}</b></p></div>
+    ${backupNote(ctx)}
     <div class="progress-top">${hours}${streakBox}</div>
     <section class="section" aria-labelledby="ranks-h"><h2 class="section-title" id="ranks-h">Rank ladder</h2>
       <p class="muted">One rank per phase. Open every door in it, on time or late.</p><ol class="ladder">${ladder}</ol></section>

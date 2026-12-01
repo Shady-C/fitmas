@@ -84,6 +84,26 @@ const STATES = {
       days: Object.fromEntries(Array.from({ length: 15 }, (_, i) => [i + 1, record(i + 1)])),
     },
   },
+  // 'busy-done': the busy state with today (Day 14) finished at 18:00.
+  'busy-done': {
+    date: '2026-12-14',
+    storage: {
+      version: 1,
+      seed: 20261201,
+      days: Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14].map((n) => [n, record(n, n === 5)])),
+    },
+  },
+  // 'missed': 10 Dec 2026 (Day 10 is today); Day 9 was missed, Days 1-8 are done (so the backup note shows too).
+  missed: {
+    date: '2026-12-10',
+    storage: { version: 1, seed: 20261201, days: Object.fromEntries(Array.from({ length: 8 }, (_, i) => [i + 1, record(i + 1)])) },
+  },
+  // 'before': the day before Day 1. 'over': after Day 30, with Days 1-11 done.
+  before: { date: '2026-11-28', storage: null },
+  over: {
+    date: '2027-01-05',
+    storage: { version: 1, seed: 20261201, days: Object.fromEntries(Array.from({ length: 11 }, (_, i) => [i + 1, record(i + 1)])) },
+  },
 };
 
 // ---------- command line ----------
@@ -1137,6 +1157,63 @@ scene('shots-done', { state: 'busy' }, async (page) => {
   await finishWorkout(page);
   await shot(page, 'done');
 });
+
+// ---------- Task 9: Today makes room; rank shows progress ----------
+
+// The space under Start is kept for the Crew card: the meta line ends high, the notices stay slim.
+check('today-room-for-crew', { viewports: ['phone'], state: ['fresh', 'busy-done', 'missed'], route: 'today' },
+  async (page, vp) => {
+    const r = await page.evaluate(() => {
+      const bottom = (sel, last) => { const all = [...document.querySelectorAll(sel)]; const el = last ? all[all.length - 1] : all[0]; return el ? el.getBoundingClientRect().bottom + scrollY : null; };
+      const note = document.querySelector('.missed-note');
+      return {
+        start: bottom('.btn-start'), meta: bottom('.split-aside > .status'), result: bottom('.metalines > .status', true),
+        note: note ? note.getBoundingClientRect().height : null, startsFirst: !!document.querySelector('.btn-start'),
+      };
+    });
+    if (vp.state === 'fresh') assert.ok(r.meta !== null && r.meta <= 400, `fresh: the Start meta line ends at ${r.meta}, limit 400`);
+    if (vp.state === 'busy-done') assert.ok(r.result !== null && r.result <= 470, `done: the result meta line ends at ${r.result}, limit 470`);
+    if (vp.state === 'missed') {
+      assert.ok(r.note !== null && r.note <= 56, `the missed notice is ${r.note}px tall, limit 56`);
+      assert.ok(r.meta !== null && r.meta < (await box(page, '.missed-note')).y, 'the meta line comes before the missed notice');
+    }
+  });
+
+// The meta line and notices: one line on a phone, never wider than the screen at 320; links keep 44px hit areas.
+check('today-meta-and-notes', { viewports: ['phone', [320, 568], 'desk'], state: ['fresh', 'busy', 'busy-done', 'missed'], route: 'today' },
+  async (page, vp) => {
+    const r = await page.evaluate(() => {
+      const over = Math.max(0, document.documentElement.scrollWidth - innerWidth);
+      const lines = [...document.querySelectorAll('.status')].map((el) => { const b = el.getBoundingClientRect(); const lh = parseFloat(getComputedStyle(el).lineHeight) || 20; return { text: el.textContent.trim(), h: b.height, lh, right: b.right, sw: el.scrollWidth, cw: el.clientWidth }; });
+      const links = [...document.querySelectorAll('.note-link')].map((el) => { const b = el.getBoundingClientRect(); return { text: el.textContent.trim(), h: b.height, w: b.width, tag: el.tagName }; });
+      const notes = [...document.querySelectorAll('.card-note')].map((el) => ({ cls: el.className, h: el.getBoundingClientRect().height, sw: el.scrollWidth, cw: el.clientWidth }));
+      const dots = [...document.querySelectorAll('.status.is-plain')].map((el) => getComputedStyle(el, '::before').display);
+      return { over, lines, links, notes, dots };
+    });
+    assert.equal(r.over, 0, `page is ${r.over}px wider than the screen`);
+    assert.ok(r.lines.length >= 1, 'no status line');
+    for (const l of r.lines) {
+      assert.ok(l.sw <= l.cw + 1, `status line overflows: ${l.text}`);
+      if (vp.w >= 390) assert.ok(l.h < l.lh * 1.5, `status line wraps at ${vp.w}: ${l.text} (${l.h}px)`);
+    }
+    assert.ok(r.dots.every((d) => d === 'none'), 'the plain meta line has no dot');
+    for (const l of r.links) assert.ok(l.h >= 44 && l.w >= 44, `${l.text}: link hit area ${l.w}x${l.h}`);
+    for (const n of r.notes) assert.ok(n.sw <= n.cw + 1, `${n.cls} overflows`);
+    if (vp.w >= 390 && vp.w < 700 && vp.state !== 'fresh') for (const n of r.notes) assert.ok(n.h <= 56 + (n.cls.includes('backup') ? 0 : 0), `${n.cls} is ${n.h}px tall`);
+  });
+
+// Every Today state renders on a phone and on the desk without overflow or a rank of "Unranked".
+check('today-states', { viewports: ['phone', [320, 568], 'desk'], state: ['before', 'over'], route: 'today' },
+  async (page) => {
+    const o = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - innerWidth));
+    assert.equal(o, 0, `page is ${o}px wider than the viewport`);
+    assert.doesNotMatch(await page.locator('body').innerText(), /Unranked/);
+  });
+
+// Screenshot pass for Today.
+for (const state of ['fresh', 'busy', 'busy-done', 'missed', 'before', 'over']) {
+  scene(`shots-today-${state}`, { state, route: 'today', viewports: ['phone', [320, 568], 'desk'], shots: 'auto' }, async () => {});
+}
 
 // ---------- runner ----------
 

@@ -570,3 +570,84 @@ test('the run sheet no longer uses the shared sheet class names', () => {
   assert.match(html, /class="runsheet"/);
   assert.doesNotMatch(html, /class="sheet(-foot)?"/);
 });
+
+// ---------- Today makes room; rank shows progress (Task 9) ----------
+
+import { ranks } from '../js/progress.js';
+import { storyData } from '../js/views-session.js';
+
+const textOf = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+const finishedDay = (n, late = false) => ({ completedAt: new Date(2026, 11, n, 9).toISOString(), late, swaps: {}, notes: '' });
+
+test('rank label shows progress until a rank is earned, for any program', () => {
+  for (const program of [P, ...stubPrograms().map(([, p]) => p)]) {
+    const first = ranks(program, defaultState(program, 1))[0];
+    const fresh = views.makeCtx({ program, state: defaultState(program, 1), now: at(program.startDate), plan: buildPlan(program, 1) });
+    assert.equal(views.rankLabel(fresh), `${first.name} 0/${first.of}`);
+    assert.equal(views.rankEarned(fresh), null);
+    // Finish the first phase: the rank is earned and the label is its bare name.
+    const state = defaultState(program, 1);
+    for (let n = 1; n <= first.of; n++) state.days[n] = finishedDay(n);
+    const earned = views.makeCtx({ program, state, now: at(program.startDate), plan: buildPlan(program, 1) });
+    assert.equal(views.rankEarned(earned), first.name);
+    assert.equal(views.rankLabel(earned), first.name);
+    assert.equal(views.rankTitle, undefined, 'rankTitle is gone');
+  }
+});
+
+test('no screen says Unranked, on any date, for any program', () => {
+  for (const program of [P, ...stubPrograms().map(([, p]) => p)]) {
+    for (const make of [() => defaultState(program, 777), busyState]) {
+      const state = make();
+      const plan = buildPlan(program, state.seed);
+      for (const iso of DATES) {
+        for (const [name, param] of [['today'], ['progress'], ['done', '1'], ['story', '1'], ['calendar']]) {
+          const html = views[name](views.makeCtx({ program, state, now: at(iso), param: param ?? null, plan }));
+          assert.doesNotMatch(html, /Unranked/, `${name} on ${iso}`);
+        }
+      }
+    }
+  }
+  const fresh = views.makeCtx({ program: P, state: defaultState(P, 3), now: at('2026-12-01'), plan: buildPlan(P, 3) });
+  assert.equal(storyData(fresh, 1).rank, null, 'the story card still has no rank line before one is earned');
+});
+
+test('today: one meta line for streak, best and rank; the backup notice comes after the run sheet', () => {
+  const state = defaultState(P, 5);
+  for (let n = 1; n <= 4; n++) state.days[n] = finishedDay(n);
+  const ctx = views.makeCtx({ program: P, state, now: at('2026-12-05'), plan: buildPlan(P, 5) });
+  const html = views.today(ctx);
+  const lines = html.match(/<p class="status[^"]*">[^<]*<\/p>/g) || [];
+  assert.equal(lines.length, 1, 'exactly one status line on an open day');
+  assert.match(lines[0], new RegExp(`Streak 4 · Best 4 · ${views.rankLabel(ctx)}`));
+  assert.doesNotMatch(html, /class="statline"|<dt>Rank<\/dt>/, 'the stat strip is gone');
+  const at_ = (s) => html.indexOf(s);
+  assert.ok(at_('class="ticket') < at_('btn-start') && at_('btn-start') < at_('class="status') && at_('class="status') < at_('class="coach') && at_('class="coach') < at_('class="runsheet"'), 'order: ticket, Start, meta, coach, run sheet');
+  assert.ok(at_('data-act="export"') > at_('class="runsheet"'), 'the backup notice follows the run sheet');
+  assert.match(html, /class="card card-note backup-note"/);
+  assert.doesNotMatch(html, /backup-card/, 'the backup card is gone');
+  assert.ok(at_('data-act="backup-snooze"') > 0, 'Not now keeps its hook');
+  assert.match(html, /class="coach coach-compact"/);
+});
+
+test('today: the missed-day notice is one note with an inline Make it up link', () => {
+  const state = defaultState(P, 5);
+  for (let n = 1; n <= 3; n++) state.days[n] = finishedDay(n);
+  const html = views.today(views.makeCtx({ program: P, state, now: at('2026-12-05'), plan: buildPlan(P, 5) }));
+  assert.match(html, /<div class="card card-note missed-note"><p><b>Day 4 is missed\.<\/b> It still counts\. <a class="note-link" href="#day\/4">Make it up<\/a><\/p><\/div>/);
+  assert.doesNotMatch(html, /class="notice"/);
+});
+
+test('today done: status, finished time and swaps are one meta line; the facts list is gone', () => {
+  const state = defaultState(P, 5);
+  state.days[1] = { ...finishedDay(1), swaps: { s0: 1, h1: 1 } };
+  state.days[2] = finishedDay(2, true);
+  const render = (n) => views.today(views.makeCtx({ program: P, state, now: at(`2026-12-0${n}`), plan: buildPlan(P, 5) }));
+  const one = render(1);
+  const line = one.match(/<p class="status[^"]*">[^<]*<\/p>/g) || [];
+  assert.equal(line.length, 2, 'result line and the streak/rank line');
+  assert.match(textOf(line[0]), /On time · Finished .*\d.* · 2 swaps/);
+  assert.doesNotMatch(one, /class="facts"|<dt>Finished<\/dt>/);
+  assert.match(textOf(render(2)), /Made up late · Finished/);
+  assert.match(textOf(render(2)), /· No swaps/);
+});

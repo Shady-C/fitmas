@@ -22,10 +22,10 @@ h1,h2,h3{overflow-wrap:break-word;min-width:0}
 h1{font-size:var(--t-hero);line-height:.92;color:var(--pine)}
 h2{font-size:var(--t-d1)}
 h3{font-size:var(--t-d2)}
-.statline dd,.pagehead-meta b,.intervals b,.block-time,.move-idx,.phase-no,.shut-date,.bignum,.split3 dd,.rung-no,.badge-mark,.delta,.history-day,.empty-title,.bigstats dd,.pl-side.is-flash,.bench-row input{font-family:var(--display);font-weight:700;font-style:normal;line-height:1}
+.pagehead-meta b,.intervals b,.block-time,.move-idx,.phase-no,.shut-date,.bignum,.split3 dd,.rung-no,.badge-mark,.delta,.history-day,.empty-title,.bigstats dd,.pl-side.is-flash,.bench-row input{font-family:var(--display);font-weight:700;font-style:normal;line-height:1}
 /* Numbers that change or sit in columns keep their width. */
-.statline dd,.pagehead-meta b,.intervals b,.block-time,.move-idx,.phase-no,.bignum,.split3 dd,.rung-no,.delta,.history-day,.bigstats dd,.bench-row input,.number,.timer,.door-tile b,.pl-meta b,.phase-int,.move-secs,.btn-start-time{font-variant-numeric:tabular-nums}
-.t-label,.kicker,.statline dt,.block-note,.swap,.facts dt,.split3 dt,.count-pill,.table thead th,.toggle-state,.field,.bigstats dt,.pl-who,.pl-meta,.pl-label,.pl-upnext-at,.pl-side,.pl-quit,.pl-howto,.pl-clip-play,.sheet-close,.howto-muscles b,.howto-note b,.award .award-kind,
+.pagehead-meta b,.intervals b,.block-time,.move-idx,.phase-no,.bignum,.split3 dd,.rung-no,.delta,.history-day,.bigstats dd,.bench-row input,.number,.timer,.door-tile b,.pl-meta b,.phase-int,.move-secs,.btn-start-time{font-variant-numeric:tabular-nums}
+.t-label,.kicker,.block-note,.swap,.facts dt,.split3 dt,.count-pill,.table thead th,.toggle-state,.field,.bigstats dt,.pl-who,.pl-meta,.pl-label,.pl-upnext-at,.pl-side,.pl-quit,.pl-howto,.pl-clip-play,.sheet-close,.howto-muscles b,.howto-note b,.award .award-kind,
 .t-micro,.brand small,.move-pattern,.swap-note,.door-tile small,.rung-state,.badge-state{font-family:var(--body);font-size:var(--t-label);font-weight:800;font-style:normal;letter-spacing:var(--track);text-transform:uppercase}
 .t-micro,.brand small,.move-pattern,.swap-note,.door-tile small,.rung-state,.badge-state{font-size:var(--t-micro)}
 a{color:inherit}
@@ -138,21 +138,19 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .coach p::after{content:"\201D"}
 .dark .coach p{color:var(--cream)}
 .dark .coach{border-left-color:var(--lime)}
-.coach-compact p{font-size:var(--t-title);max-width:40ch}
+.coach-compact{padding-left:var(--space-3)}
+.coach-compact figcaption{margin-bottom:var(--space-1)}
+.coach-compact p{font-size:var(--t-title);line-height:1.35;max-width:40ch}
 
 /* ---------- today ---------- */
-.statline{display:grid;grid-template-columns:1fr 1fr 1.6fr;border-block:var(--bw-hair) solid var(--line)}
-.statline>div{padding:var(--space-3) var(--space-3) var(--space-3) 0}
-.statline>div+div{padding-left:var(--space-3)}
-.statline dt{color:var(--muted)}
-.statline dd{font-size:var(--t-d1);color:var(--pine);margin-top:var(--space-1)}
-.statline .statline-rank{font-size:var(--t-d2);line-height:1.15;text-transform:uppercase}
-.notice{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-3) var(--space-4);background:var(--cranberry-tint);padding:var(--space-3) var(--space-4);border-radius:var(--radius)}
-.notice b{color:var(--cranberry-deep)}
-.backup-card{border-radius:var(--radius-card);background:var(--pine-tint);padding:var(--space-5)}
-.backup-card>*+*{margin-top:var(--space-3)}
-.backup-card-title{font-size:var(--t-d2);color:var(--pine)}
-.progress .backup-card{margin-bottom:var(--space-6)}
+.split-aside>.status,.metalines{margin-top:var(--space-3)}
+.metalines{display:grid;gap:var(--space-2)}
+.metalines>.status{margin-top:0}
+.metalines>.is-plain{padding-left:calc(.5rem + var(--space-2))}
+.missed-note{background:var(--cranberry-tint)}
+.missed-note b{color:var(--cranberry-deep)}
+.today .backup-note{margin-top:var(--space-8)}
+.progress .backup-note{margin-bottom:var(--space-6)}
 .nextdoor{display:block;text-decoration:none;background:var(--cream-deep);border-radius:var(--radius-card);padding:var(--space-5);position:relative}
 .nextdoor h3{color:var(--pine);margin:var(--space-1) 0}
 .nextdoor .btn{margin-top:var(--space-2)}

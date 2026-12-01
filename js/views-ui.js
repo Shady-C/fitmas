@@ -54,8 +54,9 @@ export function lrow({ leadHtml = '', title, meta = '', endHtml = '', cls = '', 
     + '</li>';
 }
 
-// One line: dot + small text. kind: 'ok' | 'wait' | 'off'.
-export const status = (text, kind = 'ok') => `<p class="status is-${pick(kind, ['ok', 'wait', 'off'], 'ok')}">${esc(text)}</p>`;
+// One line: dot + small text. kind: 'ok' | 'wait' | 'off', or 'plain' for a neutral line with no dot
+// (the dot says ok/wait/off; a line of plain numbers has none of those to say).
+export const status = (text, kind = 'ok') => `<p class="status is-${pick(kind, ['ok', 'wait', 'off', 'plain'], 'ok')}">${esc(text)}</p>`;
 
 // Contents of a `<dialog class="sheet"><div class="sheet-inner">…</div></dialog>`.
 export function sheet({ kicker, title, titleId, bodyHtml = '', footerHtml = '', closeAttr, closeLabel = 'Close' }) {

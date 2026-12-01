@@ -9,7 +9,7 @@ import { demoBand } from './views-demo.js';
 import { chip } from './views-ui.js';
 import {
   esc, pad2, clock, plural, total, inRange, clampDay, dateOf, dayPlanFor, isTest,
-  rankTitle, page, coachLine, shortDate, allDone,
+  rankEarned, rankLabel, page, coachLine, shortDate, allDone,
 } from './views.js';
 
 // ---------- shared model (also used by app.js for in-place updates) ----------
@@ -274,7 +274,7 @@ export function done(ctx) {
       <div><dt>Day</dt><dd>${n}<small>/${total(ctx)}</small></dd></div>
       <div><dt>Streak</dt><dd>${cur}<small> ${cur === 1 ? 'day' : 'days'}</small></dd></div>
       <div><dt>Minutes</dt><dd>${t.minutes}<small>/${t.goal}</small></dd></div>
-      <div><dt>Rank</dt><dd class="recap-rank">${esc(rankTitle(ctx))}</dd></div>
+      <div><dt>Rank</dt><dd class="recap-rank">${esc(rankLabel(ctx))}</dd></div>
     </dl>
     ${extra}
     ${awardsBlock(fresh)}
@@ -295,7 +295,7 @@ export function done(ctx) {
 
 export function storyData(ctx, n) {
   const dp = ctx.plan[n - 1];
-  const title = rankTitle(ctx);
+  const title = rankEarned(ctx);
   const iso = dateOf(ctx, n);
   const cur = streak(ctx.program, ctx.state, ctx.now).current;
   const done = Object.keys(ctx.state.days).filter((k) => Number(k) <= total(ctx)).length;
@@ -304,7 +304,7 @@ export function storyData(ctx, n) {
     phase: dp.light ? 'Light day' : dp.phase,
     streak: cur,
     streakLabel: cur >= 1 ? `${cur}-day streak` : `${done} of ${total(ctx)} done`,
-    rank: title === 'Unranked' ? null : title,
+    rank: title,
     title: ctx.program.title,
     subtitle: ctx.program.subtitle,
     dateLabel: `${shortDate(iso)} ${iso.slice(0, 4)}`,
