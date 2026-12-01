@@ -272,3 +272,14 @@ test('mergeStates with equal planAt keeps the newer copy\'s plan', () => {
     assert.equal(m.startDate, '2026-12-03');
   }
 });
+
+test('an import on a signed-in device (owner kept) replaces progress on merge', () => {
+  // app.js replaceState stamps the device's owner on the imported state, so both copies are owned
+  // and the import's resetAt wins over the older signed-in copy.
+  const signedIn = st({ cloudOwner: 'u1', updatedAt: T(8), days: { 1: rec(T(1)), 2: rec(T(2)), 3: rec(T(3)), 4: rec(T(4)) } });
+  const imported = st({ cloudOwner: 'u1', updatedAt: T(9), resetAt: T(9), days: { 1: rec(T(1)) } });
+  for (const out of [mergeStates(imported, signedIn), mergeStates(signedIn, imported)]) {
+    assert.deepEqual(Object.keys(out.days), ['1']);
+    assert.equal(out.cloudOwner, 'u1');
+  }
+});

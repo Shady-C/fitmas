@@ -261,6 +261,9 @@ const owned = (s) => typeof s.cloudOwner === 'string' && s.cloudOwner !== '';
 // unioned and the owned copy's resetAt is kept: a never-synced copy cannot reset an account, and
 // an account's reset does not erase what a device did before it first signed in. The seed, Day 1
 // and running session come from the copy with the later planAt (newer copy when equal).
+// Known narrow race: a tab that has not yet picked up its device's first sign-in (storage event)
+// still holds an unowned copy; a reset made meanwhile in another tab is unioned with it, so the
+// pre-reset days can come back. The storage listener closes this window almost at once.
 // Pure: returns a new state.
 export function mergeStates(mine, theirs) {
   if (!isObj(theirs)) return mine;

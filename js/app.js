@@ -705,6 +705,9 @@ async function importBackup(input) {
 }
 
 function replaceState(next) {
+  // Progress on this device belongs to whoever is signed in here, never to whoever exported a
+  // backup: keeping the device's owner makes an import/undo replace (not merge) on sync.
+  next = { ...next, cloudOwner: state.cloudOwner ?? null };
   dropLive();
   practiceSession = null;
   playerSlot = 'real';
