@@ -4,7 +4,9 @@
 // Everything outside (storage, clock, time zone, page URL, the client loader) is injected, so the
 // tests run it with a stub client and no browser.
 
-import { KEY, defaultState, migrate, setAside } from './store.js';
+import {
+  KEY, defaultState, migrate, mergeStates, setAside, readSetAside, removeSetAside, clearAllSetAside, clearBeforeImport,
+} from './store.js';
 import { ownerCheck, syncOnce, SyncConflict } from './sync.js';
 import { crewStats, rankCrew } from './crew.js';
 import { toISODate, dateChangeNeedsConfirm } from './progress.js';
@@ -12,6 +14,8 @@ import { toISODate, dateChangeNeedsConfirm } from './progress.js';
 export const CLOUD_KEY = 'fitmas.cloud.v1';
 export const SUPABASE_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
 export const NAME_MAX = 30;
+// Friends nudged today on this device (app.js); removed with the progress on a forget.
+export const NUDGED_KEY = 'fitmas.nudged.v1';
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const configured = (program) => !!(program && isObj(program.cloud)
@@ -73,7 +77,9 @@ export const validInvite = (code) => typeof code === 'string' && /^[A-Za-z0-9_-]
 
 // Control and bidi override/isolate characters never reach the server or the screen.
 export const NAME_JUNK = /[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
-const cleanName = (name) => String(name ?? '').replace(NAME_JUNK, '').trim().slice(0, NAME_MAX).trim();
+// Capped by code points, as the server's char_length counts: an emoji is never cut in half.
+export const capName = (name) => Array.from(String(name ?? '')).slice(0, NAME_MAX).join('');
+const cleanName = (name) => capName(String(name ?? '').replace(NAME_JUNK, '').trim()).trim();
 
 const unwrap = ({ data, error }) => {
   if (error) throw Object.assign(new Error(error.message || 'Cloud request failed'), { cause: error });
@@ -257,10 +263,17 @@ export function createCloud({
     const check = ownerCheck(local, user.id);
     if (check === 'other') { otherOwner = local.cloudOwner; setMode('owner-mismatch'); return; }
     otherOwner = null;
+    // Progress of this account set aside here earlier (another account used this device
+    // meanwhile) is folded back in and pushed; its copy goes once the result is saved here.
+    const aside = readSetAside(program, user.id, storage);
+    if (aside) setMeta({ dirty: true });
     const gen = dirtyGen;
     let res;
     try {
-      res = await syncOnce({ program, local, pull, push, first: check === 'unowned', now: now(), dirty: readMeta().dirty });
+      res = await syncOnce({
+        program, local: aside ? mergeStates(local, { ...aside, cloudOwner: user.id }) : local, pull, push,
+        first: check === 'unowned', now: now(), dirty: readMeta().dirty,
+      });
     } catch (err) {
       setMode(err instanceof SyncConflict ? 'pending' : 'offline');
       return;
@@ -272,6 +285,7 @@ export function createCloud({
       return;
     }
     setState({ ...res.state, cloudOwner: user.id }, { mode: 'merge' });
+    if (aside && ownerCheck(getState(), user.id) === 'same') removeSetAside(user.id, storage);
     setMeta({ rev: res.rev, lastSyncAt: now().toISOString(), ...(dirtyGen === gen ? { dirty: false } : {}) });
     setMode(signedInMode());
     await writeStats();
@@ -354,9 +368,13 @@ export function createCloud({
   async function signOut({ forget = false } = {}) {
     await dropSession();
     if (forget) {
+      // Everything Fitmas keeps on this device goes: progress, sync meta, the undo-import copy,
+      // set-aside copies of other accounts and today's nudge marks.
       setState(defaultState(program), { mode: 'forget' });
       memMeta = blank();
-      try { storage.removeItem(KEY); storage.removeItem(CLOUD_KEY); } catch { /* ignore */ }
+      try { storage.removeItem(KEY); storage.removeItem(CLOUD_KEY); storage.removeItem(NUDGED_KEY); } catch { /* ignore */ }
+      clearBeforeImport(storage);
+      clearAllSetAside(storage);
     } else {
       setMeta({ rev: null, stats: null });
     }

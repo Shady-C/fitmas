@@ -374,6 +374,23 @@ export function setAside(program, state, storage = defaultStorage()) {
   }
 }
 
+export function removeSetAside(owner, storage = defaultStorage()) {
+  try { if (storage && owner) storage.removeItem(`${SET_ASIDE_PREFIX}${owner}`); } catch { /* ignore */ }
+}
+
+// Every set-aside copy on this device (signing out with "remove from this device").
+export function clearAllSetAside(storage = defaultStorage()) {
+  try {
+    if (!storage || typeof storage.key !== 'function') return;
+    const keys = [];
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i);
+      if (typeof k === 'string' && k.startsWith(SET_ASIDE_PREFIX)) keys.push(k);
+    }
+    for (const k of keys) storage.removeItem(k);
+  } catch { /* ignore */ }
+}
+
 // Identifies one saved copy: its stamp plus its random rev (two saves in the same ms differ).
 export const syncToken = (s) => (isObj(s) ? `${s.updatedAt || ''}|${s.rev || ''}` : null);
 

@@ -7,7 +7,7 @@ import {
   stashBeforeImport, readBeforeImport, clearBeforeImport, undoImportAvailable, snoozeUntil, setBenchmarks,
   resetState, mergeStates,
 } from './store.js';
-import { createCloud, joinStart, validInvite } from './cloud.js';
+import { createCloud, joinStart, validInvite, capName, NUDGED_KEY } from './cloud.js';
 import { toISODate, dayStatus, completeDay, dateChangeNeedsConfirm } from './progress.js';
 import { createSession, createCues, wakeLock, planStart, freshStartedOn, MAX_TICK_GAP_MS } from './player.js';
 import { drawStory, storyBlob } from './story.js';
@@ -100,12 +100,14 @@ function adoptTab(tab) {
   if (tab.switched) leaveOldProgress();
 }
 
-function persist({ replace = false, next = null } = {}) {
+// sync: false for the startup save, which only writes back what was loaded (and migrated): it
+// must not push on every page load. The next real change marks the cloud copy dirty.
+function persist({ replace = false, next = null, sync = true } = {}) {
   const tab = { state, lastSync };
   const ok = saveTab(tab, PROGRAM, undefined, { replace, next, keep: keepLiveSession });
   adoptTab(tab);
   if (!ok) toast('Could not save on this device. Export a backup from Settings.');
-  cloudDirty();
+  if (sync) cloudDirty();
 }
 
 // One-shot Settings messages: shown after the change that set them, cleared by the next change.
@@ -902,7 +904,7 @@ const CLOUD_FORMS = {
     return cloud.verifyEmailCode(f.elements.codeEmail.value, f.elements.token.value);
   }, 'Signed in.',
     { cloudSent: false }, { form: f }),
-  'cloud-name': (f) => cloudRun(() => cloud.setDisplayName(f.elements.displayName.value.trim().slice(0, 30)), 'Name saved.', {}, { form: f }),
+  'cloud-name': (f) => cloudRun(() => cloud.setDisplayName(capName(f.elements.displayName.value.trim())), 'Name saved.', {}, { form: f }),
 };
 
 // Arm/cancel steps share the same in-flight guard as the calls.
@@ -981,8 +983,7 @@ function loadCrew({ keepNudges = true } = {}) {
   });
 }
 
-// Friends nudged today (this device, this account): reset at local midnight.
-const NUDGED_KEY = 'fitmas.nudged.v1';
+// Friends nudged today (this device, this account): reset at local midnight. NUDGED_KEY: cloud.js.
 function nudgedToday() {
   try {
     const v = JSON.parse(localStorage.getItem(NUDGED_KEY) || 'null');
@@ -1346,7 +1347,7 @@ if (programProblems.length) {
 } else {
   // Practice runs are never saved any more; drop one left in storage by an older version.
   if (state.session && state.session.practice) state.session = null;
-  persist();
+  persist({ sync: false });
   render();
   cloud.syncNow();
 }

@@ -78,6 +78,14 @@ export function validateProgram(program) {
   if (!ex.some((e) => e.pattern === 'hiit')) out.push('There are no exercises for the "hiit" pattern.');
   if ((p.lightDays || []).length && !p.light) out.push('lightDays is set but light (work, rest, tiers) is missing.');
   if (!p.coach || !p.coach[p.defaultVoice]) out.push(`defaultVoice "${p.defaultVoice}" is not one of the voices in coach.`);
+  // A nudge travels as '<voice>:<line index>' and the server accepts only that shape.
+  for (const [name, v] of Object.entries(p.coach || {})) {
+    if (!v || !Array.isArray(v.nudge) || !v.nudge.length) continue;
+    if (!/^[a-z][a-z0-9_-]{0,31}$/.test(name)) {
+      out.push(`Voice "${name}" has nudge lines, so its name must start with a lowercase letter and use only a-z, 0-9, _ or - (at most 32).`);
+    }
+    if (v.nudge.length > 1000) out.push(`Voice "${name}" has more than 1000 nudge lines.`);
+  }
   if (p.cloud !== undefined && p.cloud !== null) {
     if (typeof p.cloud !== 'object' || Array.isArray(p.cloud)) out.push("cloud must look like { url: '', anonKey: '' }.");
     else {

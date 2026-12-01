@@ -291,6 +291,21 @@ test('validateProgram flags a malformed cloud block', async () => {
   assert.deepEqual(validateProgram(noCloud), []);
 });
 
+test('validateProgram flags voice names a nudge cannot carry', async () => {
+  const { validateProgram } = await import('../js/plan.js');
+  const voice = (lines) => ({ ...PROGRAM.coach.savage, nudge: lines });
+  const withVoice = (name, lines = ['Go, {name}.']) => ({ ...PROGRAM, coach: { ...PROGRAM.coach, [name]: voice(lines) } });
+  for (const bad of ['Loud', '9lives', 'drill sergeant', 'x'.repeat(33), 'café']) {
+    assert.ok(validateProgram(withVoice(bad)).some((m) => m.includes(bad)), bad);
+  }
+  for (const ok of ['drill-sergeant', 'zen_2', 'x'.repeat(32)]) assert.deepEqual(validateProgram(withVoice(ok)), [], ok);
+  // A voice without nudge lines never sends one.
+  const quiet = { ...PROGRAM.coach.savage };
+  delete quiet.nudge;
+  assert.deepEqual(validateProgram({ ...PROGRAM, coach: { ...PROGRAM.coach, Quiet: quiet } }), []);
+  assert.ok(validateProgram(withVoice('loud', Array(1001).fill('Go.'))).some((m) => /1000/.test(m)));
+});
+
 test('swapKeys follow the number of patterns', async () => {
   const { swapKeys } = await import('../js/plan.js');
   assert.deepEqual(swapKeys(PROGRAM), ['s0', 's1', 's2', 's3', 's4', 'h0', 'h1']);

@@ -752,7 +752,7 @@ function cloudSection(ctx) {
   let body;
   if (c.mode === 'owner-mismatch') {
     body = `<div class="confirm" role="alert"><p><b>This device has progress from another account.</b> Fitmas never mixes two accounts' progress.</p>
-      <p>Set it aside to load your account's progress here. The other progress is kept on this device and can be restored later.</p>
+      <p>Set it aside to load your account's progress here. The other progress is kept on this device and comes back when that account signs in here again.</p>
       <div class="controls"><button type="button" class="btn" data-act="cloud-set-aside">Set it aside and load mine</button>
       <button type="button" class="btn outline" data-act="cloud-signout">Sign out</button></div></div>`;
   } else if (!c.user) {
@@ -784,7 +784,8 @@ function cloudSection(ctx) {
       <p class="fine">Signing out keeps your progress on this device. Removing it leaves the copy in your account.</p>
       ${ui.cloudForgetArmed ? `<div class="confirm" role="alert"><p><b>Remove your progress from this device?</b> ${c.mode === 'synced'
     ? 'It is all in your account; sign in again to get it back.'
-    : "<b>Some changes are not synced yet and will be lost.</b> Stay signed in until it says Synced, or export a backup first."}</p>
+    : "<b>Some changes are not synced yet and will be lost.</b> Stay signed in until it says Synced, or export a backup first."}
+        Everything Fitmas keeps on this device goes too: progress set aside from another account and the copy kept to undo an import.</p>
         <div class="controls"><button type="button" class="btn danger" data-act="cloud-signout-forget">Sign out and remove</button>
         <button type="button" class="btn outline" data-act="cloud-signout-forget-cancel">Keep it here</button></div></div>` : ''}
       ${del}`;
@@ -885,11 +886,11 @@ export function privacy(ctx) {
       <h2>What is stored when you sign in</h2>
       <ul><li>Your email address, to sign you in.</li>
         <li>Your display name and your invite link.</li>
-        <li>Your progress: finished days, notes, benchmarks, exercise swaps and settings.</li>
+        <li>Your progress: finished days, notes, benchmarks, exercise swaps and settings, your plan (the number your workouts are drawn from) and Day 1 date, where you are in a workout you have started, the badges you have seen, and your backup reminder dates.</li>
         <li>A daily summary for your friends: streak counts, days done, today's status and finish time, your local dates and your time zone.</li>
         <li>Your friend list.</li>
         <li>Nudges you send and receive: who sent them, to whom, when, and when they were seen.</li>
-        <li>If you sign in with Google: the name and profile picture address Google shares, kept by the sign-in service.</li></ul>
+        <li>If you sign in with Google: the name and profile picture address Google shares, kept by the sign-in service. Your Google name becomes your first display name, which friends see; change it any time in Settings.</li></ul>
       <h2>What friends see</h2>
       <p>Anyone with your invite link sees your display name, current streak and days done. Friends also see your best streak, lifetime best, total days, and today's status (done, in progress or not yet) with your finish time, and your name on nudges you send.</p>
       <p>Friends never see your email, notes, benchmarks, swaps, settings or time zone.</p>

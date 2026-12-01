@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PROGRAM } from '../js/program.js';
-import { KEY, defaultState, mergeStates, save, peek } from '../js/store.js';
+import { KEY, defaultState, mergeStates, save, peek, readBeforeImport } from '../js/store.js';
 import { createCloud, statusText, CLOUD_KEY, joinStart, validInvite } from '../js/cloud.js';
+import { toISODate } from '../js/progress.js';
 
 const CFG = { ...PROGRAM, cloud: { url: 'https://proj.supabase.test', anonKey: 'anon-key' } };
 const NOW = new Date('2026-12-05T12:00:00.000Z');
@@ -21,6 +22,8 @@ function memStorage() {
     getItem: (k) => (m.has(k) ? m.get(k) : null),
     setItem: (k, v) => { m.set(k, String(v)); },
     removeItem: (k) => { m.delete(k); },
+    get length() { return m.size; },
+    key: (i) => [...m.keys()][i] ?? null,
   };
 }
 
@@ -204,7 +207,8 @@ test('signed-in sync pulls, merges, pushes, writes crew_stats', async () => {
   assert.equal(row.user_id, 'u1');
   assert.equal(row.days_done, 2);
   assert.equal(row.tz, 'Europe/Berlin');
-  assert.equal(row.today_date, '2026-12-05');
+  // The device's local date (as progress.js counts days), whatever zone it publishes.
+  assert.equal(row.today_date, toISODate(NOW));
 });
 
 test('push refused for a vanished row retries as a first write', async () => {
@@ -337,6 +341,77 @@ test('signOut({forget:true}) clears it', async () => {
   assert.equal(h.cloud.status().mode, 'signed-out');
 });
 
+test('signOut({forget:true}) removes everything Fitmas keeps on this device', async () => {
+  const h = harness({ client: signedIn() });
+  await h.cloud.syncNow();
+  h.storage.setItem(`${KEY}.before-import`, JSON.stringify({ kind: 'before-import', state: withDays(3, [1]), importedDays: [] }));
+  h.storage.setItem('fitmas.nudged.v1', JSON.stringify({ date: '2026-12-05', user: 'u1', ids: ['u3'] }));
+  h.storage.setItem(`${KEY}.set-aside.u2`, JSON.stringify(withDays(5, [1], { cloudOwner: 'u2' })));
+  h.storage.setItem(`${KEY}.set-aside.u9`, JSON.stringify(withDays(6, [2], { cloudOwner: 'u9' })));
+  h.storage.setItem('other.app', 'kept');
+  await h.cloud.signOut({ forget: true });
+  assert.deepEqual([...h.storage.map.keys()], ['other.app']);
+  assert.equal(readBeforeImport(CFG, h.storage), null, 'no undo-import after a forget');
+
+  // Without forget, the safety copies stay.
+  const k = harness({ client: signedIn() });
+  await k.cloud.syncNow();
+  k.storage.setItem(`${KEY}.set-aside.u2`, JSON.stringify(withDays(5, [1], { cloudOwner: 'u2' })));
+  await k.cloud.signOut({ forget: false });
+  assert.ok(k.storage.getItem(`${KEY}.set-aside.u2`));
+});
+
+test('a set-aside copy of the signed-in account is restored on its next sync, then removed', async () => {
+  const server = withDays(1, [4], { cloudOwner: 'u1', updatedAt: '2026-12-04T10:00:00.000Z' });
+  const client = signedIn({ progress: { state: server, rev: 'r0' } });
+  const h = harness({ client });
+  h.storage.setItem(`${KEY}.set-aside.u1`, JSON.stringify(withDays(1, [2, 3], { cloudOwner: 'u1' })));
+  await h.cloud.syncNow(); // not marked dirty: the restored days still get pushed
+  assert.deepEqual(Object.keys(h.state.days).sort(), ['1', '2', '3', '4']);
+  assert.deepEqual(Object.keys(peek(CFG, h.storage).days).sort(), ['1', '2', '3', '4']);
+  assert.deepEqual(Object.keys(client.db.progress.state.days).sort(), ['1', '2', '3', '4']);
+  assert.equal(h.storage.getItem(`${KEY}.set-aside.u1`), null);
+  assert.equal(h.cloud.status().mode, 'synced');
+
+  // Offline: the copy stays until a sync succeeds and its result is saved here.
+  const off = signedIn({ progress: null, offline: true });
+  const o = harness({ client: off });
+  o.storage.setItem(`${KEY}.set-aside.u1`, JSON.stringify(withDays(1, [2], { cloudOwner: 'u1' })));
+  await o.cloud.syncNow();
+  assert.ok(o.storage.getItem(`${KEY}.set-aside.u1`));
+  assert.equal(meta(o).dirty, true);
+  off.offline = false;
+  await o.cloud.syncNow();
+  assert.equal(o.storage.getItem(`${KEY}.set-aside.u1`), null);
+  assert.ok(off.db.progress.state.days[2]);
+
+  // A sync whose result lands mid-workout is not applied: the copy stays for the next one.
+  let running = false;
+  const bc = signedIn({ progress: null });
+  const b = harness({ client: bc, busy: () => running });
+  b.storage.setItem(`${KEY}.set-aside.u1`, JSON.stringify(withDays(1, [2], { cloudOwner: 'u1' })));
+  const orig = bc.rpc.bind(bc);
+  let flips = 1;
+  bc.rpc = async (...a) => { const r = await orig(...a); if (a[0] === 'save_progress' && flips-- > 0) running = true; return r; };
+  await b.cloud.syncNow();
+  assert.ok(b.storage.getItem(`${KEY}.set-aside.u1`));
+  running = false;
+  await b.cloud.syncNow();
+  assert.equal(b.storage.getItem(`${KEY}.set-aside.u1`), null);
+  assert.ok(b.state.days[2]);
+});
+
+test('first sign-in folds in a set-aside copy of that account', async () => {
+  const client = signedIn({ progress: null });
+  const h = harness({ client, local: withDays(5, [1]) });
+  h.storage.setItem(`${KEY}.set-aside.u1`, JSON.stringify(withDays(5, [2], { cloudOwner: 'u1' })));
+  await h.cloud.syncNow();
+  assert.equal(h.state.cloudOwner, 'u1');
+  assert.deepEqual(Object.keys(h.state.days).sort(), ['1', '2']);
+  assert.deepEqual(Object.keys(client.db.progress.state.days).sort(), ['1', '2']);
+  assert.equal(h.storage.getItem(`${KEY}.set-aside.u1`), null);
+});
+
 test('pending invite accepted on sign-in then cleared', async () => {
   const client = stubClient({ session: null, progress: null });
   const h = harness({ client });
@@ -437,6 +512,10 @@ test('crew and account calls', async () => {
   await h.cloud.setDisplayName(`  ${'x'.repeat(40)}  `);
   assert.equal(client.db.profiles.u1.display_name, 'x'.repeat(30));
   assert.equal(h.cloud.status().user.name, 'x'.repeat(30));
+  // Capped by code points (as SQL char_length counts), never splitting an emoji in half.
+  await h.cloud.setDisplayName(`${'a'.repeat(29)}😀😀`);
+  assert.equal(client.db.profiles.u1.display_name, `${'a'.repeat(29)}😀`);
+  assert.equal(Array.from(client.db.profiles.u1.display_name).length, 30);
   await h.cloud.setDisplayName('\u202EAnn\u2066e\u2069\u200F');
   assert.equal(client.db.profiles.u1.display_name, 'Anne', 'bidi controls never stored');
   await h.cloud.deleteAccount();
@@ -492,6 +571,20 @@ test('set-aside merges with an earlier stash of the same account', async () => {
   await h.cloud.resolveOwnerMismatch('set-aside');
   const aside = JSON.parse(h.storage.getItem(`${KEY}.set-aside.u2`));
   assert.deepEqual(Object.keys(aside.days).sort(), ['1', '2']);
+});
+
+test('resolving a mismatch restores the new account\'s own set-aside copy', async () => {
+  const client = signedIn({ progress: { state: withDays(9, [4], { cloudOwner: 'u1' }), rev: 'r0' } });
+  const h = harness({ client, local: withDays(5, [1, 2], { cloudOwner: 'u2' }) });
+  h.storage.setItem(`${KEY}.set-aside.u1`, JSON.stringify(withDays(9, [3], { cloudOwner: 'u1' })));
+  await h.cloud.syncNow();
+  assert.equal(h.cloud.status().mode, 'owner-mismatch');
+  assert.ok(await h.cloud.resolveOwnerMismatch('set-aside'));
+  assert.equal(h.state.cloudOwner, 'u1');
+  assert.deepEqual(Object.keys(h.state.days).sort(), ['3', '4']);
+  assert.deepEqual(Object.keys(client.db.progress.state.days).sort(), ['3', '4']);
+  assert.equal(h.storage.getItem(`${KEY}.set-aside.u1`), null);
+  assert.deepEqual(Object.keys(JSON.parse(h.storage.getItem(`${KEY}.set-aside.u2`)).days).sort(), ['1', '2']);
 });
 
 test('meta writes keep fields another tab changed', async () => {

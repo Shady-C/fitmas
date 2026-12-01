@@ -165,9 +165,12 @@ Supabase project ref (the `<ref>` in `https://<ref>.supabase.co`).
      Resend API key, and a sender address on the verified domain (for example
      `fitmas@your-domain.com`).
    - Then raise the email limit in **Auth → Rate Limits**.
-   - Edit the **Magic Link** email template so it carries both the link and the
-     6-digit code. People who open the link in a different browser (Gmail's in-app
-     browser, for one) type the code into Fitmas instead. For example:
+   - In **Auth → Emails → Templates**, edit **both** the **Confirm signup** and the
+     **Magic Link** templates so each carries the link and the 6-digit code. Supabase
+     sends Confirm signup to an address that has never signed in before, and Magic
+     Link after that, so both need the code. People who open the link in a different
+     browser (Gmail's in-app browser, for one) type the code into Fitmas instead. Use
+     the same body for both, for example:
 
      ```html
      <h2>Sign in to Fitmas</h2>
@@ -247,7 +250,7 @@ js/views-session.js   player, result and story card templates
 js/story.js           story card drawing (canvas)
 js/app.js             routing, events, state, saving
 js/sync.js            sync rules (pull, merge, push), pure
-js/crew.js            Crew rules (published stats, ranking, staleness, nudges), pure
+js/crew.js            Crew rules (published stats, ranking, nudges), pure; streak staleness is applied in SQL (crew_board, invite_preview)
 js/cloud.js           optional sign-in, sync and Crew calls (Supabase, loaded lazily)
 assets/               artwork
 tests/                node --test suites (tests/fork-stubs.js: sample fork programs)
