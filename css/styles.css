@@ -25,9 +25,9 @@ h3{font-size:var(--t-d2)}
 .pagehead-meta b,.intervals b,.block-time,.move-idx,.phase-no,.shut-date,.rung-no,.bignum,.split3 dd,.delta,.history-day,.empty-title,.bigstats dd,.pl-side.is-flash,.bench-row input{font-family:var(--display);font-weight:700;font-style:normal;line-height:1}
 /* Numbers that change or sit in columns keep their width. */
 .pagehead-meta b,.intervals b,.block-time,.move-idx,.phase-no,.rung-no,.bignum,.split3 dd,.delta,.history-day,.bigstats dd,.bench-row input,.number,.timer,.door-tile b,.pl-meta b,.phase-int,.move-secs,.btn-start-time{font-variant-numeric:tabular-nums}
-.t-label,.kicker,.block-note,.swap,.facts dt,.split3 dt,.count-pill,.table thead th,.field,.bigstats dt,.pl-who,.pl-meta,.pl-label,.pl-upnext-at,.pl-side,.pl-quit,.pl-howto,.pl-clip-play,.sheet-close,.howto-muscles b,.howto-note b,.award .award-kind,
-.t-micro,.brand small,.move-pattern,.swap-note,.door-tile small,.badge-state{font-family:var(--body);font-size:var(--t-label);font-weight:800;font-style:normal;letter-spacing:var(--track);text-transform:uppercase}
-.t-micro,.brand small,.move-pattern,.swap-note,.door-tile small,.badge-state{font-size:var(--t-micro)}
+.t-label,.kicker,.block-note,.swap,.facts dt,.split3 dt,.table thead th,.field,.bigstats dt,.pl-who,.pl-meta,.pl-label,.pl-upnext-at,.pl-side,.pl-quit,.pl-howto,.pl-clip-play,.sheet-close,.howto-muscles b,.howto-note b,.award .award-kind,
+.t-micro,.brand small,.move-pattern,.door-tile small,.badge-state{font-family:var(--body);font-size:var(--t-label);font-weight:800;font-style:normal;letter-spacing:var(--track);text-transform:uppercase}
+.t-micro,.brand small,.move-pattern,.door-tile small,.badge-state{font-size:var(--t-micro)}
 a{color:inherit;text-underline-offset:.2em}
 /* Browser surfaces in the palette: selection, caret, native controls. */
 ::selection{background:var(--lime);color:var(--pine)}
@@ -210,7 +210,6 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .swap{min-height:var(--tap);min-width:5rem;border:var(--bw) solid var(--pine);background:transparent;color:var(--pine);border-radius:var(--radius);padding:0 var(--space-3)}
 @media (hover:hover) and (pointer:fine){.swap:hover{background:var(--pine);color:var(--cream)}}
 .swap[aria-disabled=true]{border-color:var(--line);color:var(--muted);background:transparent;cursor:default}
-.swap-note{color:var(--muted);background:var(--cream-deep);padding:var(--space-1) var(--space-2);border-radius:var(--radius-chip)}
 .runsheet-foot{font-size:var(--t-small);color:var(--muted);padding-top:var(--space-4);margin-top:var(--space-2);border-top:var(--bw-hair) solid var(--line)}
 
 /* ---------- calendar ---------- */
@@ -225,7 +224,7 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .phases{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-6)}
 .phase,.phase-head{min-width:0}
 .phase-head{display:flex;align-items:baseline;gap:var(--space-2);border-bottom:var(--bw-hair) solid var(--pine);padding-bottom:var(--space-2);margin-bottom:var(--space-2)}
-.phase-no{font-size:var(--t-title);color:var(--cranberry-deep)}
+.phase-no{font-size:var(--t-title);color:var(--pine)}
 .phase-head h2{font-size:var(--t-d2);color:var(--pine)}
 .phase-int{margin-left:auto;font-size:var(--t-small);font-weight:800;color:var(--muted)}
 .doorgrid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--space-2)}
@@ -259,12 +258,11 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .back{margin-bottom:var(--space-2)}
 .dayview h1{margin:var(--space-2) 0 var(--space-6);line-height:.92}
 .daystate{font-weight:800}
-.status-done{color:var(--pine)}
-.status-late{color:var(--pine)}
-.status-missed{color:var(--cranberry-deep)}
+.daystate.status-done,.daystate.status-late{color:var(--pine)}
+.daystate.status-missed{color:var(--cranberry-deep)}
 .daystate.status-today{background:var(--lime);color:var(--pine);padding:0 var(--space-1)}
 .shut{background:var(--cream-deep);border-radius:var(--radius-card);padding:var(--space-5)}
-.shut-date{font-size:var(--t-d1);text-transform:uppercase;color:var(--cranberry-deep);margin:var(--space-1) 0 var(--space-2)}
+.shut-date{font-size:var(--t-d1);text-transform:uppercase;color:var(--muted);margin:var(--space-1) 0 var(--space-2)}
 .shut p+p{margin-top:var(--space-2)}
 .facts{display:grid;grid-template-columns:1fr 1fr;border-top:var(--bw-hair) solid var(--pine)}
 .facts>div{padding:var(--space-2) 0;border-bottom:var(--bw-hair) solid var(--line)}
@@ -311,7 +309,6 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .rung.is-current .lrow-title,.rung.is-current .rung-count{color:var(--pine)}
 .rung.is-earned .lrow-title,.rung.is-earned .rung-count{color:var(--pine)}
 .rung.is-earned .lrow-meta{color:var(--pine);font-weight:700}
-.count-pill{line-height:1;background:var(--pine);color:var(--cream);padding:var(--space-1) var(--space-2);border-radius:var(--radius-chip)}
 .badges{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,9.5rem),1fr));gap:var(--space-2)}
 .badge{position:relative;display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-4) var(--space-3) var(--space-3);border:var(--bw) dashed var(--line);border-radius:var(--radius);color:var(--muted);min-height:10rem}
 .badge .icon{flex-shrink:0;margin-bottom:var(--space-1)}
@@ -421,6 +418,9 @@ body.is-playing:has(.player.is-work) .toast{background:var(--cream);color:var(--
 .player.is-rest{background:var(--cream);color:var(--pine)}
 .player.is-paused{border-style:dashed;border-color:var(--cranberry)}
 .player.is-work :focus-visible{outline-color:var(--lime)}
+/* The quit confirm is a cranberry-tint panel inside the pine player: lime on it is ~1.02:1, so it keeps the dark focus ring. */
+.player.is-work .pl-confirm :focus-visible{outline-color:var(--focus)}
+/* The quit confirm is a cranberry-tint panel inside the pine player: lime on it is ~1.05:1, so it keeps the dark focus ring. */
 .pl-flash{position:absolute;inset:0;pointer-events:none;opacity:0;z-index:2;border-radius:inherit}
 .is-work .pl-flash{background:var(--lime);box-shadow:inset 0 0 0 .8rem var(--lime)}
 .is-rest .pl-flash{background:var(--cranberry);box-shadow:inset 0 0 0 .8rem var(--cranberry)}
@@ -468,7 +468,7 @@ body.is-playing:has(.player.is-work) .toast{background:var(--cream);color:var(--
 .pl-paused{position:relative;z-index:1;translate:0 -45%;margin:0 0 calc(-1em - 2 * var(--space-1));font-size:var(--t-d2);line-height:1;background:var(--cranberry);color:var(--cream);padding:var(--space-1) var(--space-3);transform:rotate(-4deg)}
 /* Two lines are kept for next-up even when it needs one, so a long name wrapping never lifts the timer. */
 .pl-nextbox{min-height:calc(2 * 1.6 * var(--t-body))}
-.pl-next{display:block;text-align:center;font-weight:700;font-size:var(--t-body);line-height:1.6;text-wrap:balance}
+.pl-next{display:block;text-align:center;font-weight:700;font-size:var(--t-body);line-height:1.6;text-wrap:pretty}
 .pl-next .chip{vertical-align:.12em;margin-right:var(--space-2)}
 .pl-coach{display:flex;justify-content:center;text-align:left}
 .pl-coach .coach p{font-size:var(--t-title)}
@@ -652,7 +652,13 @@ textarea{font:inherit;color:var(--ink);width:100%;min-height:7rem;border:var(--b
 /* Transparent outline buttons: a brightness change is invisible on them, so they press in (reduced motion: the border changes colour). */
 .pl-btn:not(.pl-main),.sheet-close{transition:transform .12s ease-out,border-color .12s ease-out}
 .pl-btn:not(.pl-main):active,.sheet-close:active{transform:scale(.97)}
-.link:active{color:var(--cranberry-deep)}
+.link:active,.brand:active,footer a:active,nav a:active{color:var(--cranberry-deep)}
+.is-work .pl-quit:active{background:var(--pine-soft)}
+.is-rest .pl-quit:active{background:var(--pine-tint)}
+.choice:active{background:var(--pine-tint)}
+.choice:has(:checked):active{background:var(--lime);filter:brightness(.92)}
+.toggle:active input:not(:checked)+.toggle-track{background:var(--pine-tint)}
+.toggle:active input:checked+.toggle-track{filter:brightness(.92)}
 .lrow:active{background:var(--pine-tint)}
 @media (prefers-reduced-motion:no-preference){
   .btn,.swap,.door-tile,.nextdoor{transition:transform .12s ease,filter .12s ease,background-color .12s ease}

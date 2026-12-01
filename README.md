@@ -117,7 +117,7 @@ Every move can show how it is done, using data and clips from
 [exerciseapi.dev](https://exerciseapi.dev):
 
 - **In the player**, the current move's clip loops under its name (at rest, the next move's
-  clip sits under "Next"). It plays only while the workout runs, never restarts on the timer's
+  clip sits under the next move's name). It plays only while the workout runs, never restarts on the timer's
   tick, and shrinks or steps aside on short screens so the timer keeps its size. With reduced
   motion or Data Saver on, it shows the first frame and a Play button instead of autoplaying.
 - **"How to" sheet**: tap a move's name in the run sheet, or **How to** on the player's clip, for
@@ -286,6 +286,7 @@ worker/               Cloudflare Worker for exercise demos (index.js, wrangler.t
 tools/                check-demos.mjs (mapping check), dev-worker.mjs (Worker on localhost),
                       ui-check.mjs (browser layout checks, dev only)
 tests/                node --test suites (tests/css-budget.test.js: the stylesheet guard,
+                      tests/icons.test.js: the drawn marks, tests/views-ui.test.js: the shared UI pieces,
                       tests/fork-stubs.js: sample fork programs,
                       tests/fixtures/: saved exerciseapi.dev responses)
 ```

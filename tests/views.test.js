@@ -816,7 +816,7 @@ test('progress: the page head names the rank only once one is earned; the badge 
   const fresh = views.progress(views.makeCtx({ program: P, state: defaultState(P, 1), now: at('2026-12-01') }));
   assert.doesNotMatch(fresh, /pagehead-meta/, 'no rank line before a rank is earned');
   assert.doesNotMatch(fresh, /Rank:/);
-  assert.doesNotMatch(fresh, /count-pill/, 'no 0/N pill');
+  assert.doesNotMatch(fresh, /chip-solid">\d+\/\d+</, 'no 0/N pill');
   assert.match(fresh, /class="split even progress-mid is-stacked"/, 'nothing earned: the ladder and badges stack');
   const state = defaultState(P, 1);
   for (let n = 1; n <= 5; n++) state.days[n] = finishedDay(n);
@@ -824,7 +824,7 @@ test('progress: the page head names the rank only once one is earned; the badge 
   const first = ranks(P, state)[0];
   assert.match(html, new RegExp(`<p class="pagehead-meta">Rank: <b>${first.name}</b></p>`));
   assert.doesNotMatch(html, new RegExp(`${first.name} \\d+/\\d+`), 'the head never repeats the ladder\'s count');
-  assert.match(html, /<span class="count-pill">\d+\/\d+<\/span>/);
+  assert.match(html, /<span class="chip chip-solid">\d+\/\d+<\/span>/);
   assert.match(html, /class="split even progress-mid"/);
 });
 

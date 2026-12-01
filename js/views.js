@@ -214,7 +214,7 @@ function swapControl(ctx, n, slot, name, mode) {
       ? `<button type="button" class="swap" data-act="swap" data-day="${n}" data-slot="${slot}" aria-disabled="true" aria-label="${esc(name)}: already swapped today">Swapped</button>`
       : `<button type="button" class="swap" data-act="swap" data-day="${n}" data-slot="${slot}" aria-label="Swap ${esc(name)} (one swap per slot)">Swap</button>`;
   }
-  return used ? '<span class="swap-note">Swapped</span>' : '';
+  return used ? chip('Swapped') : '';
 }
 
 // mode: 'swap' (swap buttons), 'record' (shows which were swapped), 'plain'
@@ -278,7 +278,7 @@ function resultLine(ctx, n) {
   if (!r) return '';
   const swapped = Object.keys(r.swaps || {}).length;
   const when = finishedAt(r.completedAt);
-  return status([r.late ? 'Made up late' : 'On time', when ? `Finished ${when}` : '', swapped ? plural(swapped, 'swap') : 'No swaps'].filter(Boolean).join(' · '), r.late ? 'wait' : 'ok');
+  return status([r.late ? 'Made up late' : 'On time', when ? `Finished ${when}` : '', swapped ? plural(swapped, 'swap') : 'No swaps'].filter(Boolean).join(' · '), 'ok');
 }
 
 // brief: only what the one-line result does not carry (notes and test results).
@@ -622,7 +622,7 @@ export function progress(ctx) {
     <div class="split even progress-mid${nBadges ? '' : ' is-stacked'}">
       <section class="section" aria-labelledby="ranks-h"><h2 class="section-title" id="ranks-h">Rank ladder</h2>
         <p class="muted">One rank per phase. Open every door in it, on time or late.</p><ol class="ladder">${ladder}</ol></section>
-      <section class="section" aria-labelledby="badges-h"><h2 class="section-title" id="badges-h">Badges${nBadges ? ` <span class="count-pill">${nBadges}/${bd.length}</span>` : ''}</h2>
+      <section class="section" aria-labelledby="badges-h"><h2 class="section-title" id="badges-h">Badges${nBadges ? ` ${chip(`${nBadges}/${bd.length}`, 'solid')}` : ''}</h2>
         ${badgeBlock(bd)}</section>
     </div>
     <div class="split even">

@@ -13,6 +13,20 @@
 // from a throwaway local server, every other host is blocked, and the exercise demos Worker is
 // faked inside the browser (see `demos: true`).
 //
+// This file is large on purpose (one file, no build). Run one check with `--only name`, e.g.
+// `node tools/ui-check.mjs --only timer-stable,tap-targets`; an unknown name lists every check.
+// Nothing is exported: importing this file would run main(). The check groups, in file order
+// (find each by its `// ----------` heading):
+//   layout        no-h-overflow (+ -ends), player-no-scroll, font-blocked, today/progress page checks
+//   player        toast, paused stamp, timer-stable*, clip, cue and coach room, rest chip, quit-confirm-focus-ring
+//   sheets        How to sheet position, height, close reach, run-sheet Demo chip
+//   tab bar       tabbar-phone, -desk, -focus-clear, -clear, -hidden-in-player
+//   done / over   done-*, calendar-late-not-error, over-not-complete, today-states
+//   type          min-font-11 (no text under 11px, every page and the player)
+//   components    lrow-*, brand-mark, lock-glyph
+//   focus & taps  focus-visible-on-pine, focus-ring-per-pine-surface, tap-targets*
+//   shots-*       screenshot scenes, run only with --shots <dir>
+//
 // HOW TO ADD A CHECK (near "CHECKS" at the bottom):
 //
 //   check('name', { viewports: ['phone', [320, 568]], state: 'busy', route: ['today'], demos: true },
@@ -52,7 +66,7 @@ let fixtureBody = ''; // read once in main()
 
 // ---------- viewports and states ----------
 
-export const VIEWPORTS = { phone: [390, 844], short: [390, 667], desk: [1440, 900] };
+const VIEWPORTS = { phone: [390, 844], short: [390, 667], desk: [1440, 900] };
 
 // Both states seed `fitmas.v1` before the app loads and pin the date with ?debug&date=.
 // 'fresh': a first visit on 1 Dec 2026 (Day 1 is today). The only thing stored is the plan seed, so the
@@ -177,7 +191,7 @@ function serve() {
 // ---------- check registry ----------
 
 const checks = [];
-export function check(name, opts, fn) {
+function check(name, opts, fn) {
   checks.push({ name, opts: { viewports: ['phone'], state: 'fresh', shots: 'auto', ...opts }, fn });
 }
 
@@ -193,11 +207,11 @@ const slug = (s) => String(s).replace(/[^a-z0-9.-]+/gi, '-').replace(/^-+|-+$/g,
 const run = { shotsDir: null, label: '', n: 0, demo: { inflight: 0, answered: 0 } }; // the run in progress (one at a time)
 
 // Two animation frames: whatever the app just changed has been laid out and painted.
-export const settle = (page) => page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+const settle = (page) => page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
 
 // With demos on: wait until the app has had its fixture answers (at least one, unless the page asks for
 // none within `first` ms) and none is in flight, then settle, so a clip band exists before it is measured.
-export async function demosQuiet(page, first = 0) {
+async function demosQuiet(page, first = 0) {
   if (!run.demoOn) return settle(page);
   const end = Date.now() + first;
   for (;;) {
@@ -211,7 +225,7 @@ export async function demosQuiet(page, first = 0) {
 }
 
 // Bounding box of the first visible match, or null when nothing matches or it is not rendered.
-export async function box(page, selector) {
+async function box(page, selector) {
   return page.evaluate((sel) => {
     const el = document.querySelector(sel);
     if (!el || el.getClientRects().length === 0) return null;
@@ -232,7 +246,7 @@ async function quietForShot(page, keepToast) {
 }
 
 // Full-page PNG into the --shots folder, named after the run. Does nothing without --shots.
-export async function shot(page, tag = '') {
+async function shot(page, tag = '') {
   if (!run.shotsDir) return;
   await quietForShot(page, run.toastShots);
   const file = join(run.shotsDir, `${run.label}${tag ? `__${slug(tag)}` : ''}.png`);
@@ -243,7 +257,7 @@ const player = (page) => page.locator('[data-player]');
 
 // From Today, press Start and then Go: the workout is running on its first segment.
 // { run: false } stops at the "Ready" screen instead.
-export async function startWorkout(page, { run: go = true } = {}) {
+async function startWorkout(page, { run: go = true } = {}) {
   if (!/^#\/?today$/.test(await page.evaluate(() => location.hash)) && !(await page.locator('[data-act="start"]').count())) {
     await page.evaluate(() => { location.hash = '#/today'; });
     await settle(page);
@@ -256,7 +270,7 @@ export async function startWorkout(page, { run: go = true } = {}) {
 }
 
 // Press Skip once. After the last segment the app leaves the player (to #done/N); that is not an error.
-export async function skip(page) {
+async function skip(page) {
   const btn = page.locator('[data-act="pl-skip"]');
   if (!(await btn.count())) return false;
   await btn.click();
@@ -267,7 +281,7 @@ export async function skip(page) {
 
 // Skip until the player shows a segment matching `want`: 'work' | 'rest' | 'clip' (a work segment
 // with a demo clip) | 'noclip' (a work segment without one). Returns false (and stays put) after `max` skips.
-export async function skipTo(page, want, max = 40) {
+async function skipTo(page, want, max = 40) {
   const sel = { work: '.player.is-work', rest: '.player.is-rest', clip: '.player.is-work.has-demo', noclip: '.player.is-work:not(.has-demo)' }[want];
   assert.ok(sel, `skipTo: unknown segment kind ${want}`);
   await demosQuiet(page);
@@ -279,14 +293,14 @@ export async function skipTo(page, want, max = 40) {
 }
 
 // Press Pause (the main button) when the workout is running.
-export async function pause(page) {
+async function pause(page) {
   if (await page.locator('.player.is-running').count()) await page.locator('[data-act="pl-toggle"]').click();
   await page.waitForSelector('.player.is-paused');
   await settle(page);
 }
 
 // Skip to the end of the workout and wait for the done screen. Returns once the hash is #done/N.
-export async function finishWorkout(page, max = 80) {
+async function finishWorkout(page, max = 80) {
   for (let i = 0; i < max && (await player(page).count()); i++) await skip(page);
   await page.waitForFunction(() => /^#\/?done\//.test(location.hash));
   await settle(page);
@@ -294,7 +308,7 @@ export async function finishWorkout(page, max = 80) {
 
 // Open a move's "How to" sheet. fromPlayer: the player's How to button (waits for a move with a clip,
 // skipping ahead if needed); otherwise the first move name on the current page. Needs demos: true.
-export async function openHowto(page, fromPlayer = false) {
+async function openHowto(page, fromPlayer = false) {
   if (fromPlayer) {
     assert.ok(await skipTo(page, 'clip'), 'no segment with a How to button within reach');
     await page.locator('.pl-howto').first().click();
@@ -405,12 +419,14 @@ async function runOne(browser, base, c, vp, routeName, stateName) {
 // Everything below is what later tasks extend. Keep each check small and name it for what it guards.
 
 // Nothing may be wider than the screen on any page.
-const OVERFLOW_ROUTES = ['today', 'day/8', 'progress', 'settings', 'calendar'];
+const OVERFLOW_ROUTES = ['today', 'day/8', 'progress', 'settings', 'calendar', 'done/13', 'story/13'];
 async function noHOverflow(page) {
   const o = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - innerWidth)); // scrollbar-gutter makes scrollWidth smaller than innerWidth
   assert.equal(o, 0, `page is ${o}px wider than the viewport`);
 }
 check('no-h-overflow', { viewports: ['phone', 'short', 'desk', [320, 568]], state: 'busy', route: OVERFLOW_ROUTES }, noHOverflow);
+// The two ends of the programme: before Day 1 (pre-start) and after Day 30 (Over, some or no days done).
+check('no-h-overflow-ends', { viewports: ['phone', [320, 568], 'desk'], state: ['before', 'over', 'over-none'], route: ['today', 'calendar', 'progress'] }, noHOverflow);
 
 // The player is one screen: the page never scrolls and neither does the player, on every segment.
 async function playerNoScroll(page) {
@@ -1037,7 +1053,7 @@ async function smallText(page, where) {
   });
   assert.deepEqual(small, [], `${where}: text under 11px: ${small.slice(0, 5).join(' ; ')}`);
 }
-check('min-font-11', { viewports: ['phone'], state: ['busy', 'fresh'], demos: true, route: ['today', 'calendar', 'day/8', 'day/9', 'day/20', 'progress', 'settings'] },
+check('min-font-11', { viewports: ['phone'], state: ['busy', 'fresh'], demos: true, route: ['today', 'calendar', 'day/8', 'day/9', 'day/20', 'progress', 'settings', 'done/13', 'story/13'] },
   async (page, vp) => {
     await smallText(page, `${vp.state} ${vp.route}`);
     if (vp.route !== 'today') return;
@@ -1276,6 +1292,37 @@ check('clip-focus-ring', { viewports: ['phone'], state: 'busy', demos: true },
     const spread = parseFloat(ring.shadow.match(/\d+(\.\d+)?px(?=\s*$|\s*,)/)?.[0] || ring.shadow.split(/\s+/).filter((x) => /px/.test(x)).pop());
     assert.ok(spread > ring.outline + ring.offset, `the pine shadow (${spread}px) does not extend past the cream outline (${ring.offset + ring.outline}px): ${ring.shadow}`);
     await shot(page, 'focus');
+  });
+
+// The quit confirm is a cranberry-tint panel inside the player (pine at work, cream at rest). The control that
+// takes focus when it opens ("Keep going") and the others must show a ring of >= 3:1 against that panel.
+check('quit-confirm-focus-ring', { viewports: ['phone', [320, 568]], state: 'busy', demos: true },
+  async (page) => {
+    const probe = async (where) => {
+      await page.locator('.pl-quit').focus();
+      await page.keyboard.press('Enter'); // keyboard modality, so :focus-visible applies to the auto-focused button
+      await page.locator('.pl-confirm').waitFor();
+      await settle(page);
+      for (let i = 0; i < 2; i++) {
+        const r = await page.evaluate(() => {
+          const el = document.activeElement;
+          const cs = getComputedStyle(el);
+          return { inPanel: !!el.closest('.pl-confirm'), name: el.textContent.trim(), vis: el.matches(':focus-visible'), style: cs.outlineStyle, ring: cs.outlineColor, bg: getComputedStyle(document.querySelector('.pl-confirm')).backgroundColor };
+        });
+        assert.ok(r.inPanel, `${where}: focus is not in the confirm panel`);
+        assert.ok(r.vis && r.style !== 'none', `${where}: "${r.name}" shows no focus ring`);
+        const c = ringContrast(r.ring, r.bg);
+        assert.ok(c >= 3, `${where}: "${r.name}" ring ${r.ring} on the panel ${r.bg} is ${c.toFixed(2)}:1`);
+        await page.keyboard.press('Tab');
+      }
+      await page.locator('[data-act="pl-keep"]').click();
+      await page.locator('.pl-confirm').waitFor({ state: 'detached' });
+    };
+    await startWorkout(page);
+    assert.ok(await skipTo(page, 'work'), 'no work segment');
+    await probe('work');
+    assert.ok(await skipTo(page, 'rest'), 'no rest segment');
+    await probe('rest');
   });
 
 // Cold start: the demo data arrives a while after the move began, the band appears mid-move, and
@@ -1593,6 +1640,13 @@ check('safety-box-stacked', { viewports: ['phone'], state: 'busy', demos: true, 
   });
 
 // Every Today state renders on a phone and on the desk without overflow or a rank of "Unranked".
+check('min-font-and-taps-ends', { viewports: ['phone', [320, 568]], state: ['before', 'over'], route: 'today', demos: true },
+  async (page, vp) => {
+    await smallText(page, `${vp.state} today`);
+    const bad = await tapTargets(page);
+    assert.deepEqual(bad, [], `${vp.state} today: under 44x44: ${bad.map((b) => `${b.sel} "${b.name}" ${b.w}x${b.h}`).join('; ')}`);
+  });
+
 check('today-states', { viewports: ['phone', [320, 568], 'desk'], state: ['before', 'over'], route: 'today' },
   async (page) => {
     const o = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - innerWidth));
@@ -1745,7 +1799,7 @@ check('lock-glyph', { viewports: ['phone', [320, 568]], state: ['busy', 'fresh']
 // Tab through the page. For every control that takes focus, find what is painted behind its ring and
 // require 3:1 between the ring colour and that surface. Pine and lime surfaces are where a cranberry or
 // lime ring used to vanish. `pine` routes must also put at least one focused control on a pine surface.
-export async function tabAll(page, max = 140) {
+async function tabAll(page, max = 140) {
   const seen = [];
   await page.evaluate(() => { document.activeElement?.blur?.(); window.scrollTo(0, 0); });
   for (let i = 0; i < max; i++) {
@@ -1862,7 +1916,7 @@ check('focus-ring-per-pine-surface', { viewports: ['phone'], state: 'busy', rout
 //   - the skip link: visually hidden until focused
 //   - inputs inside a switch/choice/file label: the label is the target and is measured instead
 const TAP_SEL = 'a, button, input, select, textarea, summary, label.choice, label.toggle, label.file';
-export async function tapTargets(page) {
+async function tapTargets(page) {
   return page.evaluate((sel) => {
     const out = [];
     for (const el of document.querySelectorAll(sel)) {
@@ -1884,7 +1938,7 @@ export async function tapTargets(page) {
     return out;
   }, TAP_SEL);
 }
-const TAP_ROUTES = ['today', 'calendar', 'day/8', 'progress', 'settings', 'done/13'];
+const TAP_ROUTES = ['today', 'calendar', 'day/8', 'progress', 'settings', 'done/13', 'story/13'];
 check('tap-targets', { viewports: ['phone', 'short'], state: ['busy', 'fresh'], route: TAP_ROUTES, demos: true },
   async (page) => {
     // Open every disclosure so what is inside is measured too.

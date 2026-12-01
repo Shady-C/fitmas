@@ -326,7 +326,6 @@ function fitPlayer() {
     // The clock overflows upward when it is too short: measure what it holds instead.
     const short = () => [...clock.children].reduce((sum, el) => {
       const cs = getComputedStyle(el);
-      if (cs.position === 'absolute') return sum;
       return sum + el.offsetHeight + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom);
     }, 0) + 4 - clock.clientHeight;
     const clip = band && band.querySelector('.pl-clip');

@@ -210,3 +210,28 @@ test('every :hover rule is gated by (hover:hover) and (pointer:fine)', () => {
   for (const file of CSS) for (const sel of ungatedHovers(read(file))) bad.push(`${file}: ${sel}`);
   assert.deepEqual(bad, []);
 });
+
+// Box shadows: no elevation anywhere. The only three declarations are the two segment-flash insets (a still
+// colour frame, not depth) and the focus ring on the clip's controls (a pine halo so the cream ring reads on footage).
+const SHADOW_OK = {
+  'css/styles.css': ['.is-work .pl-flash', '.is-rest .pl-flash', '.player .pl-clip :focus-visible'],
+};
+export function shadowSelectors(css) {
+  const out = [];
+  for (const m of strip(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (/(^|[;\s])box-shadow\s*:/.test(m[2])) out.push(m[1].trim());
+  }
+  return out;
+}
+
+test('the shadow scanner flags a planted box-shadow, in a rule or inside a media query', () => {
+  assert.deepEqual(shadowSelectors('.a{color:red}.card{box-shadow:0 2px 4px #000}'), ['.card']);
+  assert.deepEqual(shadowSelectors('@media (min-width:700px){.b{border:0;box-shadow:none}}'), ['.b']);
+  assert.deepEqual(shadowSelectors('.c{color:red} /* .d{box-shadow:0 0 1px} */'), []);
+});
+
+test('box-shadow appears only on the allow-listed selectors', () => {
+  const found = {};
+  for (const file of CSS) found[file] = shadowSelectors(readFileSync(file, 'utf8')).filter(Boolean);
+  for (const file of CSS) assert.deepEqual(found[file], SHADOW_OK[file] || [], `${file}: unexpected box-shadow`);
+});

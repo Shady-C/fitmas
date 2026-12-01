@@ -240,7 +240,7 @@ Project rules:
 
 Deliberate differences from the text above:
 
-- `.pl-name` and `.brand` are two more fluid type one-offs outside the eight-step scale.
+- `.pl-name` and `.brand` are two more fluid type one-offs outside the eight-step scale, as are `.bignum small,.bigstats small` (`font-size:.5em`, relative to the number beside it) and the container-sized `.ticket-phase`.
 - Two tokens the spec did not name: `--focus-w` (focus ring width, kept out of the border budget) and `--stripe` (the coach's stripe).
 - `.card-note-row` is a modifier of `card-note` for Today's one-line notices; `status` has a fourth kind, `plain` (no dot).
 - `lrow` takes three extra options: `href` (the title is a stretched link), `noteHtml` (a full-width note line) and `wrap` (two-line title).
@@ -257,6 +257,9 @@ Deliberate differences from the text above:
 - No blanket "hide the cue on short screens" rule: when the clock box is too short, `fitPlayer` gives way above the timer in the order clip (shrink, then hide), coach line (its slot shrinks, then it hides), cue last. The coach line shows on moves without a clip down to 667px tall.
 - The clip's slot is a function of the viewport: 27dvh tall, at most 3:4 of the card's width; a wide clip on a narrow phone is cropped (object-fit:cover) to no squarer than 4:3. On screens 741px and taller a move without a clip gives the coach line the same slot (centred, a larger quote), the cue is `--t-title` and the player's gap is `--space-4`.
 - The clip's frame (`--bw` currentColor) appears with its first frame of video (`.has-frame` on `loadeddata`); until then the box is a borderless pine-soft (pine-tint at rest) placeholder of the same size with the How to button.
+- `.pl-paused` (the PAUSED stamp) is in flow above the timer at zero net height, lifted to straddle the digits' top edge, not absolutely positioned.
+- `js/story.js` changed its font stack and now calls `document.fonts.load` for the bundled 800 italic face, because Impact left the stack and the canvas needs the face fetched before it draws.
+- Critique rounds: round 3 scored 29/40 (snapshot `.impeccable/critique/2026-12-01T22-42-07Z__index-html.md`) with one P1 (the player toast over the timer and next-up), fixed afterwards.
 - The screen-dim note covers the cue (same box) instead of replacing it, so pausing never resizes the clip.
 - The disabled Back button stays opaque (its label dims, its edge is pine-soft / `--line`), so its focus ring keeps full contrast.
 - Today's meta line labels the rank part (`rankMeta` next to `rankLabel`): "Rank: Foundation" once earned, "First rank 4/5" before. Each part is kept together with no-break spaces, so a narrow phone wraps it only after a "· ". The Progress streak box says "Best streak".
