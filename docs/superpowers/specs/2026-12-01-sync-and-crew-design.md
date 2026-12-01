@@ -17,7 +17,7 @@ streak sitting next to yours, and a friend able to poke you, pull harder than ba
 
 ## Goals
 
-- Optional sign-in (emailed magic link, Apple, Google). Without it, Fitmas works exactly as
+- Optional sign-in: emailed magic link and Google (owner's choice; Apple is not at launch). Without it, Fitmas works exactly as
   today; signing in turns on sync and Crew.
 - Sync: the same progress (days, swaps, benchmarks, notes, settings, start date, plan seed)
   on every signed-in device, merged with the app's existing merge rules.
@@ -68,7 +68,7 @@ streak sitting next to yours, and a friend able to poke you, pull harder than ba
 ## Approaches considered
 
 1. **Supabase (chosen by the owner):** hosted Postgres with built-in auth (magic link,
-   Apple, Google) and row-level security; optional realtime. Fastest and safest: no
+   Google) and row-level security; optional realtime. Fastest and safest: no
    hand-written auth. Costs a second platform next to the demos Worker.
 2. **Cloudflare Workers + D1:** one platform, cheapest, but we would write sign-in
    (magic links, OAuth) ourselves. Slower and riskier.
@@ -130,12 +130,17 @@ bots with the Coach and chat with nudges, and ranks streaks instead of steps.
 
 ### 3. Sign-in and account (Settings)
 
-- "Sign in to sync" in Settings: email magic link, Continue with Apple, Continue with Google.
+- "Sign in to sync" in Settings: email magic link and Continue with Google.
   On first sign-in, ask for a display name (prefilled from the provider when available).
 - Signed in: show name, "Synced just now / waiting for connection", Invite link (copy/share),
   regenerate link, Sign out (keeps this device's progress; option to remove it from the
   device), Delete account (removes all server data after a typed confirmation).
 - A short privacy note: what is stored (email, display name, progress) and what friends see.
+  It is also a real page (`#privacy`), because Google's consent screen needs a privacy
+  policy URL.
+- Email links are sent through a custom SMTP provider (e.g. Resend) on a domain the owner
+  controls; Supabase's built-in mailer allows too few emails for sharing widely. The README
+  setup covers it.
 
 ### 4. Invite flow (`#join/<code>`)
 
@@ -152,12 +157,18 @@ bots with the Coach and chat with nudges, and ranks streaks instead of steps.
 ### 5. Crew card (Today screen, under the workout card)
 
 - Rows: rank/medal, initials avatar, name ("You" for self), current streak, today's status.
+- Finished runs: a friend who has completed every day shows "Finished ✓ 30/30" (with
+  `totalDays`) and sorts above everyone still going; finishing never decays to 0. Starting
+  a new run (reset) shows the new run's streak; the row also keeps a lifetime best streak,
+  so `crew_stats`/`crew_board()` carry `lifetime_best` and a `finished` flag, and the client
+  keeps lifetime best across resets (stored outside the per-run `days`).
 - Staleness: a friend's published streak counts only if their `last_on_time_date` is their
   today or yesterday (in their `tz`); otherwise it shows 0. Today's status is relative to the
   friend's own day.
 - Empty crew: the Coach row ("The Coach · N days · ✓ always", N = the viewer's day number).
-- Identity: Supabase links sign-in methods that share a verified email. Someone using
-  Apple's hidden relay email on one device and Google on another gets two accounts; that
+- Identity: Supabase links sign-in methods that share a verified email (email link and
+  Google with the same address land on one account). Different addresses mean different
+  accounts; that
   is accepted for now (no manual account linking). **(Builder's call.)**
 - Refresh on open and when the page becomes visible; realtime updates are the builder's call.
 - Tap a friend: small sheet with their streak, best, days done, and Nudge (if they haven't
@@ -174,7 +185,7 @@ bots with the Coach and chat with nudges, and ranks streaks instead of steps.
 ### 7. Forks and config
 
 - No `cloud` in `program.js` → no sign-in, no Crew card, no `#join` route: today's Fitmas.
-- README: create a Supabase project, run the migrations, enable email/Apple/Google
+- README: create a Supabase project, run the migrations, enable email (custom SMTP) and Google
   providers, set the redirect URL to the Pages URL, paste URL + anon key into `program.js`.
 
 ### 8. Tests
