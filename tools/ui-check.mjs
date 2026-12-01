@@ -19,14 +19,16 @@
 //     async (page, vp) => { /* assert with node:assert; page is a Playwright Page */ });
 //
 //   viewports  names from VIEWPORTS or [width, height] pairs. Default ['phone'].
-//   state      'fresh' (default) or 'busy', see STATES.
+//   state      'fresh' (default) or 'busy', see STATES, or a list of both: the check then runs once per state.
 //   route      one hash route or a list. The check runs once per route (and per viewport).
 //              Omit it and the check starts on #today; use startWorkout(page) to get to the player.
 //   demos      true turns exercise demos on in the page (faked, offline). Default off.
 //   block      URL patterns (strings or RegExps) to abort, e.g. [/\.woff2$/] to test a blocked font.
 //   demoDelay  ms to hold back every fake /exercises/<id> answer (needs demos: true), to test the loading state.
 //   shots      'auto' (default) saves one full-page PNG when the run ends; 'own' means the check
-//              calls shot(page, 'tag') itself when it wants pictures.
+//              calls shot(page, 'tag') itself when it wants pictures. Every shot first waits until the
+//              player's segment flash is over and no toast is up (washed-out pictures otherwise).
+//   toastShots true when the toast is the subject: shots then keep it (they still skip the flash).
 //   only       'shots' makes it a screenshot-pass scene: it runs only when --shots is given.
 //
 // A run FAILS when the page throws, logs a console error, gets a >= 400 answer from the app's own server,
@@ -177,9 +179,21 @@ export async function box(page, selector) {
   }, selector);
 }
 
+// Wait until the player's segment-change flash has ended and (unless keepToast) no toast is showing.
+async function quietForShot(page, keepToast) {
+  await page.waitForFunction((keep) => {
+    if (document.querySelector('.pl-flash.is-on')) return false;
+    if (document.getAnimations().some((a) => a.playState === 'running' && a.effect?.target?.closest?.('.pl-flash, #toast'))) return false;
+    const t = document.querySelector('#toast');
+    return keep || !t || !t.textContent.trim();
+  }, keepToast, { timeout: 7000 }).catch(() => {}); // a picture with the toast beats no picture
+  await settle(page);
+}
+
 // Full-page PNG into the --shots folder, named after the run. Does nothing without --shots.
 export async function shot(page, tag = '') {
   if (!run.shotsDir) return;
+  await quietForShot(page, run.toastShots);
   const file = join(run.shotsDir, `${run.label}${tag ? `__${slug(tag)}` : ''}.png`);
   await page.screenshot({ path: file, fullPage: true });
 }
@@ -294,9 +308,9 @@ function installRoutes(context, base, opts, errors) {
   }
 }
 
-async function runOne(browser, base, c, vp, routeName) {
-  const state = STATES[c.opts.state];
-  assert.ok(state, `unknown state ${c.opts.state}`);
+async function runOne(browser, base, c, vp, routeName, stateName) {
+  const state = STATES[stateName];
+  assert.ok(state, `unknown state ${stateName}`);
   const context = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, deviceScaleFactor: 1 });
   const errors = [];
   try {
@@ -330,11 +344,13 @@ async function runOne(browser, base, c, vp, routeName) {
     await page.evaluate(() => document.fonts && document.fonts.ready);
     if (!c.opts.demoDelay) await demosQuiet(page, 1500); // a check that delays the answers wants to see them pending
     if (errors.length) throw new Error(errors[0]);
-    run.label = [slug(c.name), slug(vp.name), routeName ? slug(routeName) : ''].filter(Boolean).join('__');
+    const states = [].concat(c.opts.state);
+    run.label = [slug(c.name), states.length > 1 ? stateName : '', slug(vp.name), routeName ? slug(routeName) : ''].filter(Boolean).join('__');
+    run.toastShots = !!c.opts.toastShots;
     run.n = 0;
     run.segShots = c.opts.shots === 'auto' && !c.opts.only; // per-segment pictures for player checks
     try {
-      await c.fn(page, { ...vp, route: routeName || null, state: c.opts.state });
+      await c.fn(page, { ...vp, route: routeName || null, state: stateName });
       if (errors.length) throw new Error(errors[0]);
     } finally {
       if (c.opts.shots === 'auto') await shot(page, 'end').catch(() => {});
@@ -374,7 +390,7 @@ check('player-no-scroll', { viewports: ['phone', 'short', 'desk'], state: 'busy'
 const hit = (a, b) => a && b && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 // The skip toast in the player never covers Quit, the top rows, the How to button or the controls.
-check('toast-clear-of-quit', { viewports: ['phone', 'short', 'desk'], state: 'busy', demos: true },
+check('toast-clear-of-quit', { viewports: ['phone', 'short', 'desk'], state: 'busy', demos: true, toastShots: true },
   async (page) => {
     await startWorkout(page);
     assert.ok(await skipTo(page, 'clip'), 'no clip segment reached');
@@ -500,25 +516,33 @@ check('dialog-locks-scroll', { viewports: ['desk'], state: 'busy', demos: true, 
 
 // ---------- Task 3: display font and type scale ----------
 
-// No rendered text is smaller than 11px: every element with its own visible text, on every page,
-// in the player (work and rest) and in the open How to sheet.
+// No rendered text is smaller than 11px: every element with its own visible text, and every ::before
+// or ::after that renders text (content other than none or an empty string), on every page in both
+// states, in the player (work, rest, paused), in the open How to sheet and on the done screen.
 async function smallText(page, where) {
   const small = await page.evaluate(() => {
     const out = [];
+    const name = (el) => `${el.tagName.toLowerCase()}.${String(el.className).trim().replace(/\s+/g, '.')}`;
     for (const el of document.querySelectorAll('body *')) {
       if (!el.checkVisibility || !el.checkVisibility({ visibilityProperty: true })) continue;
       if (el.closest('.sr-only')) continue;
+      for (const pseudo of ['::before', '::after']) {
+        const cs = getComputedStyle(el, pseudo);
+        if (cs.display === 'none' || /^(none|normal|""|'')$/.test(cs.content.trim())) continue;
+        const fs = parseFloat(cs.fontSize);
+        if (fs < 11) out.push(`${name(el)}${pseudo} ${fs}px ${cs.content.slice(0, 20)}`);
+      }
       if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
       const fs = parseFloat(getComputedStyle(el).fontSize);
-      if (fs < 11) out.push(`${el.tagName.toLowerCase()}.${String(el.className).trim().replace(/\s+/g, '.')} ${fs}px "${el.textContent.trim().slice(0, 20)}"`);
+      if (fs < 11) out.push(`${name(el)} ${fs}px "${el.textContent.trim().slice(0, 20)}"`);
     }
     return out;
   });
   assert.deepEqual(small, [], `${where}: text under 11px: ${small.slice(0, 5).join(' ; ')}`);
 }
-check('min-font-11', { viewports: ['phone'], state: 'busy', demos: true, route: ['today', 'calendar', 'day/8', 'day/9', 'day/20', 'progress', 'settings'] },
+check('min-font-11', { viewports: ['phone'], state: ['busy', 'fresh'], demos: true, route: ['today', 'calendar', 'day/8', 'day/9', 'day/20', 'progress', 'settings'] },
   async (page, vp) => {
-    await smallText(page, vp.route);
+    await smallText(page, `${vp.state} ${vp.route}`);
     if (vp.route !== 'today') return;
     await openHowto(page, false);
     await smallText(page, 'How to (run sheet)');
@@ -531,6 +555,8 @@ check('min-font-11', { viewports: ['phone'], state: 'busy', demos: true, route: 
     await smallText(page, 'player, rest');
     await pause(page);
     await smallText(page, 'player, paused');
+    await finishWorkout(page);
+    await smallText(page, `${vp.state} done screen`);
   });
 
 // With the display font blocked (offline first visit, slow network), the wider fallback face
@@ -619,15 +645,18 @@ async function main() {
       total++;
       let bad = false;
       const routes = c.opts.route === undefined ? [null] : [].concat(c.opts.route);
-      for (const v of c.opts.viewports) {
-        const vp = vpOf(v);
-        for (const r of routes) {
-          try {
-            await runOne(browser, served.base, c, vp, r);
-          } catch (err) {
-            bad = true;
-            const msg = String((err && err.message) || err).split('\n').filter(Boolean).slice(0, 3).join(' | ');
-            console.log(`FAIL ${c.name} @${vp.name}${r ? ` ${r}` : ''}: ${msg}`);
+      const states = [].concat(c.opts.state);
+      for (const st of states) {
+        for (const v of c.opts.viewports) {
+          const vp = vpOf(v);
+          for (const r of routes) {
+            try {
+              await runOne(browser, served.base, c, vp, r, st);
+            } catch (err) {
+              bad = true;
+              const msg = String((err && err.message) || err).split('\n').filter(Boolean).slice(0, 3).join(' | ');
+              console.log(`FAIL ${c.name}${states.length > 1 ? ` [${st}]` : ''} @${vp.name}${r ? ` ${r}` : ''}: ${msg}`);
+            }
           }
         }
       }

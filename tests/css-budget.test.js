@@ -55,9 +55,13 @@ test('display font is bundled and Impact is gone', () => {
 });
 
 test('font sizes come from the scale', () => {
-  const raw = [...declarations('font-size'), ...fontShorthandSizes()].filter((d) => !/var\(--t-/.test(d.value));
-  assert.ok(raw.length <= 8, raw.map((d) => d.value).join(' | ')); // fluid one-offs only (timer, ticket number, pagehead h1, cqi labels)
-  for (const d of raw) assert.match(d.value, /clamp|min\(|cqi|em$/);
+  // Only a bare token counts as "from the scale"; a value that merely contains one is a one-off.
+  const raw = [...declarations('font-size'), ...fontShorthandSizes()].filter((d) => !/^var\(--t-[a-z0-9]+\)$/.test(d.value));
+  // The allowed one-offs (9): .pagehead h1, .ticket .number, .pl-name, .timer (twice: a vh fallback,
+  // then a cqi cap) are fluid clamps; .brand and .ticket-phase cap --t-d1 with min(); .pl-btn-t fits
+  // its label with cqi; `.bignum small, .bigstats small` is a relative .5em unit.
+  assert.ok(raw.length <= 9, raw.map((d) => d.value).join(' | '));
+  for (const d of raw) assert.match(d.value, /clamp|min\(|cqi|\dem$/, `${d.file}: ${d.value}`);
 });
 
 test('letter-spacing uses at most three values', () => {

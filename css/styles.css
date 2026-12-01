@@ -238,7 +238,7 @@ a.nextdoor:hover{background:var(--pine-tint)}
 .streakbox{display:grid;grid-template-columns:1fr 1fr;border:2px solid var(--pine);border-radius:.6rem}
 .streakbox>div{padding:1.2rem 1.1rem}
 .streakbox>div+div{border-left:2px dashed var(--line)}
-.streakbox .bignum{color:var(--pine);margin:.4rem 0 .3rem}
+.streakbox .bignum{font-size:var(--t-d1);color:var(--pine);margin:.4rem 0 .3rem}
 .streakbox p:last-child{font-size:var(--t-small);font-weight:650;color:var(--muted)}
 .ladder{list-style:none;margin:1rem 0 0;padding:0;display:grid;gap:.45rem}
 .rung{display:grid;grid-template-columns:2.2rem 1fr auto;grid-template-areas:"no name state" "no pips pips";align-items:center;gap:.2rem .75rem;border:2px solid var(--pine);border-radius:.45rem;padding:.65rem .9rem;background:var(--paper)}
@@ -365,6 +365,7 @@ body.is-playing .toast{top:auto;bottom:calc(var(--pl-ctl-h) + 1.6rem + env(safe-
 .pl-meta{display:flex;justify-content:space-between;gap:1rem;margin-top:.4rem}
 .pl-meta b{letter-spacing:0}
 .pl-live{display:flex;flex-direction:column;align-items:center;gap:.35rem}
+.pl-label{text-wrap:balance}
 .is-work .pl-label{color:var(--lime)}
 .is-rest .pl-label{color:var(--cranberry-deep)}
 .pl-name{font-size:clamp(1.9rem,min(10vw,6.6vh),5rem);line-height:.92;overflow-wrap:anywhere;max-width:100%}
