@@ -19,7 +19,7 @@ test('defaultState shape', () => {
     settings: { voice: P.defaultVoice, sound: true, vibrate: true },
     days: {}, pendingSwaps: {}, benchmarks: {}, session: null, badgesSeen: [],
     updatedAt: null, resetAt: null, lastExportAt: null, backupSnoozeUntil: null, rev: null,
-    lifetimeBest: 0, cloudOwner: null,
+    lifetimeBest: 0, cloudOwner: null, planAt: null,
   });
 });
 
@@ -33,6 +33,18 @@ test('resetState keeps lifetime best and owner', () => {
   assert.equal(s.cloudOwner, 'u1');
   assert.notEqual(s.seed, prev.seed);
   assert.equal(resetState(P, { ...prev, lifetimeBest: 9 }, new Date(2026, 11, 7, 12)).lifetimeBest, 9);
+});
+
+test('resetState stamps planAt with the reset time', () => {
+  const now = new Date(2026, 11, 7, 12);
+  assert.equal(resetState(P, defaultState(P, 42), now).planAt, now.toISOString());
+});
+
+test('migrate keeps a valid planAt and drops junk', () => {
+  assert.equal(migrate({ seed: 3 }, P, 1).planAt, null);
+  assert.equal(migrate({ planAt: 'soon' }, P, 1).planAt, null);
+  assert.equal(migrate({ planAt: 7 }, P, 1).planAt, null);
+  assert.equal(migrate({ planAt: '2026-12-01T08:00:00.000Z' }, P, 1).planAt, '2026-12-01T08:00:00.000Z');
 });
 
 test('migrate defaults lifetimeBest and cloudOwner', () => {

@@ -34,11 +34,12 @@ export function defaultState(program, seed = randomSeed()) {
     rev: null, // random per save: tells two saves with the same updatedAt apart
     lifetimeBest: 0, // best on-time streak of any earlier run: kept across resets
     cloudOwner: null, // the signed-in account id this progress belongs to, null if never synced
+    planAt: null, // ISO time the seed and Day 1 were last chosen (reset, first sign-in): later wins
   };
 }
 
 // A fresh run after Reset: new seed and no days, but the lifetime best streak and the owning
-// account carry over.
+// account carry over. planAt marks the new plan so it wins over copies saved later.
 export function resetState(program, prev, now) {
   let seed = randomSeed();
   while (prev && seed === prev.seed) seed = randomSeed();
@@ -47,6 +48,7 @@ export function resetState(program, prev, now) {
   const best = isObj(prev.days) ? streak(program, prev, now).best : 0;
   out.lifetimeBest = Math.max(bestOf(prev), best);
   out.cloudOwner = typeof prev.cloudOwner === 'string' && prev.cloudOwner ? prev.cloudOwner : null;
+  out.planAt = now.toISOString();
   return out;
 }
 
@@ -135,7 +137,7 @@ export function migrate(raw, program, seed) {
     out.session = { day: s.day, index: s.index, remaining: s.remaining, startedOn: s.startedOn, practice: s.practice };
   }
   if (Array.isArray(raw.badgesSeen)) out.badgesSeen = raw.badgesSeen.filter((x) => typeof x === 'string');
-  for (const k of ['updatedAt', 'resetAt', 'lastExportAt', 'backupSnoozeUntil']) out[k] = stampOrNull(raw[k]);
+  for (const k of ['updatedAt', 'resetAt', 'lastExportAt', 'backupSnoozeUntil', 'planAt']) out[k] = stampOrNull(raw[k]);
   out.rev = typeof raw.rev === 'string' && raw.rev.length <= 40 ? raw.rev : null;
   out.lifetimeBest = bestOf(raw);
   out.cloudOwner = typeof raw.cloudOwner === 'string' && raw.cloudOwner && raw.cloudOwner.length <= 64 ? raw.cloudOwner : null;
@@ -251,15 +253,24 @@ export function clearBeforeImport(storage = defaultStorage()) {
 const at = (s) => (s && s.updatedAt) || '';
 const latest = (a, b) => ((a || '') >= (b || '') ? a || b || null : b);
 
-// `mine` is this tab's copy, `theirs` the one in storage. Completed days are never lost, and a
-// reset or import (resetAt) wins over any copy that has not seen it. Pure: returns a new state.
+const owned = (s) => typeof s.cloudOwner === 'string' && s.cloudOwner !== '';
+
+// `mine` is this tab's copy, `theirs` the one in storage (or a device's copy and the server's).
+// Completed days are never lost, and a reset or import (resetAt) wins over any copy that has not
+// seen it. Exception: when exactly one copy belongs to an account (cloudOwner), the two are
+// unioned and the owned copy's resetAt is kept: a never-synced copy cannot reset an account, and
+// an account's reset does not erase what a device did before it first signed in. The seed, Day 1
+// and running session come from the copy with the later planAt (newer copy when equal).
+// Pure: returns a new state.
 export function mergeStates(mine, theirs) {
   if (!isObj(theirs)) return mine;
   if (!isObj(mine)) return theirs;
   const mineAt = at(mine);
   const theirsAt = at(theirs);
-  const mineReset = mine.resetAt || '';
-  const theirsReset = theirs.resetAt || '';
+  const ownedSide = owned(mine) === owned(theirs) ? null : owned(mine) ? mine : theirs;
+  // With exactly one owned side, neither reset stamp discards the other side's days.
+  const mineReset = ownedSide ? '' : mine.resetAt || '';
+  const theirsReset = ownedSide ? '' : theirs.resetAt || '';
   // A copy saved before the other side's reset/import loses. A copy that has not seen that reset
   // (older or no resetAt) but was saved after it, e.g. on an offline device, or one without any
   // stamp (an older version of the app), still contributes the days finished after the reset.
@@ -292,16 +303,23 @@ export function mergeStates(mine, theirs) {
     pendingSwaps[k] = { ...((theirs.pendingSwaps || {})[k] || {}), ...((mine.pendingSwaps || {})[k] || {}) };
   }
 
-  const session = newer.session && !days[newer.session.day] ? newer.session : null;
+  const minePlan = mine.planAt || '';
+  const theirsPlan = theirs.planAt || '';
+  const plan = minePlan === theirsPlan ? newer : theirsPlan > minePlan ? theirs : mine;
+  const session = plan.session && !days[plan.session.day] ? plan.session : null;
   return {
     ...newer,
+    seed: plan.seed,
+    startDate: plan.startDate,
     days,
     benchmarks,
     pendingSwaps,
     session,
     badgesSeen: [...new Set([...(mine.badgesSeen || []), ...(theirs.badgesSeen || [])])],
     updatedAt: latest(mine.updatedAt, theirs.updatedAt),
-    resetAt: latest(mine.resetAt, theirs.resetAt),
+    resetAt: ownedSide ? ownedSide.resetAt || null : latest(mine.resetAt, theirs.resetAt),
+    cloudOwner: ownedSide ? ownedSide.cloudOwner : newer.cloudOwner ?? null,
+    planAt: latest(mine.planAt, theirs.planAt),
     lastExportAt: latest(mine.lastExportAt, theirs.lastExportAt),
     backupSnoozeUntil: latest(mine.backupSnoozeUntil, theirs.backupSnoozeUntil),
     lifetimeBest: Math.max(bestOf(mine), bestOf(theirs)),

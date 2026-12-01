@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PROGRAM } from '../js/program.js';
-import { defaultState } from '../js/store.js';
+import { defaultState, mergeStates } from '../js/store.js';
 import { completedDays } from '../js/progress.js';
 import { ownerCheck, firstMerge, syncOnce, SyncConflict } from '../js/sync.js';
 
@@ -67,13 +67,54 @@ test('firstMerge tie keeps the server seed', () => {
 test('firstMerge loses neither side to a reset stamp and keeps the larger lifetime best', () => {
   // The server copy was reset after every local save: mergeStates alone would drop local days.
   const local = withDays(1, [1, 2, 3], { updatedAt: T(4), lifetimeBest: 7 });
-  const server = withDays(2, [10, 11], { updatedAt: T(12), resetAt: T(9), lifetimeBest: 2 });
-  for (const [a, b] of [[local, server], [server, local]]) {
-    const out = firstMerge(P, clone(a), clone(b));
-    assert.deepEqual(completedDays(P, out), [1, 2, 3, 10, 11]);
-    assert.equal(out.lifetimeBest, 7);
-    assert.equal(out.resetAt, T(9));
+  const server = withDays(2, [10, 11], { updatedAt: T(12), resetAt: T(9), lifetimeBest: 2, cloudOwner: 'u1' });
+  const out = firstMerge(P, clone(local), clone(server));
+  assert.deepEqual(completedDays(P, out), [1, 2, 3, 10, 11]);
+  assert.equal(out.lifetimeBest, 7);
+  assert.equal(out.resetAt, T(9));
+  // and the other way round: a local reset never discards the account's days
+  const out2 = firstMerge(P, clone({ ...server, cloudOwner: null }), clone({ ...local, cloudOwner: 'u1' }));
+  assert.deepEqual(completedDays(P, out2), [1, 2, 3, 10, 11]);
+  assert.equal(out2.lifetimeBest, 7);
+});
+
+test('firstMerge keeps the account\'s reset history, not a later local reset', () => {
+  // A never-signed-in laptop reset at L; the phone on the account still has an unpushed day 5.
+  const local = withDays(1, [1, 2, 3], { updatedAt: T(12), resetAt: T(10) });
+  const server = withDays(2, [1, 2], { updatedAt: T(5), resetAt: T(1), cloudOwner: 'u1' });
+  const out = firstMerge(P, local, server, new Date(T(20)));
+  assert.equal(out.resetAt, T(1));
+  const phone = { ...clone(server), days: { ...clone(server.days), 5: rec(T(6)) }, updatedAt: T(6) };
+  assert.deepEqual(completedDays(P, mergeStates(phone, out)), [1, 2, 3, 5]);
+  // another tab on the laptop still holds the unowned local copy with resetAt L
+  const tab = { ...clone(local), updatedAt: T(13) };
+  for (const m of [mergeStates(tab, out), mergeStates(out, tab)]) {
+    assert.deepEqual(completedDays(P, m), [1, 2, 3]);
+    assert.equal(m.seed, 1);
   }
+});
+
+test('firstMerge plan stays stable when an already-synced phone saves next', () => {
+  const local = withDays(1, [1, 2, 3], { startDate: '2026-12-01', updatedAt: T(4) });
+  const server = withDays(2, [4], { startDate: '2026-12-03', updatedAt: T(5), cloudOwner: 'u1' });
+  const now = new Date(T(10));
+  const merged = firstMerge(P, local, server, now);
+  assert.equal(merged.seed, 1);
+  assert.equal(merged.planAt, now.toISOString());
+  const phone = { ...clone(server), days: { ...clone(server.days), 5: rec(T(11)) }, updatedAt: T(11) };
+  for (const m of [mergeStates(phone, merged), mergeStates(merged, phone)]) {
+    assert.equal(m.seed, 1);
+    assert.equal(m.startDate, '2026-12-01');
+    assert.deepEqual(completedDays(P, m), [1, 2, 3, 4, 5]);
+  }
+});
+
+test('firstMerge takes the running session from the copy that keeps the plan', () => {
+  const session = { day: 4, index: 2, remaining: 20, startedOn: '2026-12-04', practice: false };
+  const local = withDays(1, [1, 2, 3], { updatedAt: T(4), session });
+  const server = withDays(2, [5], { updatedAt: T(9), cloudOwner: 'u1',
+    session: { day: 6, index: 0, remaining: null, startedOn: '2026-12-09', practice: false } });
+  assert.deepEqual(firstMerge(P, local, server).session, session);
 });
 
 // ---------- syncOnce ----------
@@ -143,4 +184,24 @@ test('null pull pushes local with rev null', async () => {
   assert.equal(s.pushes[0].rev, null);
   assert.deepEqual(s.pushes[0].state, clone(local));
   assert.deepEqual(out, { state: local, rev: 'r1' });
+});
+
+test('first sync retry after an empty pull uses firstMerge with the copy that appeared', async () => {
+  const local = withDays(1, [1, 2], { updatedAt: T(5) });
+  const server = withDays(2, [3, 4, 5], { updatedAt: T(4), resetAt: T(4), cloudOwner: 'u1' });
+  const s = fakeServer([{ ok: false, state: clone(server), rev: 'r2' }, { ok: true, rev: 'r3' }]);
+  const out = await syncOnce({ program: P, local, pull: async () => null, push: s.push, first: true, now: new Date(T(20)) });
+  assert.equal(s.pushes[1].rev, 'r2');
+  assert.equal(out.state.seed, 2);
+  assert.deepEqual(completedDays(P, out.state), [1, 2, 3, 4, 5]);
+  assert.equal(out.state.planAt, new Date(T(20)).toISOString());
+});
+
+test('a refused push\'s returned copy is passed through migrate', async () => {
+  const local = withDays(1, [1], { updatedAt: T(5) });
+  const raw = { ...clone(withDays(1, [2], { updatedAt: T(6) })), days: { 2: rec(T(3)), 3: { completedAt: 'junk' }, x: rec(T(3)) }, lifetimeBest: 'lots' };
+  const s = fakeServer([{ ok: false, state: raw, rev: 'r2' }, { ok: true, rev: 'r3' }]);
+  const out = await syncOnce({ program: P, local, pull: async () => null, push: s.push, first: false });
+  assert.deepEqual(Object.keys(out.state.days).sort(), ['1', '2']);
+  assert.equal(out.state.lifetimeBest, 0);
 });

@@ -226,3 +226,49 @@ test('backupDue: at least 3 completed days, no export in 7 days, not snoozed', (
   assert.equal(backupDue(st({ days, backupSnoozeUntil: snoozeUntil(new Date('2026-12-07T11:00:00.000Z')) }), now), true, 'snooze over');
   assert.equal(snoozeUntil(new Date('2026-12-07T11:00:00.000Z')), '2026-12-10T11:00:00.000Z');
 });
+
+// ---------- an unowned copy cannot reset an account; the plan follows planAt ----------
+
+test('an unowned copy\'s later reset does not discard an owned copy\'s days (both orders)', () => {
+  const owned = st({ seed: 1, cloudOwner: 'u1', resetAt: T(1), updatedAt: T(3), days: { 1: rec(T(2)), 2: rec(T(3)) } });
+  const unowned = st({ seed: 2, resetAt: T(5), updatedAt: T(6), days: { 3: rec(T(6)) } });
+  for (const m of [mergeStates(owned, unowned), mergeStates(unowned, owned)]) {
+    assert.deepEqual(Object.keys(m.days).sort(), ['1', '2', '3']);
+    assert.equal(m.resetAt, T(1), 'the owned side\'s reset history wins');
+    assert.equal(m.cloudOwner, 'u1');
+  }
+});
+
+test('an owned copy\'s later reset does not discard an unowned copy\'s days either (both orders)', () => {
+  const owned = st({ seed: 1, cloudOwner: 'u1', resetAt: T(5), updatedAt: T(6), days: { 3: rec(T(6)) } });
+  const unowned = st({ seed: 2, updatedAt: T(3), days: { 1: rec(T(2)), 2: rec(T(3)) } });
+  for (const m of [mergeStates(owned, unowned), mergeStates(unowned, owned)]) {
+    assert.deepEqual(Object.keys(m.days).sort(), ['1', '2', '3']);
+    assert.equal(m.resetAt, T(5));
+    assert.equal(m.cloudOwner, 'u1');
+  }
+});
+
+test('mergeStates takes seed, startDate and session from the later planAt', () => {
+  const planned = st({ seed: 1, startDate: '2026-12-01', planAt: T(2), updatedAt: T(2), cloudOwner: 'u1',
+    session: { day: 4, index: 1, remaining: 10, startedOn: '2026-12-04', practice: false } });
+  const newerSave = st({ seed: 2, startDate: '2026-12-03', planAt: null, updatedAt: T(8), cloudOwner: 'u1',
+    days: { 1: rec(T(8)) }, session: null });
+  for (const m of [mergeStates(planned, newerSave), mergeStates(newerSave, planned)]) {
+    assert.equal(m.seed, 1);
+    assert.equal(m.startDate, '2026-12-01');
+    assert.equal(m.session && m.session.day, 4);
+    assert.equal(m.planAt, T(2));
+    assert.equal(m.updatedAt, T(8));
+    assert.deepEqual(Object.keys(m.days), ['1']);
+  }
+});
+
+test('mergeStates with equal planAt keeps the newer copy\'s plan', () => {
+  const a = st({ seed: 1, startDate: '2026-12-01', updatedAt: T(2) });
+  const b = st({ seed: 2, startDate: '2026-12-03', updatedAt: T(8) });
+  for (const m of [mergeStates(a, b), mergeStates(b, a)]) {
+    assert.equal(m.seed, 2);
+    assert.equal(m.startDate, '2026-12-03');
+  }
+});
