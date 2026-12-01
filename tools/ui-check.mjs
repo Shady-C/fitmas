@@ -673,24 +673,42 @@ check('sheet-close-reach', { viewports: ['phone'], state: 'busy', demos: true, r
     assert.ok(c.w >= 44 && c.h >= 44, `Close is ${c.w}x${c.h}`);
   });
 
-// The Demo chip sits beside the name's first line, never on a line of its own, and no row grows tall.
-check('demo-chip-beside-name', { viewports: ['phone', [320, 568]], state: 'busy', demos: true, route: 'today' },
-  async (page) => {
+// The Demo chip sits beside the name's FIRST line (from 360px up) or, on the narrowest phones, on its own line
+// directly under the name with the same left edge; names are never shredded and no row grows tall.
+check('demo-chip-beside-name', { viewports: ['phone', [360, 640], [320, 568]], state: 'busy', demos: true, route: 'today' },
+  async (page, vp) => {
     await page.waitForSelector('.runsheet .move-howto + .chip-line');
     const rows = await page.evaluate(() => [...document.querySelectorAll('.runsheet .move')].map((li) => {
       const b = li.querySelector('button.move-howto');
       const c = li.querySelector('.chip-line');
+      const lines = []; // the visible name's line boxes (the screen-reader tail is out of the flow)
+      if (b) {
+        const w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+        for (let n = w.nextNode(); n; n = w.nextNode()) {
+          if (n.parentElement.closest('.sr-only') || !n.textContent.trim()) continue;
+          const rg = document.createRange(); rg.selectNodeContents(n);
+          lines.push(...[...rg.getClientRects()].filter((r) => r.width > 0));
+        }
+      }
+      const tops = [...new Set(lines.map((r) => Math.round(r.top)))];
       const rb = b?.getBoundingClientRect();
       const rc = c?.getBoundingClientRect();
-      return { name: b?.textContent.replace(': how to', '').trim(), h: li.getBoundingClientRect().height, bt: rb?.top, bb: rb?.bottom, br: rb?.right, bl: rb?.left, ct: rc?.top, cl: rc?.left, cb: rc?.bottom, rem: parseFloat(getComputedStyle(document.documentElement).fontSize) };
+      const text = b?.textContent.replace(': how to', '').trim();
+      return { name: text, len: text?.length, h: li.getBoundingClientRect().height, bh: rb?.height, nameTop: lines[0]?.top, lh: lines[0]?.height, nlines: tops.length, bb: lines.length ? Math.max(...lines.map((r) => r.bottom)) : rb?.bottom, br: rb?.right, bl: rb?.left, ct: rc?.top, cl: rc?.left, rem: parseFloat(getComputedStyle(document.documentElement).fontSize) };
     }));
     const withChip = rows.filter((r) => r.ct !== undefined);
     assert.ok(withChip.length >= 10, `only ${withChip.length} rows carry a chip`);
     for (const r of withChip) {
-      assert.ok(r.ct >= r.bt - 1 && r.ct < r.bb - 1, `${r.name}: chip top ${r.ct} is outside the name's box ${r.bt}..${r.bb}`);
-      assert.ok(r.cl >= r.br - 1, `${r.name}: chip left ${r.cl} is inside the name (right edge ${r.br})`);
+      const beside = r.ct < r.nameTop + r.lh && r.cl >= r.br - 1;
+      if (vp.w >= 360) assert.ok(beside, `${r.name}: the chip (top ${r.ct}, left ${r.cl}) is not beside the first line (top ${r.nameTop}, line ${r.lh}, name right edge ${r.br})`);
+      else assert.ok(beside || (Math.abs(r.cl - r.bl) <= 1 && r.ct >= r.bb - 4 && r.ct <= r.bb + 14), `${r.name}: the chip is neither beside the name nor directly under it with the same left edge (chip ${r.cl},${r.ct}; name ${r.bl}, bottom ${r.bb})`);
     }
-    for (const r of rows) assert.ok(r.h <= 6 * r.rem, `${r.name}: row is ${r.h}px tall`);
+    for (const r of rows) {
+      assert.ok(r.h <= 7 * r.rem, `${r.name}: row is ${r.h}px tall`);
+      // A name that fits one line at 390 must not be broken mid-word into a stack; any name stays within two lines (three for a very long one).
+      assert.ok(r.nlines <= (r.len > 20 ? 3 : 2), `${r.name}: the name runs over ${r.nlines} lines`);
+    }
+    if (vp.w <= 360) for (const r of rows) assert.ok(!(r.len <= 12) || r.nlines === 1 || / /.test(r.name), `${r.name}: a short single word is broken across lines`);
     const lefts = new Set(rows.filter((r) => r.bl !== undefined).map((r) => Math.round(r.bl)));
     assert.equal(lefts.size, 1, `names do not share a left edge: ${[...lefts]}`);
   });
@@ -707,20 +725,36 @@ check('sheet-clip-fits-landscape', { viewports: [[844, 390]], state: 'busy', dem
     assert.ok(r.vt >= r.dt && r.vb <= r.db + 0.5, `video ${r.vt}..${r.vb} is not inside the dialog ${r.dt}..${r.db}`);
   });
 
-// A stale cached answer is shown at once and redrawn when fresh data lands: focus on the credit link stays there.
+// A stale cached answer is shown at once and redrawn when fresh data lands; focus on the credit link stays on it.
+// The stale entry has NO clip, so the fresh sheet gains a <video> BEFORE the credit link: the credit link's position among
+// the focusable controls changes, and only a restore by identity (not by index, not "always Close") keeps focus on it.
+// The fresh answer is held at a gate that opens only once focus is on the credit link, so nothing here depends on timing.
 check('howto-keeps-focus-loaded', { viewports: ['desk'], state: 'busy', demos: true, route: 'today' }, async (page) => {
   const cache = JSON.parse(await page.evaluate(() => localStorage.getItem('fitmas.demos.v1')));
-  cache.Jumping_Jacks = { at: 0, data: { ...cache.Jumping_Jacks.data, overview: 'Stale overview.' } };
+  assert.ok(cache.Jumping_Jacks && cache.Jumping_Jacks.data.video, 'the fixture has no clip for the first move');
+  cache.Jumping_Jacks = { at: 0, data: { ...cache.Jumping_Jacks.data, video: null, overview: 'Stale overview.' } };
   await page.evaluate((c) => localStorage.setItem('fitmas.demos.v1', JSON.stringify(c)), cache);
-  await page.route(`${FAKE_ENDPOINT}/exercises/*`, async (r) => { await new Promise((ok) => setTimeout(ok, 2500)); await r.fallback(); });
-  await page.reload(); await page.waitForSelector('[data-nav][aria-current="page"]', { state: 'attached' });
-  await page.locator('[data-act="howto"]').first().click();
-  await page.locator('dialog.howto[open] .howto-overview').waitFor();
-  assert.match(await page.locator('.howto-overview').textContent(), /Stale/);
-  for (let i = 0; i < 6 && !(await page.evaluate(() => document.activeElement?.matches('.howto-credit a'))); i++) await page.keyboard.press('Tab');
-  assert.ok(await page.evaluate(() => document.activeElement?.matches('.howto-credit a')), 'could not tab to the credit');
-  await page.waitForFunction(() => !/Stale/.test(document.querySelector('.howto-overview')?.textContent || 'Stale'), null, { timeout: 8000 });
-  assert.ok(await page.evaluate(() => document.activeElement?.matches('.howto-credit a')), 'focus moved when fresh data redrew the sheet');
+  let release;
+  const gate = new Promise((ok) => { release = ok; });
+  await page.route(`${FAKE_ENDPOINT}/exercises/*`, async (r) => { await gate; await r.fallback(); });
+  try {
+    await page.reload(); await page.waitForSelector('[data-nav][aria-current="page"]', { state: 'attached' });
+    await page.locator('[data-act="howto"]').first().click();
+    await page.locator('dialog.howto[open] .howto-overview').waitFor();
+    assert.match(await page.locator('.howto-overview').textContent(), /Stale/);
+    assert.equal(await page.locator('dialog.howto[open] video').count(), 0, 'the stale sheet already has a clip');
+    for (let i = 0; i < 6 && !(await page.evaluate(() => document.activeElement?.matches('.howto-credit a'))); i++) await page.keyboard.press('Tab');
+    assert.ok(await page.evaluate(() => document.activeElement?.matches('.howto-credit a')), 'could not tab to the credit');
+    const idxBefore = await page.evaluate(() => [...document.querySelectorAll('dialog.howto a[href],dialog.howto button,dialog.howto video[controls]')].indexOf(document.activeElement));
+    release();
+    await page.locator('dialog.howto[open] video').first().waitFor({ state: 'attached' }); // the fresh data has redrawn the sheet
+    await settle(page);
+    const after = await page.evaluate(() => ({ credit: !!document.activeElement?.matches('.howto-credit a'), idx: [...document.querySelectorAll('dialog.howto a[href],dialog.howto button,dialog.howto video[controls]')].indexOf(document.activeElement), tag: document.activeElement?.tagName }));
+    assert.ok(after.credit, `focus moved to ${after.tag} when fresh data redrew the sheet`);
+    assert.notEqual(after.idx, idxBefore, 'the credit link kept its position: this check no longer tells identity from index restore');
+  } finally {
+    release();
+  }
 });
 
 // ---------- Task 8: bottom tab bar on phones ----------
@@ -745,6 +779,40 @@ check('tabbar-phone', { viewports: ['short', 'phone', [320, 568], [360, 640], [6
     assert.equal(r.links.filter((l) => l.cur === 'page').length, 1, 'exactly one tab is the current page');
     assert.ok(r.n.t > r.brandBottom, 'the bar overlaps the brand row');
     assert.ok(r.links.every((l) => !l.clipped), `a tab label is wider than its tab: ${JSON.stringify(r.links)}`);
+    // The label's own text (a Range around it) lies inside the link's content box: scrollWidth alone misses text that overflows visibly.
+    const text = await page.evaluate(() => [...document.querySelectorAll('.top nav a')].map((a) => {
+      const rg = document.createRange(); rg.selectNodeContents(a);
+      const t = rg.getBoundingClientRect(); const b = a.getBoundingClientRect(); const cs = getComputedStyle(a);
+      return { label: a.textContent.trim(), tl: t.left, tr: t.right, tt: t.top, tb: t.bottom, l: b.left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth), r: b.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth), t: b.top + parseFloat(cs.borderTopWidth), bt: b.bottom - parseFloat(cs.borderBottomWidth) };
+    }));
+    for (const x of text) assert.ok(x.tl >= x.l - 0.5 && x.tr <= x.r + 0.5 && x.tt >= x.t - 0.5 && x.tb <= x.bt + 0.5, `the label ${x.label} sticks out of its tab: ${JSON.stringify(x)}`);
+    // A tab focused from the keyboard draws its ring inside the tab: it would be clipped by the screen edge and cross the bar's hairline otherwise.
+    await page.locator('.top nav a').first().focus();
+    await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab'); // arrive by keyboard so :focus-visible matches
+    const ring = await page.evaluate(() => { const a = document.activeElement; return { on: a.matches('nav a:focus-visible'), off: parseFloat(getComputedStyle(a).outlineOffset) }; });
+    assert.ok(ring.on, 'could not focus a tab from the keyboard');
+    assert.ok(ring.off < 0, `the tab's focus ring offset is ${ring.off}px, it should sit inside the tab`);
+  });
+
+// Keyboard focus never leaves a control hidden under the fixed bar: Tab through everything in main.
+check('tabbar-focus-clear', { viewports: ['phone', [320, 568]], state: 'busy', route: 'today' },
+  async (page) => {
+    await page.evaluate(() => document.activeElement?.blur());
+    let seen = 0;
+    for (let i = 0; i < 120; i++) {
+      await page.keyboard.press('Tab');
+      await settle(page);
+      const r = await page.evaluate(() => {
+        const a = document.activeElement;
+        if (!a || !a.closest('main')) return { out: true };
+        const b = a.getBoundingClientRect();
+        return { top: b.top, bottom: b.bottom, nav: document.querySelector('.top nav').getBoundingClientRect().top, vh: innerHeight, name: (a.textContent || a.className || a.tagName).trim().slice(0, 30) };
+      });
+      if (r.out) { if (seen) break; continue; }
+      seen++;
+      if (r.bottom > 0 && r.top < r.vh) assert.ok(r.bottom <= r.nav + 0.5, `focused ${r.name} ends at ${r.bottom}, under the bar (top ${r.nav})`);
+    }
+    assert.ok(seen >= 10, `only ${seen} controls in main took focus`);
   });
 
 check('tabbar-desk', { viewports: ['desk', [700, 800], [844, 390]], state: 'busy', route: 'today' },

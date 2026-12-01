@@ -3,7 +3,7 @@
 
 /* ---------- base ---------- */
 *{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%;scrollbar-gutter:stable}
+html{-webkit-text-size-adjust:100%;scrollbar-gutter:stable;-webkit-tap-highlight-color:transparent}
 body{margin:0;background:var(--cream);color:var(--ink);font:var(--t-body)/1.5 var(--body);min-height:100vh;display:flex;flex-direction:column}
 main{flex:1}
 main:focus{outline:none}
@@ -80,6 +80,8 @@ body{padding-bottom:var(--tabbar-h)}
   nav a{height:100%;min-height:48px;padding:0 var(--space-1);border-bottom:0;border-top:var(--bw-strong) solid transparent;color:var(--muted);font-size:var(--t-label);letter-spacing:var(--track);text-transform:uppercase;white-space:nowrap;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
   nav a[aria-current=page]{border-top-color:var(--pine);color:var(--pine)}
   nav a:active{background:var(--pine-tint);color:var(--pine)}
+  nav a:focus-visible{outline-offset:calc(-1 * var(--focus-w) - 2px)} /* inside the tab: the screen edge and the bar's hairline would cut a ring outside it */
+  html{scroll-padding-bottom:var(--tabbar-h)} /* keyboard focus scrolls clear of the bar */
   @media (max-width:359.98px){nav a{letter-spacing:.02em}} /* 320px: CALENDAR must fit a quarter */
   footer{padding-bottom:var(--space-6)}
 }
@@ -174,10 +176,11 @@ a.nextdoor:hover{background:var(--pine-tint)}
 .move-name{display:block;font-weight:700;font-size:var(--t-title);line-height:1.25}
 /* With exercise demos on, the name opens its "How to" sheet. */
 .move-howto{display:inline-flex;align-items:center;vertical-align:middle;min-height:var(--tap);margin-block:calc(-1 * var(--space-1));padding:0;border:0;background:none;text-align:left;text-decoration:none;color:inherit;touch-action:manipulation;-webkit-user-select:none;user-select:none}
-.move-main{min-width:0;display:flex;flex-wrap:wrap;align-items:center;column-gap:var(--space-2)}
+.move-main{min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;column-gap:var(--space-2)}
 .move-main>.move-pattern,.move-main>.move-meta{flex-basis:100%}
 .move-howto{flex:0 1 auto;min-width:0}
 .move-howto:has(+.chip){max-width:calc(100% - 4.25rem)}
+@media (max-width:359.98px){.move-howto:has(+.chip){max-width:none}.move-main:has(.move-howto+.chip){row-gap:var(--space-1)}} /* 320px: the chip drops below the name rather than shredding it */
 .move-howto+.chip{flex-shrink:0;white-space:nowrap}
 .move-howto:active{color:var(--cranberry-deep)}
 @media (hover:hover) and (pointer:fine){.move-howto:hover{color:var(--cranberry-deep)}}
@@ -549,6 +552,10 @@ textarea{font:inherit;color:var(--ink);width:100%;min-height:7rem;border:var(--b
 @media (max-width:699.98px){.toast{bottom:calc(var(--tabbar-h) + var(--space-4))}}
 
 /* ---------- motion ---------- */
+/* Press feedback for every tappable (the browser's tap flash is off on html): colour, so reduced motion keeps it. */
+.btn:active,.swap:active,.door-tile:active,.nextdoor:active,.sheet-close:active,.pl-btn:active,.pl-howto:active,.pl-clip-play:active{filter:brightness(.92)}
+.link:active{color:var(--cranberry-deep)}
+.lrow:active{background:var(--pine-tint)}
 @media (prefers-reduced-motion:no-preference){
   .btn,.swap,.door-tile,.nextdoor{transition:transform .12s ease,filter .12s ease,background-color .12s ease}
   .btn:active,.swap:active{transform:translateY(1px)}
