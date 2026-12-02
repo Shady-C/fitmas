@@ -43,7 +43,7 @@ export const PROGRAM = {
   // Exercise demos (clips and "How to" sheets from exerciseapi.dev), served through the
   // Cloudflare Worker in worker/. Empty endpoint = feature off: every move shows its cue only,
   // exactly as before. See the README ("Exercise demos") to deploy a Worker and switch it on.
-  demos: { endpoint: '' },
+  demos: { endpoint: 'https://fitmas-demos.visiontech.workers.dev' },
 
   patterns: [
     { id: 'squat', label: 'Squat / lunge', muscles: 'Quads, glutes, adductors' },

@@ -6,9 +6,9 @@ import { buildPlan, buildTimeline, validateProgram, moveByRef, demoIds } from '.
 const P = PROGRAM;
 const allMoves = () => [...P.warmup, ...P.mobility, ...P.exercises];
 
-test('demo mapping: ids are strings, notes are short sentences, the endpoint ships empty', () => {
+test('demo mapping: ids are strings, notes are short sentences, the endpoint is off or an https origin', () => {
   assert.equal(typeof P.demos, 'object');
-  assert.equal(P.demos.endpoint, '', 'feature stays off until the owner deploys the Worker');
+  assert.match(P.demos.endpoint, /^(|https:\/\/[a-z0-9.-]+)$/, "endpoint is '' (off) or a bare https origin, no path or trailing slash");
   let mapped = 0;
   for (const m of allMoves()) {
     if ('demo' in m) {

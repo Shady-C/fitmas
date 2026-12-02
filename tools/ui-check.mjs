@@ -355,11 +355,14 @@ function installRoutes(context, base, opts, errors) {
     }
     if (opts.demos && /\.mp4(\?|$)/.test(url)) return undefined; // never answered: the clip stays in its loading state
     if (!url.startsWith(base)) return route.abort(); // no other host is ever reached
-    if (opts.demos && new URL(url).pathname === '/js/program.js') {
+    if (new URL(url).pathname === '/js/program.js') {
+      // Whatever endpoint the repo ships, demos runs use the fake Worker and the rest run with demos off.
       const res = await route.fetch();
-      const text = (await res.text()).replace(/demos:\s*\{\s*endpoint:\s*''\s*\}/, `demos: { endpoint: '${FAKE_ENDPOINT}' }`);
-      if (!text.includes(FAKE_ENDPOINT)) throw new Error("could not point demos.endpoint at the fake Worker: js/program.js no longer contains `demos: { endpoint: '' }`");
-      return route.fulfill({ response: res, body: text });
+      const want = opts.demos ? FAKE_ENDPOINT : '';
+      const DEMOS = /demos:\s*\{\s*endpoint:\s*'[^']*'\s*\}/;
+      const src = await res.text();
+      if (!DEMOS.test(src)) throw new Error("could not set demos.endpoint: js/program.js no longer contains `demos: { endpoint: '...' }`");
+      return route.fulfill({ response: res, body: src.replace(DEMOS, `demos: { endpoint: '${want}' }`) });
     }
     return route.continue();
   }
