@@ -207,11 +207,15 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .move-main{min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;column-gap:var(--space-2)}
 .move-main>.move-pattern,.move-main>.move-meta{flex-basis:100%}
 .move-howto{flex:0 1 auto;min-width:0}
-.move-howto:has(+.chip){max-width:calc(100% - 4.25rem)}
-@media (max-width:359.98px){.move-howto:has(+.chip){max-width:none}.move-main:has(.move-howto+.chip){row-gap:var(--space-1)}} /* 320px: the chip drops below the name rather than shredding it */
-.move-howto+.chip{flex-shrink:0;white-space:nowrap}
+/* The Demo label is part of the name's button: filled, so it never reads as a second Swap button. It sits
+   beside the name's first line; at 320px it drops under the name rather than shredding it. */
+.move-howto-in{display:flex;align-items:baseline;gap:var(--space-1) var(--space-2);min-width:0}
+.move-howto-t{min-width:0}
+.move-demo{flex-shrink:0}
+@media (max-width:359.98px){.move-howto-in{flex-wrap:wrap}}
 .move-howto:active{color:var(--cranberry-deep)}
-@media (hover:hover) and (pointer:fine){.move-howto:hover{color:var(--cranberry-deep)}}
+.move-howto:active .move-demo{background:var(--cranberry-deep)}
+@media (hover:hover) and (pointer:fine){.move-howto:hover{color:var(--cranberry-deep)}.move-howto:hover .move-demo{background:var(--cranberry-deep)}}
 .move-meta{display:block;font-size:var(--t-small);color:var(--muted)}
 .move-secs{font-weight:700;color:var(--muted)}
 .swap{min-height:var(--tap);min-width:5rem;border:var(--bw) solid var(--pine);background:transparent;color:var(--pine);border-radius:var(--radius);padding:0 var(--space-3)}

@@ -239,15 +239,16 @@ test('run sheet: move names become How to buttons only with the feature on', () 
   assert.equal(refs[0], 'warmup:0');
   assert.equal(refs[refs.length - 1], `mobility:${P.mobility.length - 1}`);
   assert.equal((on.match(/data-act="swap"/g) || []).length, (off.match(/data-act="swap"/g) || []).length, 'swap buttons unchanged');
-  assert.equal(on.replace(/<button type="button" class="move-name move-howto" data-act="howto" data-ref="[^"]+">([^<]*)<span class="sr-only">: how to<\/span><\/button>(<span class="chip chip-line">Demo<\/span>)?/g, '<span class="move-name">$1</span>'), off);
+  assert.equal(on.replace(/<button type="button" class="move-name move-howto" data-act="howto" data-ref="[^"]+"><span class="move-howto-in"><span class="move-howto-t">([^<]*)<\/span><span class="sr-only">: how to<\/span>(<span class="chip chip-solid move-demo" aria-hidden="true">Demo<\/span>)?<\/span><\/button>/g, '<span class="move-name">$1</span>'), off);
 });
 
-test('run sheet: a Demo chip follows the name only where the clip is known', () => {
+test('run sheet: a Demo label sits in the name button only where the clip is known', () => {
   const s = defaultState(P, 4242);
-  const chips = (html) => (html.match(/chip-line">Demo</g) || []).length;
+  const chips = (html) => (html.match(/move-demo" aria-hidden="true">Demo</g) || []).length;
   const withClip = views.today(ctxFor(s, { ui: {}, demos: demosFor() }));
   assert.ok(chips(withClip) > 0, 'rows with a clip get the chip');
-  assert.match(withClip, /<\/button><span class="chip chip-line">Demo<\/span>/, 'the chip comes right after the name button');
+  assert.match(withClip, /<span class="sr-only">: how to<\/span><span class="chip chip-solid move-demo" aria-hidden="true">Demo<\/span><\/span><\/button>/, 'the label is inside the name button, filled');
+  assert.doesNotMatch(withClip, /chip-line">Demo</, 'no outlined Demo chip outside the button');
   assert.equal(chips(views.today(ctxFor(s, { ui: {}, demos: null }))), 0, 'demos off: no chip');
   for (const get of [() => null, () => undefined]) {
     assert.equal(chips(views.today(ctxFor(s, { ui: {}, demos: { still: false, bad: new Set(), get } }))), 0, 'no data: no chip');

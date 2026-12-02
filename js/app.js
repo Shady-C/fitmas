@@ -7,7 +7,7 @@ import {
   stashBeforeImport, readBeforeImport, clearBeforeImport, undoImportAvailable, snoozeUntil, setBenchmarks,
 } from './store.js';
 import { toISODate, dayStatus, completeDay, dateChangeNeedsConfirm } from './progress.js';
-import { createSession, createCues, wakeLock, planStart, freshStartedOn, MAX_TICK_GAP_MS } from './player.js';
+import { createSession, createCues, wakeLock, planStart, freshStartedOn, MAX_TICK_GAP_MS, countsAsDone, workBefore, workSeconds, WORK_SHARE } from './player.js';
 import { drawStory, storyBlob } from './story.js';
 import { createDemos } from './demos.js';
 import { howToSheet } from './views-demo.js';
@@ -556,7 +556,7 @@ function render({ focus = false, keepFocus = false } = {}) {
     snapshotToState();
     const wakeNote = (!live.lock.supported || live.wakeRefused) && !wakeNoteDone;
     if (wakeNote && live.status !== 'running') live.wakeNoteShown = true;
-    extra = { player: { status: live.status, confirmQuit: live.confirmQuit, flash: live.flash, resumed: live.resumed, wakeNote } };
+    extra = { player: { status: live.status, confirmQuit: live.confirmQuit, short: live.short, flash: live.flash, resumed: live.resumed, wakeNote } };
     live.flash = false;
   }
   // The player is the whole screen: no site header, nav or footer (it has its own top line).
@@ -733,10 +733,12 @@ function ensureLive() {
   dropLive();
   const timeline = sessionTimeline(ctxFor(), s.day);
   const pos = sessionPosition(timeline, s);
+  // A spot saved before worked time was kept: credit the work before it, so it still counts.
+  const worked = typeof s.worked === 'number' ? s.worked : workBefore(timeline, pos.index);
   live = {
     key: sessionKey(s), day: s.day, practice: s.practice, timeline,
-    engine: createSession(timeline, { ...pos, maxGapMs: MAX_TICK_GAP_MS }),
-    status: 'ready', confirmQuit: false, wasRunning: false, flash: false, wakeRefused: false, wakeNoteShown: false,
+    engine: createSession(timeline, { ...pos, worked, maxGapMs: MAX_TICK_GAP_MS }),
+    status: 'ready', confirmQuit: false, short: null, wasRunning: false, flash: false, wakeRefused: false, wakeNoteShown: false,
     resumed: pos.index > 0 || pos.remaining < timeline[0].seconds,
     cues: createCues(cueSettings), lock: wakeLock(), timer: null, savedAt: 0, els: null, shown: '',
   };
@@ -914,6 +916,8 @@ function stepLive(dir) {
 function finishLive() {
   if (!live) return;
   const { day, practice } = live;
+  // Skipped to the end: the day is not logged. Back to the first move, worked time kept, and say so.
+  if (!practice && !countsAsDone(live.timeline, live.engine.worked)) { shortLive(); return; }
   live.cues.beep('finish');
   clearTimeout(toastTimer);
   toastEl.textContent = '';
@@ -932,7 +936,24 @@ function finishLive() {
   go(`done/${day}`);
 }
 
-function quitLive() {
+function shortLive() {
+  const worked = live.engine.worked;
+  live.engine = createSession(live.timeline, { worked, maxGapMs: MAX_TICK_GAP_MS });
+  clearInterval(live.timer);
+  live.timer = null;
+  live.lock.release();
+  live.status = 'ready';
+  live.confirmQuit = false;
+  live.resumed = true;
+  live.short = { worked, need: workSeconds(live.timeline) * WORK_SHARE };
+  clearTimeout(toastTimer);
+  toastEl.textContent = '';
+  saveSnapshot();
+  renderPlayer();
+  main.querySelector('[data-act="pl-again"]')?.focus();
+}
+
+function quitLive({ note = '' } = {}) {
   if (!live) return;
   pauseLive({ draw: false });
   if (!live) return; // the pause tick crossed the end: finishLive already ran
@@ -944,7 +965,7 @@ function quitLive() {
   dropLive();
   if (!practice) persist();
   const today = ctxFor().dayN === day;
-  toast(practice ? 'Practice run ended.' : `Saved where you stopped. Resume it from ${today ? 'Today' : `Day ${day}`}.`);
+  toast(note || (practice ? 'Practice run ended.' : `Saved where you stopped. Resume it from ${today ? 'Today' : `Day ${day}`}.`));
   go(today || practice ? 'today' : `day/${day}`);
 }
 
@@ -971,7 +992,20 @@ const PLAYER_ACTIONS = {
     if (live.wasRunning) resumeLive(); else renderPlayer();
     main.querySelector('[data-act="pl-toggle"]')?.focus();
   },
-  'pl-quit-confirm': quitLive,
+  'pl-quit-confirm': () => quitLive(),
+  // The "That didn't count" panel: go again from the first move, or Later (the day stays open).
+  'pl-again': () => {
+    if (!live) return;
+    live.short = null;
+    resumeLive();
+    main.querySelector('[data-act="pl-toggle"]')?.focus();
+  },
+  'pl-leave': () => {
+    if (!live) return;
+    const { day } = live;
+    live.short = null;
+    quitLive({ note: `Not logged. Day ${day} is still open, and the time you worked is kept.` });
+  },
   howto: openHowto,
   // Still mode (reduced motion or Save-Data): the clip plays only when asked.
   'clip-play': (el) => {
@@ -1340,6 +1374,7 @@ main.addEventListener('submit', (e) => {
 document.addEventListener('keydown', (e) => {
   if (!live || !onPlayer() || dialog.open || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const t = e.target.closest ? e.target : null;
+  if (live.short) return; // the panel's two buttons are the only way on
   if (live.confirmQuit) {
     if (e.key !== 'Escape') return;
     e.preventDefault();

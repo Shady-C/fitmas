@@ -11,11 +11,13 @@
 //   { type: 'done' }                     the last segment ended
 //   { type: 'suspended' }                the gap since the last tick was over maxGapMs: the
 //                                        session paused where that last tick left it
+// `worked` counts the seconds the clock actually ran through work segments (Skip and Back spend
+// none), so a workout skipped to the end can be told from one that was done (see countsAsDone).
 // `maxGapMs` caps how much wall-clock time one tick may spend. A page that was frozen or
 // suspended (lid closed, tab frozen) wakes up paused instead of fast-forwarding the workout.
 export const MAX_TICK_GAP_MS = 3000;
 
-export function createSession(timeline, { index = 0, remaining, maxGapMs = Infinity } = {}) {
+export function createSession(timeline, { index = 0, remaining, worked = 0, maxGapMs = Infinity } = {}) {
   const last = Math.max(timeline.length - 1, 0);
   const full = (i) => Math.round(((timeline[i] && timeline[i].seconds) || 0) * 1000);
   let i = Number.isInteger(index) ? Math.min(Math.max(index, 0), last) : 0;
@@ -24,6 +26,7 @@ export function createSession(timeline, { index = 0, remaining, maxGapMs = Infin
   let paused = true;
   let done = timeline.length === 0;
   let since = null; // ms timestamp the running clock was last read at
+  let workMs = typeof worked === 'number' && Number.isFinite(worked) && worked > 0 ? Math.round(worked * 1000) : 0;
 
   const secs = (ms) => Math.ceil(ms / 1000);
 
@@ -37,6 +40,7 @@ export function createSession(timeline, { index = 0, remaining, maxGapMs = Infin
       left -= used;
       ms -= used;
       const seg = timeline[i];
+      if (seg.kind === 'work') workMs += used;
       if (secs(before) !== secs(left)) cues.push({ type: 'second', index: i });
       for (const k of [3, 2, 1]) {
         if (before > k * 1000 && left <= k * 1000 && left > 0) cues.push({ type: 'countdown', index: i, left: k });
@@ -89,6 +93,7 @@ export function createSession(timeline, { index = 0, remaining, maxGapMs = Infin
     get paused() { return paused; },
     get done() { return done; },
     get segment() { return timeline[i]; },
+    get worked() { return workMs / 1000; },
     tick: (nowMs) => advance(nowMs),
     pause(nowMs) {
       const events = advance(nowMs);
@@ -119,8 +124,24 @@ export function createSession(timeline, { index = 0, remaining, maxGapMs = Infin
       if (done) return [];
       return jump(Math.max(i - 1, 0), nowMs);
     },
-    snapshot: () => ({ index: i, remaining: left / 1000 }),
+    snapshot: () => ({ index: i, remaining: left / 1000, worked: workMs / 1000 }),
   };
+}
+
+// ---------- did it count ----------
+
+// A finished workout logs the day only if at least this share of its work time was actually
+// worked. Rest and skipped time don't count towards it; time worked after Back or on a second go does.
+export const WORK_SHARE = 0.5;
+
+export const workSeconds = (timeline) => timeline.reduce((a, seg) => a + (seg.kind === 'work' ? seg.seconds : 0), 0);
+
+// Work seconds before segment `index`: the credit for a session saved before `worked` was stored.
+export const workBefore = (timeline, index) => workSeconds(timeline.slice(0, Math.max(0, index)));
+
+export function countsAsDone(timeline, worked) {
+  const need = workSeconds(timeline) * WORK_SHARE;
+  return (Number(worked) || 0) + 1e-9 >= need;
 }
 
 // ---------- which session slot ----------

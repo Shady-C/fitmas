@@ -179,7 +179,8 @@ export function player(ctx) {
   const nextHtml = upNext ? `<p class="pl-next">${chip(upKey, 'line')} ${esc(upNext)}</p>` : '';
 
   let line;
-  if (ui.confirmQuit) line = ctx.coach('quit', vars, `quit-${index}`); // the coach has a word about quitting
+  if (ui.short) line = ctx.coach('skip', vars, 'short');
+  else if (ui.confirmQuit) line = ctx.coach('quit', vars, `quit-${index}`); // the coach has a word about quitting
   else if (status === 'paused') line = ctx.coach('pause', vars, `pause-${index}`);
   else if (status === 'ready') {
     if (late) line = ctx.coach('makeup', vars, 'player');
@@ -201,11 +202,18 @@ export function player(ctx) {
   const quitQ = s.practice ? 'Quit this practice run?' : 'Quit this workout?';
   const quitNote = s.practice ? 'Quitting ends this practice run.' : `Your spot is saved. ${s.day === ctx.dayN ? 'Today' : `Day ${s.day}`} will offer to resume.`;
   const quitText = (tag) => `<div class="pl-confirm-text"><${tag} class="pl-confirm-q">${quitQ}</${tag}><p class="pl-confirm-note">${quitNote}</p></div>`;
-  const quit = ui.confirmQuit
+  // Skipped to the end: the same panel says the day was not logged, with Go again / Later.
+  const short = ui.short && !s.practice
+    ? `<div class="pl-confirm" role="alert"><div class="pl-confirm-text"><h2 class="pl-confirm-q">That didn't count.</h2>
+        <p class="pl-confirm-note">You worked ${clock(Math.floor(ui.short.worked))} of the ${clock(Math.ceil(ui.short.need))} needed. Not logged.</p></div><div class="pl-confirm-btns">
+        <button type="button" class="pl-btn pl-main" data-act="pl-again"><span class="pl-btn-t" style="--len:8">Go again</span></button>
+        <button type="button" class="pl-btn pl-side-btn" data-act="pl-leave"><span class="pl-btn-t" style="--len:4.5">Later<span class="sr-only">: Day ${s.day} stays open</span></span></button></div></div>`
+    : '';
+  const quit = short || (ui.confirmQuit
     ? `<div class="pl-confirm" role="alert">${quitText('h2')}<div class="pl-confirm-btns">
         <button type="button" class="pl-btn pl-main" data-act="pl-keep"><span class="pl-btn-t" style="--len:10">Keep going</span></button>
         <button type="button" class="pl-btn pl-side-btn" data-act="pl-quit-confirm"><span class="pl-btn-t">Quit<span class="sr-only"> ${s.practice ? 'the practice run' : 'the workout'}</span></span></button></div></div>`
-    : `<div class="pl-confirm is-sizer" aria-hidden="true">${quitText('p')}</div>`;
+    : `<div class="pl-confirm is-sizer" aria-hidden="true">${quitText('p')}</div>`);
 
   // One screen, no scrolling: the controls sit at the bottom, the clock takes what is left, and
   // short screens drop the cue and coach line first (css). .pl-flash is the full-player flash on
@@ -214,7 +222,7 @@ export function player(ctx) {
   // move's at rest. data-key lets app.js keep the same <video> while the clip stays the same.
   const demoPart = band ? `<div class="pl-demo" data-part="demo" data-key="${band.key}">${band.html}</div>
     ` : '';
-  const cls = ['player', isRest ? 'is-rest' : 'is-work', `is-${status}`, ui.confirmQuit ? 'is-confirm' : '', band && band.has ? 'has-demo' : ''].filter(Boolean).join(' ');
+  const cls = ['player', isRest ? 'is-rest' : 'is-work', `is-${status}`, ui.confirmQuit || short ? 'is-confirm' : '', band && band.has ? 'has-demo' : ''].filter(Boolean).join(' ');
   return `<section class="wrap page playerpage"><div class="${cls}" data-player>
     <i class="pl-flash" aria-hidden="true"></i>
     <div class="pl-top" data-part="top">${top}</div>
