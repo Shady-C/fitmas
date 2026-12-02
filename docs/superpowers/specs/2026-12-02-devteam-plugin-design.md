@@ -1,6 +1,6 @@
 # devteam plugin: design
 
-Status: draft for the owner's approval. This file lives in the Fitmas repo only until the plugin's own repo exists; it moves there first.
+Status: complete; awaiting the owner's approval. This file lives in the Fitmas repo only until the plugin's own repo exists; it moves there first.
 
 ## 1. Intent
 
@@ -181,6 +181,27 @@ Skips are free unless they hit a **risk trigger**. The built-in triggers are:
 When a trigger fires, the gate stops and gives the owner a one-screen summary: what is missing, why it matters, and the recommended fix. The owner then either fills the gap, or overrides with a one-line reason.
 
 An override is written to `ledger.md` and shown red on the board until the gap is filled. The final release report repeats every open override.
+
+## 9a. Owner checkpoints (decided by the owner: option A)
+
+Stages chain on their own once their independent check passes. The owner is stopped only at these points:
+
+1. **After Discover:** approve the brief.
+2. **After Define:** see the design on a real screen and approve it (UI work only).
+3. **At the readiness gate:** covers architecture, security, infrastructure and the plan.
+4. **At Release:** accept the real thing.
+5. **Whenever an open question blocks work:** this includes a ruling that would change what gets built.
+
+Each stop is one screen, readable on a phone, in this order:
+
+- the weakest points and the risks first;
+- then the recommendation;
+- then what was done;
+- links to the full files.
+
+The owner can answer in a word ("go", "fix 2", "override: reason"). Skipped checkpoints follow the stage's state (a skipped Define has no design checkpoint).
+
+Option B (wait after every stage) was rejected as slow while away and prone to rubber-stamping. Option C (gate and release only) was rejected because the brief and design would reach the owner too late.
 
 ## 10. Making the system understandable (cartographer and documenter)
 
