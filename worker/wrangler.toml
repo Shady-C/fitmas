@@ -1,0 +1,21 @@
+# Cloudflare Worker that serves Fitmas exercise demos. Deploy from this folder:
+#   npx wrangler deploy
+# The key is a secret, never in this file:
+#   npx wrangler secret put EXERCISEAPI_KEY
+# Full steps: README.md, "Exercise demos".
+name = "fitmas-demos"
+main = "index.js"
+# 2024-11-11 or later is needed for fetch(..., { cache: 'no-store' }).
+compatibility_date = "2025-09-01"
+
+[vars]
+# Who may call the Worker: your GitHub Pages origin, plus any localhost port for development.
+ALLOWED_ORIGINS = "https://shady-c.github.io,http://localhost:*"
+
+# Per-IP limit: 60 requests a minute is far above one person's ~25 a day.
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1001"
+  [ratelimits.simple]
+  limit = 60
+  period = 60

@@ -1,0 +1,67 @@
+{
+    "data": {
+        "id": "Glute_Bridge",
+        "name": "Glute Bridge",
+        "keywords": [
+            "Hip Bridge",
+            "Butt Bridge",
+            "Pelvic Bridge",
+            "Supine Hip Extension",
+            "Bridge Exercise"
+        ],
+        "primaryMuscles": [
+            "gluteus maximus"
+        ],
+        "secondaryMuscles": [
+            "gluteus medius",
+            "rectus femoris",
+            "biceps femoris",
+            "semitendinosus"
+        ],
+        "equipment": "body only",
+        "force": "push",
+        "level": "beginner",
+        "mechanic": "compound",
+        "category": "physical_therapy",
+        "instructions": [
+            "Lie on your back with knees bent and feet flat on the floor, hip-width apart.",
+            "Place your arms at your sides for stability.",
+            "Squeeze your glutes and push through your heels to lift your hips up.",
+            "Raise your hips until your body forms a straight line from knees to shoulders.",
+            "Hold for 1-2 seconds at the top.",
+            "Lower your hips back down with control to the starting position."
+        ],
+        "exerciseTips": [
+            "Focus on squeezing your glutes rather than pushing with your lower back.",
+            "Keep your knees parallel and avoid letting them cave inward.",
+            "Press through your heels, not your toes, to maximize glute activation.",
+            "Maintain a neutral spine position throughout the movement."
+        ],
+        "commonMistakes": [
+            "Arching the lower back excessively at the top of the movement.",
+            "Allowing the knees to collapse inward during the lift.",
+            "Pushing too much with the feet rather than driving through the glutes."
+        ],
+        "safetyInfo": "Generally safe for most populations. Those with lower back pain should start with smaller ranges of motion and avoid overarching the spine. Stop if you feel pain in the lower back.",
+        "overview": "The glute bridge is a foundational exercise for strengthening the gluteus maximus and improving hip extension patterns. It's commonly used in physical therapy to address lower back pain, hip weakness, and poor movement patterns.",
+        "variations": [
+            "Single-Leg Glute Bridge",
+            "Banded Glute Bridge",
+            "Glute Bridge Hold",
+            "Glute Bridge March",
+            "Elevated Glute Bridge"
+        ],
+        "images": [],
+        "videos": [
+            {
+                "url": "https://cdn.exerciseapi.dev/v1/Glute_Bridge.mp4",
+                "format": "mp4",
+                "resolution": "480p",
+                "aspectRatio": "16:9",
+                "durationSeconds": 5,
+                "generatedWith": "seedance-2.0",
+                "generatedAt": "2026-07-07T00:37:27.576+00:00"
+            }
+        ]
+    }
+}

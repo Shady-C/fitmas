@@ -11,7 +11,7 @@ const TOKEN_FALLBACK = {
   '--pine': '#123d32',
   '--cream': '#fff7e8',
   '--lime': '#d9f564',
-  '--display': 'Impact,Haettenschweiler,"Arial Narrow Bold","Roboto Condensed","HelveticaNeue-CondensedBlack","Helvetica Neue Condensed Black","AvenirNextCondensed-Heavy","Avenir Next Condensed","Franklin Gothic Demi Cond","Arial Narrow",sans-serif',
+  '--display': '"Barlow Condensed","Arial Narrow","Roboto Condensed",sans-serif',
 };
 
 function tokens(el) {
@@ -38,13 +38,15 @@ export async function drawStory(canvas, { day, phase, streak, streakLabel, rank,
   const t = tokens(canvas);
   const img = await loadImage('assets/ornament.jpg');
   if (document.fonts && document.fonts.ready) { try { await document.fonts.ready; } catch { /* ignore */ } }
+  // fonts.ready does not fetch a face nothing on the page uses yet: ask for the canvas face by name.
+  if (document.fonts && document.fonts.load) { try { await document.fonts.load(`italic 800 100px ${t.display}`); } catch { /* ignore */ } }
 
   ctx.fillStyle = t.pine;
   ctx.fillRect(0, 0, W, H);
   ctx.textBaseline = 'alphabetic';
   const letter = (s, y, size, color) => {
     ctx.fillStyle = color;
-    ctx.font = `italic 900 ${size}px ${t.display}`;
+    ctx.font = `italic 800 ${size}px ${t.display}`; // the bundled 800 italic face
     ctx.fillText(String(s).toUpperCase(), 85, y, W - 170);
   };
 

@@ -1,0 +1,57 @@
+{
+    "data": {
+        "id": "Cossack_Squat",
+        "name": "Cossack Squat",
+        "keywords": [
+            "lateral squat",
+            "side squat",
+            "Russian squat",
+            "cossack lunge",
+            "lateral lunge squat"
+        ],
+        "primaryMuscles": [
+            "rectus femoris",
+            "vastus lateralis",
+            "vastus medialis"
+        ],
+        "secondaryMuscles": [
+            "gluteus maximus",
+            "adductor magnus",
+            "adductor longus"
+        ],
+        "equipment": "body only",
+        "force": "push",
+        "level": "intermediate",
+        "mechanic": "compound",
+        "category": "strength",
+        "instructions": [
+            "Stand with feet wider than shoulder-width apart and toes pointing forward.",
+            "Shift your weight to one side and sit back into that hip while keeping the other leg straight.",
+            "Lower down until your working thigh is parallel to the ground with your straight leg's toe pointed up.",
+            "Keep your chest up and the heel of your working leg planted on the ground.",
+            "Push through your working heel to return to the center starting position and repeat on the other side."
+        ],
+        "exerciseTips": [
+            "Keep your chest up and avoid rounding your back during the movement",
+            "Maintain weight on the heel of your working leg throughout the squat",
+            "Point the toe of your straight leg upward to increase the stretch",
+            "Start with partial range of motion and gradually work toward full depth"
+        ],
+        "commonMistakes": [
+            "Allowing the knee of the working leg to cave inward",
+            "Rounding the back instead of maintaining an upright torso",
+            "Not keeping the non-working leg completely straight"
+        ],
+        "safetyInfo": "This exercise requires good hip and ankle mobility. Those with hip, knee, or groin injuries should approach cautiously and may need to modify the range of motion. Build up flexibility gradually.",
+        "overview": "The Cossack squat is a lateral squatting movement that targets one leg at a time while the other remains straight. It improves hip mobility, strengthens legs in multiple planes, and enhances overall functional movement.",
+        "variations": [
+            "Lateral Lunge",
+            "Curtsy Lunge",
+            "Side Squat",
+            "Weighted Cossack Squat",
+            "Elevated Cossack Squat"
+        ],
+        "images": [],
+        "videos": []
+    }
+}

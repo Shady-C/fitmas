@@ -22,6 +22,12 @@ test('defaultState shape', () => {
   });
 });
 
+// The layout harness pins its first-visit state's plan with a stored seed and nothing else.
+test('a stored seed alone is a first visit', () => {
+  const store = mem(JSON.stringify({ version: 1, seed: 20261201 }));
+  assert.deepEqual(load(P, store), defaultState(P, 20261201));
+});
+
 test('load survives bad storage and junk', () => {
   for (const storage of [throwing, null, { getItem: () => undefined }, mem(), mem('{'), mem('{"days":7}'), mem('[]'), mem('null')]) {
     const s = load(P, storage);

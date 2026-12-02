@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 240" width="200" height="240">
+  <!-- Fitmas ornament: a cranberry bauble on a pine cap and loop, the tree mark in cream.
+       Colours are the palette in css/tokens.css (an SVG file cannot read CSS variables):
+       pine #123d32, pine-soft #1e5143, cranberry #c83e4d, cranberry-deep #902c3b, cream #fff7e8.
+       The tree is TREE_PATHS from js/icons.js, skewed -10deg about its base like the header mark, placed
+       by its optical centre (17.4, 17.5: the triangles' mass sits low and the skew pushes it right) on the
+       centre of the bauble's face (94, 140), a touch high, with a clear margin all round. -->
+  <circle cx="100" cy="17" r="10" fill="none" stroke="#123d32" stroke-width="5"/>
+  <circle cx="100" cy="146" r="86" fill="#902c3b"/>
+  <circle cx="94" cy="140" r="80" fill="#c83e4d"/>
+  <path d="M40 120a64 64 0 0 1 30-46" fill="none" stroke="#fff7e8" stroke-width="7" stroke-linecap="round" opacity=".55"/>
+  <rect x="79" y="26" width="42" height="36" rx="5" fill="#123d32"/>
+  <g fill="#fff7e8" transform="translate(94 139) scale(3.1) translate(-17.4 -17.5)">
+    <g transform="translate(0 29) skewX(-10) translate(0 -29)">
+      <polygon points="16,3 23,12 9,12"/>
+      <polygon points="16,9 26,21 6,21"/>
+      <polygon points="16,16 29,29 3,29"/>
+    </g>
+  </g>
+</svg>

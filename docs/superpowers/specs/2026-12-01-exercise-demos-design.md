@@ -208,3 +208,14 @@ under "Next".
 - Clip-warming technique and prefetch trigger points beyond Today.
 - Exact CSS breakpoints for hiding the clip on short screens, within the constraint above.
 - Pausing the workout when the sheet opens from the player (proposed above; owner may veto).
+
+## Superseded by the UI refresh
+
+The UI refresh (`2026-12-01-ui-refresh-design.md`) changed these parts of this design; where they differ, the refresh wins.
+
+- The clip tag is removed.
+- The move name sits in the How to sheet's pinned header, above the clip, not below it.
+- In the player the coach line takes the clip's slot (under the move name) on moves without a clip, so the timer and "next up" do not jump.
+- The rest headline is the next move's name, with "Rest" as the small label and "Then …" for what follows.
+- Run-sheet rows whose move has a clip carry a "Demo" label.
+- The How to dialog's video always has controls.
