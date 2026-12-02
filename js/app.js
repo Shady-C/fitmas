@@ -98,7 +98,7 @@ function persist({ replace = false, next = null } = {}) {
   const ok = saveTab(tab, PROGRAM, undefined, { replace, next, keep: keepLiveSession });
   state = tab.state;
   lastSync = tab.lastSync;
-  if (!ok) toast('Could not save on this device. Export a backup from Settings.');
+  if (!ok) toast('Could not save on this device. Export a backup from Settings.', 4500, { must: true });
 }
 
 // One-shot Settings messages: shown after the change that set them, cleared by the next change.
@@ -110,7 +110,10 @@ function commit(opts = {}) {
   render(opts);
 }
 
-function toast(text, ms = 4500) {
+// A short message. In the player it is never a floating box: it takes the next-up row's place for its
+// time (see showQuip). `coach`: it is a coach line (labelled Coach, not Note). `must`: never dropped.
+function toast(text, ms = 4500, { coach = false, must = false } = {}) {
+  if (live && onPlayer()) { showQuip(text, ms, { coach, must }); return; }
   clearTimeout(toastTimer);
   toastEl.textContent = text;
   toastTimer = setTimeout(() => { toastEl.textContent = ''; }, ms);
@@ -290,9 +293,9 @@ dialog.addEventListener('close', () => {
   if (!was) return;
   // Back to the opener; if it is gone or hidden (a short screen hides a paused clip), to the
   // player's main button, else to the page.
-  const shown = (el) => el && el.isConnected && el.getClientRects().length > 0;
+  const shown = (el) => el && el.isConnected && onScreen(el);
   const sel = `[data-act="howto"][data-ref="${CSS.escape(was.ref)}"]`;
-  const el = [was.opener, main.querySelector(sel), main.querySelector('[data-act="pl-toggle"]')].find(shown);
+  const el = [was.opener, ...main.querySelectorAll(sel), main.querySelector('[data-act="pl-toggle"]')].find(shown);
   (el || main).focus({ preventScroll: true });
 });
 
@@ -307,32 +310,42 @@ function syncClip() {
 
 // The timer never gives way: the clock box must hold it (and the clock is bottom-anchored, so the
 // timer sits still whatever comes and goes above it). When the clock box is too short, the parts
-// above it give way in this order: the clip shrinks (down to MIN_CLIP_PX tall) and then hides
-// (.no-room, paused), then the coach line's slot shrinks to the quote and the line goes
-// (.no-coach), and the cue goes last (.no-cue): an instruction matters more than decoration.
+// above it give way in this order: the clip shrinks (down to minClip() tall) and then hides
+// (.no-room, paused; css then shows a How to text button at the end of the cue), then the coach line's slot
+// shrinks to the quote and the line goes (.no-coach), then that How to button (.no-howto), and the
+// cue goes last (.no-cue): an instruction matters more than decoration. What is left over is shared out above and below the
+// slot (clip or coach line, cue), so no single empty band opens under the cue.
 // Runs after every player render and on resize, before the browser paints. Very short screens
 // drop next-up and the clip in css (viewport rules only).
-const MIN_CLIP_PX = 120;
+// Small or narrow screens take a clip down to 84px tall (still a readable demo: 150px wide at 16:9); larger ones never need to.
+const minClip = () => (innerHeight < 700 || innerWidth < 420 ? 84 : 120);
 function fitPlayer() {
   const p = main.querySelector('[data-player]');
   if (!p) return;
-  p.classList.remove('no-room', 'no-coach', 'no-cue');
+  p.classList.remove('no-room', 'no-coach', 'no-howto', 'no-cue');
   const band = p.querySelector('.pl-demo');
   if (band) band.style.removeProperty('--clip-h');
   const coachSlot = p.querySelector('.pl-coach');
   if (coachSlot) coachSlot.style.removeProperty('--slot-h');
+  p.querySelectorAll('.pl-demo, .pl-coach, .pl-cuebox').forEach((el) => el.style.removeProperty('margin-top'));
   const clock = p.querySelector('.pl-clock');
   if (clock) {
-    // The clock overflows upward when it is too short: measure what it holds instead.
-    const short = () => [...clock.children].reduce((sum, el) => {
-      const cs = getComputedStyle(el);
-      return sum + el.offsetHeight + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom);
-    }, 0) + 4 - clock.clientHeight;
+    // The clock overflows upward when it is too short: measure what it holds instead. Its top padding
+    // is the PAUSED stamp's clearance and is kept.
+    const short = () => {
+      const cs = getComputedStyle(clock);
+      const room = clock.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      // The PAUSED stamp takes no net height by design (css): leave it out, so pausing changes nothing.
+      return [...clock.children].filter((el) => !el.matches('.pl-paused')).reduce((sum, el) => {
+        const c = getComputedStyle(el);
+        return sum + el.offsetHeight + parseFloat(c.marginTop) + parseFloat(c.marginBottom);
+      }, 0) + 1 - room;
+    };
     const clip = band && band.querySelector('.pl-clip');
     const gone = (el) => !el || !el.getClientRects().length;
     if (short() > 0 && clip && !gone(clip) && p.classList.contains('has-demo')) {
       const h = clip.getBoundingClientRect().height - short() - 2;
-      if (h >= MIN_CLIP_PX) band.style.setProperty('--clip-h', `${Math.floor(h)}px`);
+      if (h >= minClip()) band.style.setProperty('--clip-h', `${Math.floor(h)}px`);
       else {
         p.classList.add('no-room');
         clip.querySelector('video')?.pause();
@@ -343,36 +356,83 @@ function fitPlayer() {
       coachSlot.style.setProperty('--slot-h', `${Math.max(0, Math.floor(coachSlot.getBoundingClientRect().height - short() - 2))}px`);
     }
     if (short() > 0 && !gone(coach)) p.classList.add('no-coach');
+    if (short() > 0 && !gone(p.querySelector('.pl-howto-text'))) p.classList.add('no-howto'); // the sheet is also on the run sheet
     if (short() > 0) p.classList.add('no-cue');
+    // Share what is left so the space above the slot's first part matches the space above the timer
+    // (which already has the clock's top padding).
+    const spare = -short();
+    const pad = parseFloat(getComputedStyle(clock).paddingTop);
+    const first = [...p.querySelectorAll('.pl-demo, .pl-coach, .pl-cuebox')]
+      .filter((el) => el.getClientRects().length && el.getBoundingClientRect().height > 0)
+      .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
+    if (first && spare > 16) first.style.marginTop = `${Math.floor(Math.min(spare, (spare + pad) / 2))}px`;
   }
-  placeToast(p);
+  placeQuip();
 }
 
-// In the player the toast sits in the slot under the move name (over the clip's top or the coach
-// line and cue), never over the timer, next-up, the controls, Quit or the clip's How to button. Its
-// top, width and line cap follow the layout; css reads them (body.is-playing .toast).
-function placeToast(p) {
-  const rect = (sel) => { const el = p.querySelector(sel); return el && el.getClientRects().length && el.offsetHeight ? el.getBoundingClientRect() : null; };
-  const top = rect('.pl-top'); const liveBox = rect('.pl-live'); const timer = rect('[data-timer]'); const howto = rect('.pl-howto');
-  if (!top || !liveBox || !timer) return;
-  const gap = 8;
-  const cs = getComputedStyle(toastEl);
-  const lh = parseFloat(cs.lineHeight) || 21;
-  const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
-  const floor = Math.min(timer.top, howto ? howto.top : Infinity) - gap;
-  // Its top edge lines up with the slot's first part (the clip, the coach line or the cue).
-  const slot = rect('.pl-clip') || rect('.pl-coach .coach') || rect('.pl-cuebox');
-  let y = slot && slot.top < floor ? slot.top : liveBox.bottom + gap;
-  // No room for a line under the name (landscape phones): the toast covers the name instead.
-  if (floor - y < lh + pad) y = top.bottom + gap;
-  const lines = Math.max(1, Math.min(3, Math.floor((floor - y - pad) / lh)));
-  const ps = getComputedStyle(p);
-  const inner = p.clientWidth - parseFloat(ps.paddingLeft) - parseFloat(ps.paddingRight);
-  const clip = rect('.pl-clip');
-  const s = document.body.style;
-  s.setProperty('--pl-toast-top', `${Math.round(y)}px`);
-  s.setProperty('--pl-toast-w', `${Math.round(clip ? clip.width : Math.min(inner, 480))}px`);
-  s.setProperty('--pl-toast-lines', String(lines));
+// ---------- messages in the player ----------
+// A message in the player (a Skip quip, a save warning) takes the next-up row for its time: the same
+// box, clamped to the row's two lines, so it covers nothing and nothing moves. Screens too short for
+// that row (css hides it under 560px) put it over the cue instead (same box), or skip a coach quip
+// when not one line fits; a save warning is never dropped (it waits, or becomes a toast on leaving).
+let quip = null; // { text, ms, coach, must, shown }
+let quipTimer = 0;
+
+function showQuip(text, ms, { coach = false, must = false } = {}) {
+  clearTimeout(quipTimer);
+  quip = { text, ms, coach, must, shown: false };
+  placeQuip();
+}
+
+function endQuip() {
+  clearTimeout(quipTimer);
+  quip = null;
+  placeQuip();
+}
+
+function placeQuip() {
+  const p = main.querySelector('[data-player]');
+  const slots = p ? [...p.querySelectorAll('.pl-quip')] : [];
+  const visible = (el) => !!el && el.getClientRects().length > 0;
+  let target = null;
+  if (quip && p) {
+    const row = p.querySelector('.pl-nextbox > .pl-quip');
+    const cue = p.querySelector('.pl-cuebox > .pl-quip');
+    if (row && visible(row.parentElement)) target = row;
+    else if (cue && visible(cue.parentElement)) {
+      // Over the cue: as many lines as the cue box holds, at least one. A coach quip never hides the
+      // How to button that stands in for a clip there; it is dropped instead.
+      const lh = parseFloat(getComputedStyle(cue).lineHeight) || 21;
+      const lines = Math.floor((cue.parentElement.clientHeight + 1) / lh);
+      const how = cue.parentElement.querySelector('.pl-howto-text');
+      if (quip.must || (lines >= 1 && !(how && how.getClientRects().length))) { target = cue; cue.style.setProperty('--quip-lines', String(Math.max(1, lines))); }
+    }
+    if (!target && !quip.must) quip = null; // a quip with nowhere to go is not kept for later
+  }
+  for (const el of slots) {
+    if (el === target) continue;
+    if (el.textContent) { el.textContent = ''; el.removeAttribute('title'); }
+  }
+  if (!target || !quip) return;
+  if (target.title !== quip.text) {
+    const tag = document.createElement('span');
+    tag.className = 'chip';
+    tag.textContent = quip.coach ? 'Coach' : 'Note';
+    target.replaceChildren(tag, ` ${quip.text}`);
+    target.title = quip.text; // the clamp may cut a long line short: the whole of it stays here
+  }
+  if (!quip.shown) { // its time starts when it is first on screen
+    quip.shown = true;
+    quipTimer = setTimeout(endQuip, quip.ms);
+  }
+}
+
+// Leaving the player: a message still waiting to be seen that must not be lost becomes a toast.
+function flushQuip() {
+  if (!quip) return;
+  const q = quip;
+  endQuip();
+  if (q.must && !q.shown) toast(q.text);
 }
 
 let fitFrame = 0;
@@ -395,6 +455,9 @@ main.addEventListener('error', (e) => {
   badClips.add(v.dataset.demoClip);
   renderPlayer();
 }, true);
+
+// Rendered and not hidden (display or visibility): only such an element can take focus.
+const onScreen = (el) => (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true }) : el.getClientRects().length > 0);
 
 // Remember which control had focus so a re-render does not throw keyboard users to the top.
 function focusKey() {
@@ -421,6 +484,7 @@ function render({ focus = false, keepFocus = false } = {}) {
   }
   // The player is the whole screen: no site header, nav or footer (it has its own top line).
   document.body.classList.toggle('is-playing', name === 'player' && !!live);
+  if (name !== 'player' || !live) flushQuip();
   if (name === 'settings') extra = { undoImport: undoState() };
   const key = keepFocus ? focusKey() : null;
   pendingRender = false;
@@ -443,7 +507,10 @@ function render({ focus = false, keepFocus = false } = {}) {
   document.title = `Fitmas · ${h1 ? h1.textContent.trim() : 'The Final Push'}`;
   if (key) {
     // If the control that had focus is gone, keep keyboard users inside the page.
-    const el = typeof key === 'string' ? main.querySelector(key) : (key.isConnected ? key : null);
+    // Two controls can share a selector (the clip's How to and its text twin): take the one on screen.
+    const el = typeof key === 'string'
+      ? ([...main.querySelectorAll(key)].find(onScreen) || main.querySelector(key))
+      : (key.isConnected ? key : null);
     if (el !== document.activeElement) (el || main).focus({ preventScroll: true });
   } else if (focus) {
     main.focus({ preventScroll: true });
@@ -472,9 +539,25 @@ function patchPlayer(old, html) {
         mine.innerHTML = part.innerHTML;
         mine.dataset.key = part.dataset.key;
       }
-    } else if (mine.innerHTML !== part.innerHTML) mine.innerHTML = part.innerHTML;
+    } else patchKeeping(mine, part);
   });
   return true;
+}
+
+// Swap a part's markup when it changed, but keep its [data-keep] nodes (the message slots) as they are:
+// they are compared as their empty placeholders and moved into the new markup, never rebuilt.
+function patchKeeping(mine, part) {
+  const kept = [...mine.querySelectorAll('[data-keep]')];
+  if (!kept.length) {
+    if (mine.innerHTML !== part.innerHTML) mine.innerHTML = part.innerHTML;
+    return;
+  }
+  const holder = (root, k) => root.querySelector(`[data-keep="${k.dataset.keep}"]`);
+  const probe = mine.cloneNode(true);
+  probe.querySelectorAll('[data-keep]').forEach((k) => { const ph = holder(part, k); if (ph) k.replaceWith(ph.cloneNode(true)); });
+  if (probe.innerHTML === part.innerHTML) return;
+  mine.innerHTML = part.innerHTML;
+  kept.forEach((k) => { const ph = holder(mine, k); if (ph) ph.replaceWith(k); });
 }
 
 // #done/N and #story/N need a finished day; otherwise go to #day/N. On the result screen,
@@ -746,8 +829,9 @@ function stepLive(dir) {
   if (evs.some((e) => e.type === 'done')) { finishLive(); return; }
   live.flash = false;
   live.resumed = true;
-  if (dir === 'next') toast(ctxFor().coach('skip', { day: live.day }, `skip-${live.engine.index}`), 2500);
+  const quipLine = dir === 'next' ? ctxFor().coach('skip', { day: live.day }, `skip-${live.engine.index}`) : '';
   handleEvents(evs);
+  if (quipLine && live) toast(quipLine, 2500, { coach: true });
 }
 
 function finishLive() {
@@ -756,6 +840,7 @@ function finishLive() {
   live.cues.beep('finish');
   clearTimeout(toastTimer);
   toastEl.textContent = '';
+  endQuip();
   const startedOn = state.session ? state.session.startedOn : undefined;
   dropLive();
   if (practice) {
@@ -1172,12 +1257,30 @@ main.addEventListener('submit', (e) => {
   else if (f.dataset.form === 'bench') saveBench(n, f);
 });
 
-// Space toggles pause in the player when focus is not on a control.
+// Player keys: Space toggles pause when focus is not on a control; ArrowRight skips and ArrowLeft goes
+// back when focus is not in a text field; Esc cancels the quit confirm. Never with a modifier held or
+// while the How to sheet is open.
 document.addEventListener('keydown', (e) => {
-  if (e.key !== ' ' || !live || !onPlayer() || live.confirmQuit || dialog.open) return;
-  if (e.target.closest && e.target.closest('button, a, input, textarea, select, label')) return;
-  e.preventDefault();
-  PLAYER_ACTIONS['pl-toggle']();
+  if (!live || !onPlayer() || dialog.open || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const t = e.target.closest ? e.target : null;
+  if (live.confirmQuit) {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    live.confirmQuit = false;
+    if (live.wasRunning) resumeLive(); else renderPlayer();
+    main.querySelector('[data-act="pl-quit"]')?.focus();
+    return;
+  }
+  if (e.key === ' ') {
+    if (t && t.closest('button, a, input, textarea, select, label')) return;
+    e.preventDefault();
+    PLAYER_ACTIONS['pl-toggle']();
+  } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+    if (t && (t.closest('input, textarea, select, [contenteditable]') || t.isContentEditable)) return;
+    e.preventDefault();
+    const btn = main.querySelector(`[data-act="${e.key === 'ArrowRight' ? 'pl-skip' : 'pl-back'}"]`);
+    if (btn) PLAYER_ACTIONS[btn.dataset.act](btn);
+  }
 });
 
 document.querySelector('.skip').addEventListener('click', (e) => {
@@ -1268,6 +1371,7 @@ window.addEventListener('storage', (e) => {
 if (debug) {
   window.__fitmas = {
     get state() { return state; },
+    toast(text, ms, opts) { toast(String(text), ms, opts); }, // the harness checks long messages in the player
     setNow(date) {
       const iso = date instanceof Date ? toISODate(date) : date;
       fakeDate = ISO.test(iso || '') ? iso : null;

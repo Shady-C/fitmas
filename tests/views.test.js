@@ -386,6 +386,11 @@ test('player: Quit sits in the top line, the confirm state is marked, the wake-l
   assert.doesNotMatch(render({ player: { status: 'ready' } }), /Auto-Lock/);
   const q = render({ player: { status: 'paused', confirmQuit: true } });
   assert.match(q, /class="player [^"]*is-confirm/);
+  assert.match(q, /<div class="pl-confirm" role="alert"><p class="pl-confirm-q">Quit this workout\?<\/p>/, 'the confirm states its question first');
+  // Messages in the player go into empty status slots in the next-up row and the cue box (app.js fills them).
+  const running = render({ player: { status: 'running' } });
+  assert.match(running, /<div class="pl-nextbox" data-part="next"><p class="pl-next">[\s\S]*?<\/p><p class="pl-quip" role="status" data-keep="quip-next"><\/p><\/div>/);
+  assert.match(running, /<div class="pl-cuebox" data-part="cue">[\s\S]*?<p class="pl-quip" role="status" data-keep="quip-cue"><\/p><\/div>/);
   assert.match(q, /class="pl-flash"/);
   const flash = render({ player: { status: 'running', flash: true } });
   s.session = { ...s.session, index: 0 };

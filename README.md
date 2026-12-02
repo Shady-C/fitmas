@@ -111,6 +111,8 @@ in-app browsers, battery saver), the player says so once: set Auto-Lock to Never
 you train. Locking the phone or switching apps pauses the workout, and a page that was
 frozen or asleep comes back paused rather than skipping ahead.
 
+Keys in the player: Space pauses and resumes, → skips, ← goes back, Esc cancels the quit question.
+
 ## Exercise demos
 
 Every move can show how it is done, using data and clips from
@@ -118,7 +120,8 @@ Every move can show how it is done, using data and clips from
 
 - **In the player**, the current move's clip loops under its name (at rest, the next move's
   clip sits under the next move's name). It plays only while the workout runs, never restarts on the timer's
-  tick, and shrinks or steps aside on short screens so the timer keeps its size. With reduced
+  tick, and shrinks or steps aside on short screens so the timer keeps its size (then a **How to**
+  button at the end of the move's cue opens the sheet instead). With reduced
   motion or Data Saver on, it shows the first frame and a Play button instead of autoplaying.
 - **"How to" sheet**: tap a move's name in the run sheet, or **How to** on the player's clip, for
   the clip, the muscles worked, an overview, numbered steps, tips, common mistakes, safety notes

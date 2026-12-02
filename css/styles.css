@@ -25,7 +25,7 @@ h3{font-size:var(--t-d2)}
 .pagehead-meta b,.intervals b,.block-time,.move-idx,.phase-no,.shut-date,.rung-no,.bignum,.split3 dd,.delta,.history-day,.empty-title,.bigstats dd,.pl-side.is-flash,.bench-row input{font-family:var(--display);font-weight:700;font-style:normal;line-height:1}
 /* Numbers that change or sit in columns keep their width. */
 .pagehead-meta b,.intervals b,.block-time,.move-idx,.phase-no,.rung-no,.bignum,.split3 dd,.delta,.history-day,.bigstats dd,.bench-row input,.number,.timer,.door-tile b,.pl-meta b,.phase-int,.move-secs,.btn-start-time{font-variant-numeric:tabular-nums}
-.t-label,.kicker,.block-note,.swap,.facts dt,.split3 dt,.table thead th,.field,.bigstats dt,.pl-who,.pl-meta,.pl-label,.pl-upnext-at,.pl-side,.pl-quit,.pl-howto,.pl-clip-play,.sheet-close,.howto-muscles b,.howto-note b,.award .award-kind,
+.t-label,.kicker,.block-note,.swap,.facts dt,.split3 dt,.table thead th,.field,.bigstats dt,.pl-who,.pl-meta,.pl-label,.pl-upnext-at,.pl-side,.pl-quit,.pl-howto,.pl-howto-text,.pl-clip-play,.sheet-close,.howto-muscles b,.howto-note b,.award .award-kind,
 .t-micro,.brand small,.move-pattern,.door-tile small,.badge-state{font-family:var(--body);font-size:var(--t-label);font-weight:800;font-style:normal;letter-spacing:var(--track);text-transform:uppercase}
 .t-micro,.brand small,.move-pattern,.door-tile small,.badge-state{font-size:var(--t-micro)}
 a{color:inherit;text-underline-offset:.2em}
@@ -395,15 +395,12 @@ legend{padding:0;margin-bottom:var(--space-3);font-weight:700}
    Bottom-anchored: the timer sits at the foot of the clock, right above the next-up line, so what
    comes and goes above it (the clip, the coach line, a longer cue) never moves the timer or next-up.
    DOM order is fixed (app.js swaps [data-part]s in place); the visual order is set here. The clip
-   and the coach line share one slot under the move name: a clip hides the coach line. */
+   and the coach line share one slot under the move name: a clip hides the coach line.
+   Nothing in the player sits on anything else (the clip's own How to button and the PAUSED stamp on
+   the timer are the two deliberate exceptions). */
 body.is-playing .top,body.is-playing footer{display:none}
-/* In the player the toast sits in the slot under the move name, as wide as the clip; app.js
-   (placeToast) sets its top, width and line cap so it never reaches the timer, next-up, the controls,
-   Quit or the clip's How to button. On the pine work screen it turns cream so it reads as a toast. */
-body.is-playing .toast{top:var(--pl-toast-top,auto);bottom:auto;width:var(--pl-toast-w,min(100% - 2rem,30rem));padding:var(--space-2) var(--space-3);font:700 var(--t-body)/1.3 var(--body);text-wrap:pretty;pointer-events:none;
-  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--pl-toast-lines,2);overflow:hidden}
-body.is-playing .toast:empty{display:none}
-body.is-playing:has(.player.is-work) .toast{background:var(--cream);color:var(--pine)}
+/* No floating toast over the player: app.js writes messages into the next-up row (.pl-quip). */
+body.is-playing .toast{display:none}
 .playerpage{padding:var(--space-1) 0}
 .player{position:relative;max-width:46rem;margin:auto;border-radius:var(--radius-card);text-align:center;display:flex;flex-direction:column;gap:clamp(.3rem,1.4vh,.85rem);border:var(--bw-strong) solid var(--pine);overflow:hidden;
   height:calc(100vh - 2 * var(--space-1));height:calc(100dvh - 2 * var(--space-1));
@@ -442,6 +439,12 @@ body.is-playing:has(.player.is-work) .toast{background:var(--cream);color:var(--
 .is-work .pl-name{color:var(--cream)}
 .is-rest .pl-name{color:var(--pine)}
 .pl-upnext{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:var(--space-1) var(--space-2)}
+/* Rest: the REST and NEXT chips share the first line (centred as a pair), the label of the move coming
+   up is the second, its name the headline. */
+.is-rest .pl-live{flex-flow:row wrap;justify-content:center;column-gap:var(--space-2)}
+.is-rest .pl-upnext{display:contents}
+.is-rest .pl-label{margin-inline:0}
+.is-rest .pl-upnext-at,.is-rest .pl-name,.is-rest .pl-side{flex-basis:100%}
 .pl-side{display:inline-block;padding:var(--space-1) var(--space-3);border-radius:var(--radius-chip);background:var(--pine-soft);color:var(--cream)}
 .pl-side.is-second{background:var(--lime);color:var(--pine);font-size:var(--t-title)}
 .pl-side.is-flash{display:block;width:100%;font-size:var(--t-d1);letter-spacing:0;padding:.3em .4em;background:var(--cranberry);color:var(--cream);border-radius:var(--radius)}
@@ -455,7 +458,9 @@ body.is-playing:has(.player.is-work) .toast{background:var(--cream);color:var(--
 /* Paused with the screen-dim note: it covers the cue (same box) instead of taking room of its own. */
 .pl-note:not(:only-child){position:absolute;left:0;right:0;top:50%;translate:0 -50%;padding:var(--space-1) var(--space-3);line-height:1.25}
 .pl-note~.pl-cue{visibility:hidden}
-.pl-clock{flex:1 1 0;min-height:0;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;container-type:inline-size}
+/* The top padding is the PAUSED stamp's clearance (it rises ~30% of its height plus its tilt above the
+   digits), kept in every state so pausing never resizes anything. */
+.pl-clock{flex:1 1 0;min-height:0;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;container-type:inline-size;padding-top:calc(.3 * (var(--t-d2) + 2 * var(--space-1)) + var(--space-1))}
 .timer{font-size:clamp(3.4rem,min(27vw,21vh),15rem);font-size:min(clamp(3.4rem,min(27vw,21dvh),15rem),calc(100cqi / 3.35));line-height:.86;white-space:nowrap;padding:.04em .12em;border-radius:var(--radius)}
 .is-work .timer{color:var(--lime)}
 .is-rest .timer{color:var(--pine)}
@@ -464,12 +469,24 @@ body.is-playing:has(.player.is-work) .toast{background:var(--cream);color:var(--
 /* Last three seconds: the timer turns inside out (cranberry on cream at work, cream on cranberry at rest). */
 .is-work .timer.is-final{background:var(--cream);color:var(--cranberry)}
 .is-rest .timer.is-final{background:var(--cranberry);color:var(--cream)}
-/* In flow just above the timer at zero net height (margin cancels its own height), lifted by half so it straddles the digits' top edge; z-index lifts it over the dimmed timer's stacking context. */
-.pl-paused{position:relative;z-index:1;translate:0 -45%;margin:0 0 calc(-1em - 2 * var(--space-1));font-size:var(--t-d2);line-height:1;background:var(--cranberry);color:var(--cream);padding:var(--space-1) var(--space-3);transform:rotate(-4deg)}
-/* Two lines are kept for next-up even when it needs one, so a long name wrapping never lifts the timer. */
-.pl-nextbox{min-height:calc(2 * 1.6 * var(--t-body))}
+/* In flow just above the timer at zero net height (margin cancels its own height), lifted by 30% so it straddles the digits' top edge; z-index lifts it over the dimmed timer's stacking context. */
+.pl-paused{position:relative;z-index:1;translate:0 -30%;margin:0 0 calc(-1em - 2 * var(--space-1));font-size:var(--t-d2);line-height:1;background:var(--cranberry);color:var(--cream);padding:var(--space-1) var(--space-3);transform:rotate(-4deg)}
+/* Two lines are kept for next-up even when it needs one, so a long name wrapping never lifts the timer.
+   A message (.pl-quip, app.js) takes the same cell for its time, clamped to those two lines. */
+.pl-nextbox{min-height:calc(2 * 1.6 * var(--t-body));display:grid}
+.pl-nextbox>*{grid-area:1/1}
 .pl-next{display:block;text-align:center;font-weight:700;font-size:var(--t-body);line-height:1.6;text-wrap:pretty}
 .pl-next .chip{vertical-align:.12em;margin-right:var(--space-2)}
+/* The message: the coach's voice (italic, the cranberry Coach chip) so the swap is noticed; the full
+   line is in its title when the clamp cuts it. */
+.pl-quip{font:italic 700 var(--t-body)/1.6 var(--body);text-align:center;text-wrap:pretty;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.pl-quip:empty{display:none}
+.pl-quip .chip{font-style:normal;vertical-align:.12em;margin-right:var(--space-2);background:var(--cranberry);color:var(--cream)}
+.pl-nextbox:has(>.pl-quip:not(:empty))>.pl-next{visibility:hidden}
+/* Short screens without the next-up row: over the cue, in the cue's box and type, as many lines as it holds. */
+.pl-cuebox>.pl-quip{position:absolute;inset:0;line-height:1.35;-webkit-line-clamp:var(--quip-lines,2)}
+.pl-cuebox>.pl-quip .chip{padding-block:0}
+.pl-cuebox:has(>.pl-quip:not(:empty))>:not(.pl-quip){visibility:hidden}
 .pl-coach{display:flex;justify-content:center;text-align:left}
 .pl-coach .coach p{font-size:var(--t-title)}
 .is-work .pl-coach .coach{border-left-color:var(--lime)}
@@ -509,13 +526,23 @@ body.is-playing:has(.player.is-work) .toast{background:var(--cream);color:var(--
 .pl-quit{flex:none;min-height:48px;min-width:4.5rem;border:var(--bw) solid currentColor;border-radius:var(--radius);background:transparent;padding:0 var(--space-3);opacity:.9}
 .pl-confirm{width:100%;background:var(--cranberry-tint);color:var(--ink);border-radius:var(--radius);padding:var(--space-3);text-align:left}
 .pl-confirm>*+*{margin-top:var(--space-2)}
+.pl-confirm-q{font:800 var(--t-title)/1.3 var(--body);color:var(--pine)}
+/* Landscape phones: the question and its note on the left, the two buttons on the right, one row less. */
+@media (max-height:560px) and (min-width:600px){
+  .pl-confirm{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--space-4);row-gap:var(--space-1);align-items:center}
+  .pl-confirm>*+*{margin-top:0}
+  .pl-confirm>:not(.controls){grid-column:1}
+  .pl-confirm>.controls{grid-column:2;grid-row:1 / span 3;flex-wrap:nowrap}
+}
 .pl-confirm .coach p{color:var(--pine)}
 .pl-confirm .btn.outline{color:var(--pine)}
-/* While asking to quit, the confirm takes the space of the cue, next line and coach line. */
+/* While asking to quit, the confirm takes the space of the cue, next line and coach line, and the timer
+   sits in the middle of what is left instead of leaving one empty band under the name. */
+.player.is-confirm .pl-clock{justify-content:safe center}
 .player.is-confirm .pl-cuebox,.player.is-confirm .pl-nextbox,.player.is-confirm .pl-coach{display:none}
-/* The coach line shows down to 667px tall (app.js drops it sooner when the timer needs the room). */
+/* The coach line shows wherever it fits (app.js drops it when the timer needs the room); the quit
+   confirm keeps its coach line only down to 667px tall. */
 @media (max-height:666.98px){
-  .pl-coach{display:none}
   .pl-confirm .coach{display:none}
 }
 .player.no-coach .pl-coach{display:none}
@@ -527,6 +554,7 @@ body.is-playing:has(.player.is-work) .toast{background:var(--cream);color:var(--
 }
 @media (max-height:560px){
   .pl-nextbox,.pl-meta,.is-work .pl-label,.pl-upnext-at{display:none}
+  .is-rest .pl-name{flex-basis:auto} /* beside the REST and NEXT chips when it fits */
 }
 
 /* ---------- exercise demos: the player's clip band ---------- */
@@ -551,9 +579,15 @@ body.is-playing:has(.player.is-work) .toast{background:var(--cream);color:var(--
 .player .pl-clip :focus-visible{outline:var(--focus-w) solid var(--cream);outline-offset:2px;box-shadow:0 0 0 calc(2px + var(--focus-w) + 2px) var(--pine)}
 /* A clip replaces the coach line; the cue stays under the clip. */
 .player.has-demo:not(.no-room) .pl-coach{display:none}
-.player.no-room .pl-demo,.player.is-confirm .pl-demo{display:none}
+/* No room for the clip (app.js), or a very short screen: the clip goes and its How to text twin shows at
+   the end of the cue (one line taller at most, beside the words; clear of the line above, and its foot
+   may use the gap under the cue). Never both. */
+.pl-howto-text{display:none;vertical-align:middle;align-items:center;min-height:var(--tap);min-width:var(--tap);margin:var(--space-1) 0 calc(-1 * var(--space-2)) var(--space-2);padding:0 var(--space-3);border:var(--bw) solid currentColor;border-radius:var(--radius);background:transparent;color:inherit;font-style:normal}
+.player.no-room .pl-howto-text{display:inline-flex}
+.player.no-room .pl-demo,.player.is-confirm .pl-demo,.player.no-howto .pl-howto-text{display:none}
 @media (max-height:560px){
   .pl-demo{display:none}
+  .pl-howto-text{display:inline-flex}
 }
 
 /* ---------- exercise demos: the "How to" sheet ---------- */
@@ -653,8 +687,8 @@ textarea{font:inherit;color:var(--ink);width:100%;min-height:7rem;border:var(--b
 .pl-btn:not(.pl-main),.sheet-close{transition:transform .12s ease-out,border-color .12s ease-out}
 .pl-btn:not(.pl-main):active,.sheet-close:active{transform:scale(.97)}
 .link:active,.brand:active,footer a:active,nav a:active{color:var(--cranberry-deep)}
-.is-work .pl-quit:active{background:var(--pine-soft)}
-.is-rest .pl-quit:active{background:var(--pine-tint)}
+.is-work .pl-quit:active,.is-work .pl-howto-text:active{background:var(--pine-soft)}
+.is-rest .pl-quit:active,.is-rest .pl-howto-text:active{background:var(--pine-tint)}
 .choice:active{background:var(--pine-tint)}
 .choice:has(:checked):active{background:var(--lime);filter:brightness(.92)}
 .toggle:active input:not(:checked)+.toggle-track{background:var(--pine-tint)}

@@ -98,6 +98,11 @@ function notFinished(ctx, n, what) {
 
 // ---------- player ----------
 
+// Where app.js writes a message while the player shows (a Skip quip, a save warning): in the next-up row,
+// or on short screens that hide it, over the cue. Empty in the markup; app.js keeps the node across
+// patches (data-keep), so a message neither flickers nor is announced twice.
+const quipSlot = (where) => `<p class="pl-quip" role="status" data-keep="quip-${where}"></p>`;
+
 export function player(ctx) {
   const s = ctx.state.session;
   if (!s || !inRange(ctx, s.day)) {
@@ -150,7 +155,10 @@ export function player(ctx) {
   const wakeNote = ui.wakeNote && status !== 'running'
     ? '<p class="pl-note">Your screen may dim. Set Auto-Lock to Never while you train.</p>' : '';
   // The note sits over the cue (css) rather than in its place, so pausing never resizes the clip.
-  const cue = `${wakeNote}${target.cue ? `<p class="pl-cue">${esc(target.cue)}</p>` : ''}`;
+  // With a clip, its How to text twin ends the cue (shown only when the clip has no room, css).
+  const band = ctx.demos ? demoBand(ctx.demos, isRest ? next : seg, { status }) : null;
+  const howtoText = band && band.has ? band.howto : '';
+  const cue = `${wakeNote}${target.cue || howtoText ? `<p class="pl-cue">${esc(target.cue)}${howtoText ? ` ${howtoText}` : ''}</p>` : ''}`;
   // Work: "Next up" and what follows. Rest: the move after the one coming up, as "Then ...".
   let upNext = '';
   let upKey = 'Next up';
@@ -183,7 +191,7 @@ export function player(ctx) {
     <button type="button" class="pl-btn pl-main" data-act="pl-toggle"><span class="pl-btn-t" style="--len:${mainLabel.length}">${mainLabel}<span class="sr-only"> workout</span></span></button>
     <button type="button" class="pl-btn pl-side-btn" data-act="pl-skip"><span class="pl-btn-t">Skip<span class="sr-only"> to the next move</span><span class="pl-chev" aria-hidden="true"> &rsaquo;</span></span></button>`;
   const quit = ui.confirmQuit
-    ? `<div class="pl-confirm" role="alert">${coachLine(ctx.coach('quit', vars, `quit-${index}`), 'coach-compact')}
+    ? `<div class="pl-confirm" role="alert"><p class="pl-confirm-q">${s.practice ? 'Quit this practice run?' : 'Quit this workout?'}</p>${coachLine(ctx.coach('quit', vars, `quit-${index}`), 'coach-compact')}
         <p>${s.practice ? 'Quitting ends this practice run.' : `Your spot is saved. ${s.day === ctx.dayN ? 'Today' : `Day ${s.day}`} will offer to resume.`}</p>
         <div class="controls"><button type="button" class="btn lime" data-act="pl-keep">Keep going</button>
         <button type="button" class="btn outline" data-act="pl-quit-confirm">Quit</button></div></div>`
@@ -194,7 +202,6 @@ export function player(ctx) {
   // a segment change; app.js toggles it, so it is not a [data-part].
   // Exercise demos (only when ctx.demos is set): the current move's clip at work, the next
   // move's at rest. data-key lets app.js keep the same <video> while the clip stays the same.
-  const band = ctx.demos ? demoBand(ctx.demos, isRest ? next : seg, { status }) : null;
   const demoPart = band ? `<div class="pl-demo" data-part="demo" data-key="${band.key}">${band.html}</div>
     ` : '';
   const cls = ['player', isRest ? 'is-rest' : 'is-work', `is-${status}`, ui.confirmQuit ? 'is-confirm' : '', band && band.has ? 'has-demo' : ''].filter(Boolean).join(' ');
@@ -202,9 +209,9 @@ export function player(ctx) {
     <i class="pl-flash" aria-hidden="true"></i>
     <div class="pl-top" data-part="top">${top}</div>
     <div class="pl-live" data-part="live" aria-live="polite">${live}</div>
-    ${demoPart}<div class="pl-cuebox" data-part="cue">${cue}</div>
+    ${demoPart}<div class="pl-cuebox" data-part="cue">${cue}${quipSlot('cue')}</div>
     <div class="pl-clock" data-part="clock">${paused}<p class="timer" role="timer" data-timer>${mmss(remaining)}</p></div>
-    <div class="pl-nextbox" data-part="next">${nextHtml}</div>
+    <div class="pl-nextbox" data-part="next">${nextHtml}${quipSlot('next')}</div>
     <div class="pl-coach" data-part="coach">${coachLine(line, 'coach-compact')}</div>
     <div class="pl-quitbox" data-part="quit">${quit}</div>
     <div class="pl-controls" data-part="controls">${controls}</div>

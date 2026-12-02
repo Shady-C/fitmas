@@ -116,6 +116,17 @@ test('paused: no autoplay; still mode: first frame, metadata only, a play button
   assert.equal(still.key, `${tl[i].demo}|still`);
 });
 
+test('a clip move ends its cue with a How to text twin (shown only when the clip has no room); none without a clip', () => {
+  const tl = timeline(stateAt(0));
+  const i = tl.findIndex((s) => s.kind === 'work' && s.demo);
+  const html = views.player(ctxFor(stateAt(i), { demos: demosFor() })).replace(/>\s+</g, '><');
+  const cue = /<p class="pl-cue">([\s\S]*?)<\/p>/.exec(html)[1];
+  assert.match(cue, new RegExp(`<button type="button" class="pl-howto-text" data-act="howto" data-ref="${tl[i].ref}">How to<span class="sr-only"> do `));
+  assert.equal((html.match(/data-act="howto"/g) || []).length, 2, 'the clip\'s button and its text twin');
+  const none = tl.findIndex((s) => s.kind === 'work' && !s.demo);
+  assert.doesNotMatch(views.player(ctxFor(stateAt(none), { demos: demosFor() })), /pl-howto-text/);
+});
+
 test('demoBand escapes what it is given', () => {
   const seg = { kind: 'work', name: '<b>x</b>', demo: 'X"Y', ref: 'ex:a"b' };
   const html = demoBand({ get: () => ({ video: { url: 'https://cdn.exerciseapi.dev/v1/a"b.mp4', aspectRatio: '16:9' } }), bad: new Set(), still: false }, seg, { status: 'running' }).html;

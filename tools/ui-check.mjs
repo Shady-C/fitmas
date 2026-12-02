@@ -18,7 +18,8 @@
 // Nothing is exported: importing this file would run main(). The check groups, in file order
 // (find each by its `// ----------` heading):
 //   layout        no-h-overflow (+ -ends), player-no-scroll, font-blocked, today/progress page checks
-//   player        toast, paused stamp, timer-stable*, clip, cue and coach room, rest chip, quit-confirm-focus-ring
+//   player        quip (messages in the next-up row), nothing overlaps, How to on small phones, keys, balance,
+//                 paused stamp, timer-stable*, clip, cue and coach room, rest chip, quit-confirm-focus-ring
 //   sheets        How to sheet position, height, close reach, run-sheet Demo chip
 //   tab bar       tabbar-phone, -desk, -focus-clear, -clear, -hidden-in-player
 //   done / over   done-*, calendar-late-not-error, over-not-complete, today-states
@@ -471,48 +472,112 @@ check('player-no-scroll', { viewports: ['phone', 'short', 'desk', [320, 568], [3
 
 const hit = (a, b) => a && b && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-// The longest line a toast can carry inside the player: the coach's Skip lines (every voice) and the
+// Every visible part of the player, as boxes, and every pair of them that overlaps. Nothing in the player may
+// sit on anything else, with deliberate exceptions: the clip's own How to button on the clip, the How to text
+// button at the end of the cue (inline, part of it), and the PAUSED stamp on the timer. Hidden parts (display:none, visibility:hidden, zero size) do not count.
+const PLAYER_PARTS = {
+  top: '.pl-top', label: '.pl-label', 'next-chip': '.pl-upnext .chip', 'next-at': '.pl-upnext-at', name: '.pl-name', side: '.pl-side', clip: '.pl-clip',
+  'clip-howto': '.pl-clip .pl-howto', howto: '.pl-howto-text', coach: '.pl-coach .coach', cue: '.pl-cue', note: '.pl-note',
+  stamp: '.pl-paused', timer: '[data-timer]', next: '.pl-next', quip: '.pl-quip', confirm: '.pl-confirm', controls: '.pl-controls', toast: '#toast',
+};
+const playerParts = (page) => page.evaluate((parts) => {
+  const boxes = {};
+  for (const [k, sel] of Object.entries(parts)) {
+    const el = [...document.querySelectorAll(sel)].find((e) => e.checkVisibility({ visibilityProperty: true }) && (e.textContent.trim() !== '' || e.matches('.pl-clip')));
+    if (!el) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+    boxes[k] = { x: r.x, y: r.y, w: r.width, h: r.height };
+  }
+  return boxes;
+}, PLAYER_PARTS);
+// Containment, not overlap: the clip's How to on the clip, the How to text twin inside the cue's last line.
+const ALLOWED_OVERLAP = new Set(['clip|clip-howto', 'cue|howto', 'stamp|timer']);
+function overlaps(boxes) {
+  const ks = Object.keys(boxes); const out = [];
+  for (let i = 0; i < ks.length; i++) {
+    for (let j = i + 1; j < ks.length; j++) {
+      const pair = [ks[i], ks[j]].sort().join('|');
+      if (ALLOWED_OVERLAP.has(pair)) continue;
+      const a = boxes[ks[i]]; const b = boxes[ks[j]];
+      const ix = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x); const iy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+      if (ix > 0.5 && iy > 0.5) out.push(`${pair} (${Math.round(ix)}x${Math.round(iy)}px)`);
+    }
+  }
+  return out;
+}
+async function assertNoOverlap(page, where) {
+  const o = overlaps(await playerParts(page));
+  assert.deepEqual(o, [], `${where}: player parts overlap: ${o.join(' ; ')}`);
+}
+
+// The longest line a message can carry inside the player: the coach's Skip lines (every voice) and the
 // one storage warning that can fire mid-workout (js/app.js persist()).
 const { PROGRAM: PROG } = await import(new URL('../js/program.js', import.meta.url));
 const PLAYER_TOASTS = [...Object.values(PROG.coach).flatMap((v) => v.skip), 'Could not save on this device. Export a backup from Settings.'];
 const LONGEST_TOAST = PLAYER_TOASTS.reduce((a, b) => (b.length > a.length ? b : a));
 
-// The toast in the player (after Skip) never covers the timer, next-up, the controls, Quit, the top strip
-// or the clip's How to button, carries the longest line in full, and never takes a tap. Checked on a move
-// with a clip and one without, after a real Skip, then with the longest line swapped in.
-check('toast-clear-in-player', { viewports: [[320, 568], 'short', 'phone', 'desk'], state: 'busy', demos: true, toastShots: true, shots: 'own' },
+// In the player a message (the Skip quip, a save warning) is never a floating box: it takes the next-up row's
+// place for its time (or, where short screens hide that row, the cue's), so it overlaps nothing, the timer
+// never moves, #toast stays hidden, and the next-up line comes back after. Checked on a move with a clip, one
+// without and a rest: after a real Skip (Back, then Skip lands on the same segment), then with the longest line.
+check('player-quip-no-overlap', { viewports: [[320, 568], 'short', 'phone', [844, 390], 'desk'], state: 'busy', demos: true, toastShots: true, shots: 'own' },
   async (page) => {
     await startWorkout(page);
-    for (const want of ['clip', 'noclip']) {
+    const quip = () => page.evaluate(() => {
+      const q = [...document.querySelectorAll('.pl-quip')].find((e) => e.textContent.trim() && e.checkVisibility({ visibilityProperty: true }));
+      const t = document.querySelector('#toast');
+      const live = [...document.querySelectorAll('[role="status"]')].filter((e) => e.textContent.trim() && e.checkVisibility()).map((e) => e.className || e.id);
+      if (!q) return { shown: false, toast: !!(t && t.checkVisibility() && t.textContent.trim()), live };
+      const cs = getComputedStyle(q);
+      return {
+        shown: true, text: q.textContent, title: q.title, role: q.getAttribute('role'), clamp: cs.webkitLineClamp,
+        cut: q.scrollHeight > q.clientHeight + 1, toast: !!(t && t.checkVisibility() && t.textContent.trim()), live,
+        where: q.parentElement.className,
+      };
+    });
+    const timer = () => box(page, '[data-timer]');
+    for (const want of ['clip', 'noclip', 'rest']) {
       assert.ok(await skipTo(page, want), `no ${want} segment reached`);
       const at = await page.evaluate(() => document.querySelector('[data-player]').className);
-      await page.evaluate(() => document.querySelector('[data-act="pl-back"]').click()); // one back, then Skip lands on it with the real toast up
+      await page.evaluate(() => document.querySelector('[data-act="pl-back"]').click());
       await demosQuiet(page);
+      const before = await timer();
       await page.locator('[data-act="pl-skip"]').click();
       await demosQuiet(page);
       assert.equal(await page.evaluate(() => document.querySelector('[data-player]').className), at, 'Back then Skip did not land on the same segment');
       for (const text of [null, LONGEST_TOAST]) {
-        if (text) await page.evaluate((t) => { document.querySelector('#toast').textContent = t; }, text);
-        await page.waitForTimeout(260); // the toast slides in for 200ms
-        const t = await box(page, '#toast');
-        assert.ok(t, `${want}: no toast is showing${text ? ' with the longest line' : ' after Skip'}`);
-        for (const sel of ['[data-timer]', '.pl-nextbox', '.pl-controls', '[data-act="pl-quit"]', '.pl-top', '.pl-howto']) {
-          const b = await box(page, sel);
-          assert.ok(!hit(t, b), `${want}${text ? ' (longest line)' : ''}: toast ${JSON.stringify(t)} covers ${sel} ${JSON.stringify(b)}`);
-        }
-        const r = await page.evaluate(() => {
-          const el = document.querySelector('#toast');
-          return { pe: getComputedStyle(el).pointerEvents, cut: el.scrollHeight > el.clientHeight + 1, text: el.textContent };
-        });
-        assert.equal(r.pe, 'none', 'the toast takes taps in the player');
-        if (text) assert.ok(!r.cut, `${want}: the longest toast line is cut off: "${r.text}"`);
+        const label = `${want}${text ? ' (longest line)' : ' after Skip'}`;
+        // The longest line goes in as a message that must be shown (like the save warning).
+        if (text) await page.evaluate((t) => window.__fitmas.toast(t, 1200, { must: true }), text);
+        await settle(page);
+        const q = await quip();
+        // Under 560px tall the row is hidden and a coach quip never covers the How to button that stands in
+        // for the clip: there it is dropped (nothing shows, nothing overlaps).
+        const dropped = !text && !q.shown && await page.evaluate(() => !document.querySelector('.pl-nextbox').checkVisibility()
+          && !!document.querySelector('.pl-howto-text')?.checkVisibility());
+        if (dropped) { assert.ok(!q.toast, `${label}: #toast is visible in the player`); await assertNoOverlap(page, label); continue; }
+        assert.ok(q.shown, `${label}: no message is showing in the player`);
+        assert.ok(!q.toast, `${label}: #toast is visible in the player`);
+        assert.equal(q.role, 'status', `${label}: the message is not a status`);
+        assert.deepEqual(q.live, ['pl-quip'], `${label}: the status regions speaking are ${q.live.join(', ')} (want the message alone)`);
+        if (q.cut) assert.ok(q.clamp && q.clamp !== 'none' && q.title && q.text.endsWith(q.title), `${label}: the message is cut off without an ellipsis or its full text in a title: "${q.text}"`);
+        if (text) assert.equal(q.title, text, `${label}: the full text is not in its title`);
+        await assertNoOverlap(page, label);
+        assert.deepEqual(await timer(), before, `${label}: the timer moved or resized`);
         if (text) await shot(page, `${want}-longest`);
       }
-      await page.evaluate(() => { document.querySelector('#toast').textContent = ''; });
+      await page.waitForFunction(() => ![...document.querySelectorAll('.pl-quip')].some((e) => e.textContent.trim()), null, { timeout: 5000 });
+      await settle(page);
+      assert.deepEqual(await timer(), before, `${want}: the timer moved after the message went`);
+      const back = await page.evaluate(() => {
+        const box = document.querySelector('.pl-nextbox');
+        if (!box.checkVisibility()) return 'hidden row';
+        const n = box.querySelector('.pl-next');
+        return n && n.checkVisibility({ visibilityProperty: true }) && n.textContent.trim() ? 'ok' : 'next-up missing';
+      });
+      assert.ok(back === 'ok' || back === 'hidden row', `${want}: after the message the next-up line is not back (${back})`);
     }
-    const q = await box(page, '[data-act="pl-quit"]');
-    const onTop = await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-act="pl-quit"]'), [q.x + q.w / 2, q.y + q.h / 2]);
-    assert.ok(onTop, 'Quit is not the element at its own centre');
   });
 
 // The DONE / LATE stamp sits clear of the ticket's text.
@@ -1252,10 +1317,12 @@ check('rest-chip-and-dim', { viewports: ['phone', [320, 568]], state: 'busy', de
     });
     assert.equal(who.lines, 1, `"${who.text}" wraps inside the top line`);
     assert.ok(await skipTo(page, 'rest'), 'no rest segment reached');
+    // The Rest chip and the Next chip share one line, centred as a pair (critique 4).
     const chipInfo = () => page.evaluate(() => {
       const l = document.querySelector('.pl-label'); const cs = getComputedStyle(l); const b = l.getBoundingClientRect(); const p = document.querySelector('[data-player]').getBoundingClientRect();
+      const n = document.querySelector('.pl-upnext .chip').getBoundingClientRect();
       const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2;
-      return { bg: cs.backgroundColor, fg: cs.color, radius: cs.borderRadius, pad: cs.padding, lines: Math.round((b.height - parseFloat(cs.paddingTop) * 2) / lh), centred: Math.abs((b.left + b.right) / 2 - (p.left + p.right) / 2) <= 2, text: l.textContent };
+      return { bg: cs.backgroundColor, fg: cs.color, radius: cs.borderRadius, pad: cs.padding, lines: Math.round((b.height - parseFloat(cs.paddingTop) * 2) / lh), centred: Math.abs((Math.min(b.left, n.left) + Math.max(b.right, n.right)) / 2 - (p.left + p.right) / 2) <= 2, text: l.textContent };
     });
     let c = await chipInfo();
     assert.ok(ratio(rgb(c.fg), rgb(c.bg)) >= 4.5, `the Rest chip contrast is ${ratio(rgb(c.fg), rgb(c.bg)).toFixed(2)}`);
@@ -1381,6 +1448,9 @@ check('clip-under-name', { viewports: ['phone'], state: 'busy', demos: true },
 
 // ---------- critique 3: room for the cue and the clip ----------
 
+// Wait until no message (.pl-quip) is showing in the player.
+const quipGone = (page) => page.waitForFunction(() => ![...document.querySelectorAll('.pl-quip')].some((e) => e.textContent.trim()), null, { timeout: 6000 }).then(() => settle(page));
+
 // Shown and on screen: a box with height, not hidden, inside the player.
 const shown = (page, sel) => page.evaluate((s) => {
   const el = document.querySelector(s);
@@ -1395,8 +1465,10 @@ check('player-cue-visible', { viewports: [[320, 568], [390, 560], 'short', 'phon
   async (page, vp) => {
     await startWorkout(page);
     assert.ok(await skipTo(page, 'noclip'), 'no work segment without a clip reached');
+    await quipGone(page); // under 560px tall the Skip message sits over the cue for its time
     assert.ok(await shown(page, '.pl-cue'), 'the cue is hidden on a move without a clip');
     assert.ok(await skipTo(page, 'clip'), 'no work segment with a clip reached');
+    await quipGone(page);
     if (vp.h >= 667) {
       assert.ok(await shown(page, '.pl-clip'), 'the clip is hidden on a clip move');
       assert.ok(await shown(page, '.pl-cue'), 'the cue is hidden under a clip');
@@ -1502,6 +1574,171 @@ check('player-p3', { viewports: ['phone'], state: 'busy', demos: true },
     });
     assert.ok(stripe, 'no coach line in the quit confirm at 844px tall');
     assert.notEqual(stripe, 'rgb(217, 245, 100)', 'the lime work stripe leaks into the quit confirm');
+  });
+
+// ---------- critique 4: nothing overlaps; How to on small phones; keys; balance ----------
+
+// Nothing in the player sits on anything else: clip, no-clip and rest moves, running and paused, and the quit
+// confirm, from the smallest phone to the desk.
+check('player-no-overlap', { viewports: [[320, 568], [390, 560], 'short', 'phone', [844, 390], 'desk'], state: 'busy', demos: true },
+  async (page) => {
+    await startWorkout(page);
+    for (const want of ['clip', 'noclip', 'rest']) {
+      assert.ok(await skipTo(page, want), `no ${want} segment reached`);
+      await assertNoOverlap(page, `${want} running`);
+      await pause(page);
+      await assertNoOverlap(page, `${want} paused`);
+      await page.locator('[data-act="pl-quit"]').click();
+      await page.locator('.pl-confirm').waitFor();
+      await settle(page);
+      await assertNoOverlap(page, `${want} quit confirm`);
+      await page.locator('[data-act="pl-keep"]').click();
+      await page.locator('.pl-confirm').waitFor({ state: 'detached' });
+      await page.locator('[data-act="pl-toggle"]').click(); // resume
+      await page.waitForSelector('.player.is-running');
+      await settle(page);
+    }
+  });
+
+// Small phones keep a way to the demo: on a move with a clip, either the clip shows with its How to button, or a
+// How to text button (44px, overlapping nothing) does, and it opens the sheet; never both. At 320x568 the clip
+// itself shows on at least one move of the day (one-line names leave room for a small clip).
+check('player-howto-reachable', { viewports: [[320, 568], [390, 560], [844, 390]], state: 'busy', demos: true },
+  async (page, vp) => {
+    await startWorkout(page);
+    let clips = 0; let texts = 0; let opened = false;
+    for (let i = 0; i < 60 && (await player(page).count()); i++) {
+      if (await page.locator('.player.is-work.has-demo').count()) {
+        const r = await page.evaluate(() => {
+          const vis = (e) => !!e && e.checkVisibility({ visibilityProperty: true });
+          const clip = document.querySelector('.pl-clip');
+          const all = [...document.querySelectorAll('[data-player] [data-act="howto"]')].filter(vis);
+          const b = all[0] && all[0].getBoundingClientRect();
+          return { clip: vis(clip), clipBtn: vis(clip && clip.querySelector('.pl-howto')), n: all.length, text: all.length === 1 && all[0].matches('.pl-howto-text'), w: b ? b.width : 0, h: b ? b.height : 0 };
+        });
+        if (r.n !== 1) {
+          const parts = await playerParts(page);
+          assert.fail(`segment ${i} (${await page.evaluate(() => document.querySelector('[data-player]').className)}): ${r.n} visible How to buttons; parts ${Object.entries(parts).map(([k, b]) => `${k} ${Math.round(b.y)}-${Math.round(b.y + b.h)}`).join(', ')}`);
+        }
+        if (r.clip) { assert.ok(r.clipBtn, `segment ${i}: the clip shows without its How to button`); clips++; } else {
+          assert.ok(r.text, `segment ${i}: the clip is hidden and there is no How to text button`);
+          assert.ok(r.w >= 44 && r.h >= 44, `segment ${i}: the How to text button is ${r.w}x${r.h}`);
+          await assertNoOverlap(page, `segment ${i}`);
+          texts++;
+          if (!opened) {
+            opened = true;
+            await quipGone(page); // under 560px tall the Skip message covers the cue (and this button) for its time
+            // The one-off screen-dim note covers the cue (and this button) on the first pause where the wake lock
+            // failed; pause and resume once so it has been seen, as it would have been by then.
+            await pause(page);
+            await page.locator('[data-act="pl-toggle"]').click();
+            await page.waitForSelector('.player.is-running');
+            await settle(page);
+            await page.locator('.pl-howto-text').focus();
+            await page.keyboard.press('Enter');
+            await page.locator('dialog.howto[open] #howto-title').waitFor();
+            await page.keyboard.press('Escape');
+            await page.locator('dialog.howto[open]').waitFor({ state: 'detached' }).catch(() => {});
+            await settle(page);
+            const back = await page.evaluate(() => { const a = document.activeElement; return a && a.matches('[data-act="howto"]') && a.checkVisibility() ? 'ok' : `${a && a.outerHTML.slice(0, 80)} in ${document.querySelector('[data-player]').className}`; });
+            assert.equal(back, 'ok', 'closing the sheet did not return focus to the How to button');
+            await page.locator('[data-act="pl-toggle"]').click(); // How to paused the workout
+            await page.waitForSelector('.player.is-running');
+          }
+        }
+      }
+      if (!(await skip(page))) break;
+    }
+    if (vp.w === 320) assert.ok(clips >= 1, `no move of the day shows its clip at 320x568 (${texts} show the text button)`);
+    assert.ok(clips + texts > 0, 'no move with a clip was seen');
+  });
+
+// Keys in the player: Space pauses (unchanged), ArrowRight skips, ArrowLeft goes back (not with a modifier,
+// not in the quit confirm); Esc cancels the quit confirm and puts focus back on Quit.
+check('player-keys', { viewports: ['phone'], state: 'busy', demos: true },
+  async (page) => {
+    await startWorkout(page);
+    const where = () => page.evaluate(() => `${document.querySelector('.pl-label').textContent}|${document.querySelector('.pl-name').textContent}|${document.querySelector('[data-player]').className.match(/is-(work|rest)/)[0]}`);
+    await page.locator('.pl-name').click(); // focus on nothing in particular
+    const a = await where();
+    await page.keyboard.press('ArrowRight');
+    await demosQuiet(page);
+    const b = await where();
+    assert.notEqual(b, a, 'ArrowRight did not skip');
+    await page.keyboard.press('Alt+ArrowLeft');
+    await demosQuiet(page);
+    assert.equal(await where(), b, 'Alt+ArrowLeft moved the workout');
+    await page.keyboard.press('ArrowLeft');
+    await demosQuiet(page);
+    assert.equal(await where(), a, 'ArrowLeft did not go back');
+    await page.locator('[data-act="pl-quit"]').click();
+    await page.locator('.pl-confirm').waitFor();
+    const c = await where();
+    await page.keyboard.press('ArrowRight');
+    await settle(page);
+    assert.equal(await where(), c, 'ArrowRight moved the workout behind the quit confirm');
+    assert.ok(await page.locator('.pl-confirm').count(), 'ArrowRight closed the quit confirm');
+    await page.keyboard.press('Escape');
+    await page.locator('.pl-confirm').waitFor({ state: 'detached' });
+    const focus = await page.evaluate(() => document.activeElement && document.activeElement.dataset.act);
+    assert.equal(focus, 'pl-quit', 'Esc did not put focus back on Quit');
+    await page.locator('.pl-name').click();
+    const running = await page.locator('.player.is-running').count();
+    await page.keyboard.press(' ');
+    await settle(page);
+    assert.notEqual(await page.locator('.player.is-running').count(), running, 'Space did not toggle pause');
+  });
+
+// No dead hole: between the move name and the timer the empty space is shared out, not left as one band under the
+// cue (a move without a clip at 390x667, a hidden clip at 320x568).
+check('player-balanced', { viewports: ['short', [320, 568]], state: 'busy', demos: true },
+  async (page) => {
+    await startWorkout(page);
+    for (let i = 0; i < 12 && (await player(page).count()); i++) {
+      const r = await page.evaluate(() => {
+        const parts = ['.pl-live', '.pl-clip', '.pl-coach .coach', '.pl-cuebox', '.pl-howto-text', '[data-timer]'].map((s) => {
+          const el = document.querySelector(s);
+          if (!el || !el.checkVisibility({ visibilityProperty: true })) return null;
+          const b = el.getBoundingClientRect();
+          return b.height ? { s, top: b.top, bottom: b.bottom } : null;
+        }).filter(Boolean).sort((a, b) => a.top - b.top);
+        const gaps = parts.slice(1).map((p, k) => ({ between: `${parts[k].s} / ${p.s}`, gap: Math.round(p.top - parts[k].bottom) }));
+        return { gaps, cls: document.querySelector('[data-player]').className };
+      });
+      const worst = r.gaps.reduce((a, b) => (b.gap > a.gap ? b : a));
+      assert.ok(worst.gap <= 60, `segment ${i} (${r.cls}): ${worst.gap}px empty between ${worst.between} (${r.gaps.map((g) => `${g.between} ${g.gap}`).join(', ')})`);
+      if (!(await skip(page))) break;
+    }
+  });
+
+// P3: at rest the REST and NEXT chips share one centred line; the PAUSED stamp keeps clear of the screen-dim
+// note and the cue; the quit confirm states its question at every size.
+check('player-p3-round4', { viewports: [[320, 568], 'short', 'phone'], state: 'busy', demos: true },
+  async (page) => {
+    await startWorkout(page);
+    assert.ok(await skipTo(page, 'rest'), 'no rest segment');
+    const chips = await page.evaluate(() => {
+      const a = document.querySelector('.pl-label').getBoundingClientRect(); const b = document.querySelector('.pl-upnext .chip').getBoundingClientRect();
+      const p = document.querySelector('[data-player]').getBoundingClientRect();
+      return { dy: Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2), mid: Math.abs((Math.min(a.left, b.left) + Math.max(a.right, b.right)) / 2 - (p.left + p.right) / 2) };
+    });
+    assert.ok(chips.dy <= 2, `REST and NEXT are not on one line (${chips.dy}px apart)`);
+    assert.ok(chips.mid <= 2, `REST and NEXT are not centred (${chips.mid}px off)`);
+    assert.ok(await skipTo(page, 'clip'), 'no clip segment');
+    await pause(page);
+    const gap = await page.evaluate(() => {
+      const s = document.querySelector('.pl-paused').getBoundingClientRect();
+      const above = ['.pl-note', '.pl-cue', '.pl-clip', '.pl-howto-text'].map((q) => document.querySelector(q)).filter((e) => e && e.checkVisibility({ visibilityProperty: true }));
+      return Math.min(...above.map((e) => s.top - e.getBoundingClientRect().bottom));
+    });
+    assert.ok(gap >= 4, `the PAUSED stamp is ${gap.toFixed(1)}px from the part above it`);
+    await page.locator('[data-act="pl-quit"]').click();
+    await page.locator('.pl-confirm').waitFor();
+    const q = await page.evaluate(() => {
+      const el = document.querySelector('.pl-confirm-q');
+      return el && el.checkVisibility() ? el.textContent.trim() : null;
+    });
+    assert.ok(q && q.endsWith('?'), `the quit confirm asks no visible question (${q})`);
   });
 
 // ---------- SCREENSHOT PASS (only with --shots) ----------

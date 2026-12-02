@@ -18,7 +18,8 @@ function clipOf(demos, id) {
   return demoView(demos.get(id)).clip;
 }
 
-// The player's clip band for `seg` (the current move at work, the next move at rest).
+// The player's clip band for `seg` (the current move at work, the next move at rest), and (howto) a
+// How to text button for screens where the clip itself does not fit (never both on screen).
 // key changes only when another clip (or still mode) is needed, so app.js keeps the same
 // <video> across the 1 s ticks and pauses instead of rebuilding it.
 export function demoBand(demos, seg, { status = 'ready' } = {}) {
@@ -33,7 +34,10 @@ export function demoBand(demos, seg, { status = 'ready' } = {}) {
     + (still ? `<button type="button" class="pl-clip-play" data-act="clip-play">Play<span class="sr-only"> the demo of ${esc(seg.name)}</span></button>` : '')
     + `<button type="button" class="pl-howto" data-act="howto" data-ref="${esc(seg.ref)}">How to<span class="sr-only"> do ${esc(seg.name)}</span></button>`
     + '</figure>';
-  return { html, key: `${seg.demo}|${still ? 'still' : 'play'}`, has: true };
+  // The way in when a short screen has no room for the clip: the player puts it at the end of the cue,
+  // and css shows it only while the clip is hidden.
+  const howto = `<button type="button" class="pl-howto-text" data-act="howto" data-ref="${esc(seg.ref)}">How to<span class="sr-only"> do ${esc(seg.name)}</span></button>`;
+  return { html, key: `${seg.demo}|${still ? 'still' : 'play'}`, has: true, howto };
 }
 
 const list = (items, tag = 'ul') => `<${tag}>${items.map((s) => `<li>${esc(s)}</li>`).join('')}</${tag}>`;
