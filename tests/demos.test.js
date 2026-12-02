@@ -209,6 +209,13 @@ test('prefetch de-duplicates, runs at most 3 at a time, then warms the clips', a
   assert.equal(s.fetch.calls.length, 5, 'cached ids are not fetched again');
 });
 
+test('prefetch can skip warming (a run sheet of a day that cannot be played yet only needs the data)', async () => {
+  const s = setup();
+  await s.demos.prefetch(['Glute_Bridge', 'Mountain_Climbers'], { warm: false });
+  assert.equal(s.fetch.calls.length, 2);
+  assert.deepEqual(s.warmed, []);
+});
+
 test('no endpoint means no requests at all', async () => {
   const f = fakeFetch();
   const d = createDemos({ endpoint: '', ids: IDS, storage: memStorage(), fetch: f, now: Date.now, sleep: async () => {}, warm: () => {}, log: { warn() {} } });

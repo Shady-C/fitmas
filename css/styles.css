@@ -185,9 +185,12 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 /* Blocks are told apart by space and their heading, not by a rule. */
 .block{padding-top:var(--space-4)}
 .block+.block{padding-top:var(--space-8)}
-.block-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--space-1) var(--space-3);margin-bottom:var(--space-1)}
+/* Title and time on one line, the note (rounds, work and rest) under the title across the block. */
+.block-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:0 var(--space-3);margin-bottom:var(--space-1)}
+.block-head .block-note{grid-column:1/-1;grid-row:2;margin-top:var(--space-1)}
 .block-head h3{color:var(--pine)}
 .block-note{color:var(--muted)}
+.block-note .unit{text-transform:none} /* 35s, not 35S */
 .block-time{margin-left:auto;font-size:var(--t-d2);color:var(--pine)}
 .moves{list-style:none;margin:0;padding:0}
 .move{display:grid;grid-template-columns:1.9rem 1fr auto;align-items:center;gap:var(--space-1) var(--space-3);padding:var(--space-2) 0;border-top:var(--bw-hair) solid var(--line);min-height:3.4rem}
@@ -223,7 +226,7 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .key.is-locked{background:var(--cream-deep);border-color:var(--line)}
 .phases{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-6)}
 .phase,.phase-head{min-width:0}
-.phase-head{display:flex;align-items:baseline;gap:var(--space-2);border-bottom:var(--bw-hair) solid var(--pine);padding-bottom:var(--space-2);margin-bottom:var(--space-2)}
+.phase-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 var(--space-2);border-bottom:var(--bw-hair) solid var(--pine);padding-bottom:var(--space-2);margin-bottom:var(--space-2)}
 .phase-no{font-size:var(--t-title);color:var(--pine)}
 .phase-head h2{font-size:var(--t-d2);color:var(--pine)}
 .phase-int{margin-left:auto;font-size:var(--t-small);font-weight:800;color:var(--muted)}
@@ -592,7 +595,9 @@ body.is-playing .toast{display:none}
 
 /* ---------- exercise demos: the "How to" sheet ---------- */
 /* The frame (bar, scroller, bottom sheet / card) is .sheet in ui.css; this is only its content. */
-html:has(dialog[open]){overflow:hidden}
+/* The reserved scrollbar gutter (scrollbar-gutter:stable, so nothing jumps sideways) is outside the
+   backdrop: it takes the backdrop's colour over cream instead of staying bright. */
+html:has(dialog[open]){overflow:hidden;background:color-mix(in srgb,var(--pine) 62%,var(--cream))}
 @media (max-width:699.98px){
   /* Loading and no-demo states keep the height the full sheet has, so it does not jump. */
   .sheet.howto .sheet-inner{min-height:50vh;min-height:50dvh}
@@ -743,6 +748,10 @@ textarea{font:inherit;color:var(--ink);width:100%;min-height:7rem;border:var(--b
 /* Sticky left column only where the whole column fits in the viewport. */
 @media (min-width:1000px) and (min-height:56rem){
   .split-aside{position:sticky;top:var(--space-6)}
+}
+/* Today's left column (ticket, Start, meta, coach) is short: it stays beside the run sheet from 40rem tall. */
+@media (min-width:1000px) and (min-height:40rem){
+  .today .split-aside{position:sticky;top:var(--space-6)}
 }
 
 /* ---------- desktop ---------- */

@@ -130,8 +130,9 @@ export function createDemos({
     return inflight.get(id);
   }
 
-  // Fetch a day's demos, a few at a time, then warm their clips so the workout does not wait.
-  async function prefetch(list) {
+  // Fetch a day's demos, a few at a time, then (unless warm is false) warm their clips so the workout
+  // does not wait.
+  async function prefetch(list, { warm: warmClips = true } = {}) {
     if (!base) return;
     const queue = [...new Set((list || []).filter((id) => known.has(id)))];
     const worker = async () => {
@@ -139,7 +140,7 @@ export function createDemos({
     };
     await Promise.all(Array.from({ length: Math.min(PARALLEL, queue.length) }, worker));
     const urls = [...new Set((list || []).map((id) => demoView(peek(id)).clip).filter(Boolean).map((c) => c.url))];
-    if (urls.length) { try { warm(urls); } catch { /* warming is best effort */ } }
+    if (warmClips && urls.length) { try { warm(urls); } catch { /* warming is best effort */ } }
   }
 
   return { peek, getDemo, prefetch, enabled: !!base };

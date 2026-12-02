@@ -89,12 +89,19 @@ export function rankLabel(ctx) {
 }
 
 // Today's meta line names what the rank part is, so it never reads like a phase name beside the
-// ticket's phase: 'Rank: Foundation' once earned, 'First rank 4/5' before. Never 'Unranked'.
+// ticket's phase: 'Rank: Foundation' once earned, '4 of 5 days to Foundation' before. Never 'Unranked'.
 export function rankMeta(ctx) {
   const earned = rankEarned(ctx);
   if (earned) return `Rank: ${earned}`;
   const first = ranks(ctx.program, ctx.state)[0];
-  return first ? `First rank ${first.count}/${first.of}` : '';
+  return first ? `${first.count} of ${first.of} ${first.of === 1 ? 'day' : 'days'} to ${first.name}` : '';
+}
+
+// Work and rest in plain words, e.g. '35s work / 25s rest'. html: the seconds' "s" stays lower case
+// inside caps labels.
+export function intervals(work, rest, { html = false } = {}) {
+  const s = html ? '<span class="unit">s</span>' : 's';
+  return `${work}${s} work / ${rest}${s} rest`;
 }
 
 // ---------- context ----------
@@ -222,8 +229,12 @@ function runSheet(ctx, n, mode = 'plain') {
   const p = ctx.program;
   const dp = dayPlanFor(ctx, n);
   const sec = blockSeconds(ctx, dp);
-  const head = (title, seconds, note) => `<header class="block-head"><h3>${title}</h3>`
-    + `<span class="block-note">${esc(note)}</span><span class="block-time">${clock(seconds)}</span></header>`;
+  // noteHtml is built here from numbers and fixed words only. Its parts keep together (no-break spaces),
+  // so a narrow phone wraps it only after a ' · '.
+  const keep = (t) => t.replace(/ (?![^<]*>)/g, '\u00a0'); // spaces in the text, not inside a tag
+  const head = (title, seconds, parts) => `<header class="block-head"><h3>${title}</h3>`
+    + `<span class="block-note">${parts.map(keep).join('\u00a0· ')}</span><span class="block-time">${clock(seconds)}</span></header>`;
+  const pace = intervals(dp.work, dp.rest, { html: true });
   const secs = (s) => `<span class="move-secs">${clock(s)}</span>`;
   const ref = (r) => (ctx.demos ? r : null);
   // A clip is known (fetched, has a video, did not fail on this device): the row says so with a Demo chip.
@@ -248,11 +259,13 @@ function runSheet(ctx, n, mode = 'plain') {
     name: m.name, meta: m.perSide ? 'Switch sides halfway' : '', right: secs(m.seconds), ref: ref(`mobility:${k}`), demo: clip(m),
   })).join('');
   const hiitRounds = p.hiitSlots / dp.hiit.length;
+  const times = hiitRounds === 1 ? 'once' : hiitRounds === 2 ? 'twice' : `${hiitRounds} times`;
+  const hiitParts = dp.hiit.length > 1 ? [`A then B, ${times}`] : [`${times}`];
   return `<div class="runsheet">
-    <section class="block">${head('Warm-up', sec.warmup, 'No rest')}<ol class="moves">${warm}</ol></section>
-    <section class="block">${head('Strength', sec.strength, `${p.rounds} rounds · ${dp.work}/${dp.rest}`)}<ol class="moves" start="${p.warmup.length + 1}">${strength}</ol></section>
-    <section class="block">${head(dp.light ? 'Gentle cardio' : 'HIIT', sec.hiit, `A/B ×${hiitRounds} · ${dp.work}/${dp.rest}`)}<ol class="moves">${hiit}</ol></section>
-    <section class="block">${head('Mobility', sec.mobility, 'Slow and deep')}<ol class="moves">${mob}</ol></section>
+    <section class="block">${head('Warm-up', sec.warmup, ['No rest'])}<ol class="moves">${warm}</ol></section>
+    <section class="block">${head('Strength', sec.strength, [`${p.rounds} rounds`, pace])}<ol class="moves" start="${p.warmup.length + 1}">${strength}</ol></section>
+    <section class="block">${head(dp.light ? 'Gentle cardio' : 'HIIT', sec.hiit, [...hiitParts, pace])}<ol class="moves">${hiit}</ol></section>
+    <section class="block">${head('Mobility', sec.mobility, ['Slow and deep'])}<ol class="moves">${mob}</ol></section>
     ${mode === 'swap' ? `<p class="runsheet-foot">${swapsLocked(ctx.state, n) ? 'Swaps are locked: this workout is already under way.' : 'One swap per slot per day. Each swap gives a fixed replacement.'}</p>` : ''}
   </div>`;
 }
@@ -456,7 +469,7 @@ export function calendar(ctx) {
     if (!days.length) return '';
     return `<section class="phase" aria-labelledby="ph-${i}">
       <header class="phase-head"><span class="phase-no">${pad2(i + 1)}</span><h2 id="ph-${i}">${esc(ph.name)}</h2>
-      <span class="phase-int">${ph.work}/${ph.rest}<span class="sr-only"> seconds work and rest</span></span></header>
+      <span class="phase-int">${intervals(ph.work, ph.rest)}</span></header>
       <ol class="doorgrid">${days.map((d) => doorTile(ctx, d)).join('')}</ol></section>`;
   }).join('');
   const legend = [['done', 'Done'], ['late', 'Late'], ['missed', 'Missed'], ['today', 'Today'], ['locked', 'Locked']]

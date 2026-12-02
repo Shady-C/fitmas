@@ -652,8 +652,25 @@ test('rank label shows progress until a rank is earned, for any program', () => 
     assert.equal(views.rankLabel(earned), first.name);
     assert.equal(views.rankTitle, undefined, 'rankTitle is gone');
     // Today's meta line says what the name is: a rank, or progress to the first one.
-    assert.equal(views.rankMeta(fresh), `First rank 0/${first.of}`);
+    assert.equal(views.rankMeta(fresh), `0 of ${first.of} ${first.of === 1 ? 'day' : 'days'} to ${first.name}`);
     assert.equal(views.rankMeta(earned), `Rank: ${first.name}`);
+  }
+});
+
+test('plain words for intervals: calendar phase heads and run-sheet blocks, for any program', () => {
+  const text = (html) => html.replace(/<span class="sr-only">[\s\S]*?<\/span>/g, '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
+  for (const program of [P, ...stubPrograms().map(([, p]) => p)]) {
+    const state = defaultState(program, 1);
+    const ctx = views.makeCtx({ program, state, now: at(program.startDate), plan: buildPlan(program, 1) });
+    const cal = text(views.calendar(ctx));
+    for (const ph of program.phases) assert.ok(cal.includes(`${ph.work}s work / ${ph.rest}s rest`), `calendar: ${ph.name}`);
+    assert.doesNotMatch(cal, /(^|\s)\d{2}\/\d{2}(\s|$)/, 'no bare 25/35 left');
+    const today = text(views.today(ctx));
+    const dp = ctx.plan[0];
+    assert.match(today, new RegExp(`${program.rounds} rounds · ${dp.work}s work / ${dp.rest}s rest`));
+    const times = program.hiitSlots / dp.hiit.length;
+    assert.match(today, new RegExp(`A then B, ${times === 1 ? 'once' : times === 2 ? 'twice' : `${times} times`} · ${dp.work}s work / ${dp.rest}s rest`));
+    assert.doesNotMatch(today, /A\/B|×/);
   }
 });
 
@@ -682,8 +699,8 @@ test('today: one meta line for streak, best and rank; the backup notice comes af
   const lines = html.match(/<p class="status[^"]*">[^<]*<\/p>/g) || [];
   assert.equal(lines.length, 1, 'exactly one status line on an open day');
   // Each part keeps together and a wrapped line never starts with a dot: it breaks only after "· ".
-  assert.match(lines[0], />Streak\u00a04\u00a0· Best\u00a04\u00a0· First\u00a0rank\u00a04\/5</);
-  assert.doesNotMatch(lines[0], /Foundation/, 'no bare rank name beside the ticket\'s phase');
+  assert.match(lines[0], />Streak\u00a04\u00a0· Best\u00a04\u00a0· 4\u00a0of\u00a05\u00a0days\u00a0to\u00a0Foundation</);
+  assert.doesNotMatch(lines[0], /·\u00a0Foundation</, 'no bare rank name beside the ticket\'s phase: it reads "days to Foundation"');
   assert.doesNotMatch(html, /class="statline"|<dt>Rank<\/dt>/, 'the stat strip is gone');
   const at_ = (s) => html.indexOf(s);
   assert.ok(at_('class="ticket') < at_('btn-start') && at_('btn-start') < at_('class="status') && at_('class="status') < at_('class="coach') && at_('class="coach') < at_('class="runsheet"'), 'order: ticket, Start, meta, coach, run sheet');

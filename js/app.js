@@ -224,6 +224,22 @@ function prefetchFor(name, param) {
   if (name === 'today') prefetchDay(ctxFor().dayN);
   else if (name === 'day') prefetchDay(Number(param));
   else if (name === 'player') { const s = currentSession(); if (s) prefetchDay(s.day); }
+  if (name === 'today' || name === 'day') prefetchRunSheet();
+}
+
+// Every row of the run sheet on screen asks for its data, whatever day it shows (Day 1's preview before
+// the start too), so each row with a clip gets its Demo label on every device. Cached answers are used as
+// they are (js/demos.js: 24h, 3 at a time, quiet after a failure); a row is asked again at most once a
+// minute; clips are not warmed for this (prefetchDay does that for days that can be played).
+const runSheetAsked = new Map(); // demo id -> when this page last asked
+function prefetchRunSheet() {
+  const t = Date.now();
+  const ids = [...new Set([...main.querySelectorAll('.runsheet [data-act="howto"][data-ref]')]
+    .map((b) => moveByRef(PROGRAM, b.dataset.ref)?.demo).filter(Boolean))]
+    .filter((id) => !(t - (runSheetAsked.get(id) ?? -Infinity) < 60000));
+  if (!ids.length) return;
+  ids.forEach((id) => runSheetAsked.set(id, t));
+  demos.prefetch(ids, { warm: false }).catch(() => {});
 }
 
 // ---------- "How to" sheet: a modal over the current screen, never a route ----------

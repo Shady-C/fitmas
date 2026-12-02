@@ -757,6 +757,39 @@ check('sheet-height-steady', { viewports: ['phone'], state: 'busy', demos: true,
     await shot(page, 'loading');
   });
 
+// Every run-sheet row whose move has a demo id shows the Demo chip once the answers are in, on a first visit
+// (fresh storage), a busy one and before Day 1 (the preview), on the phone and the desk: the fixture gives every exercise a clip, so a
+// row without the chip means its data was never asked for or never drawn (row 01 included).
+const DEMO_IDS = (() => {
+  const ids = new Map();
+  PROG.warmup.forEach((m) => ids.set(m.name, m.demo || null));
+  PROG.mobility.forEach((m) => ids.set(m.name, m.demo || null));
+  Object.values(PROG.exercises).flat().forEach((e) => ids.set(e.name, e.demo || null));
+  return ids;
+})();
+check('demo-chips-all-rows', { viewports: ['phone', 'desk'], state: ['fresh', 'busy', 'before'], demos: true, route: 'today' },
+  async (page, vp) => {
+    // Busy: today and a done day. Before: Today previews Day 1 (a day that cannot be played yet).
+    for (const where of vp.state === 'busy' ? ['today', 'day/8'] : ['today']) {
+      if (where !== 'today') { await page.evaluate((h) => { location.hash = `#/${h}`; }, where); await page.waitForSelector('.runsheet'); }
+      await chipsOnEveryRow(page, where);
+    }
+  });
+async function chipsOnEveryRow(page, where) {
+    await demosQuiet(page, 1500);
+    await page.waitForTimeout(300); // the run sheet redraws its rows a moment after the last answer
+    const rows = await page.evaluate(() => [...document.querySelectorAll('.runsheet .move')].map((li) => ({
+      n: li.querySelector('.move-idx')?.textContent.trim(), name: li.querySelector('.move-name')?.childNodes[0]?.textContent.trim(),
+      chip: !!li.querySelector('.move-main .chip'),
+    })));
+    assert.ok(rows.length >= 10, `${where}: only ${rows.length} run-sheet rows`);
+    assert.ok(rows.filter((r) => DEMO_IDS.get(r.name)).length >= 8, `the row names do not match js/program.js: ${rows.map((r) => r.name).join(', ')}`);
+    const missing = rows.filter((r) => DEMO_IDS.get(r.name) && !r.chip).map((r) => `${r.n} ${r.name}`);
+    const wrong = rows.filter((r) => !DEMO_IDS.get(r.name) && r.chip).map((r) => `${r.n} ${r.name}`);
+    assert.deepEqual(missing, [], `${where}: rows with a demo id but no Demo chip: ${missing.join(', ')}`);
+    assert.deepEqual(wrong, [], `${where}: rows without a demo id but a Demo chip: ${wrong.join(', ')}`);
+}
+
 // Phone: the run sheet's name is a 44px target with no underline, and rows with a clip carry a Demo chip.
 check('runsheet-hit-44', { viewports: ['phone'], state: 'busy', demos: true, route: 'today' },
   async (page) => {
@@ -1848,7 +1881,7 @@ check('today-meta-and-notes', { viewports: ['phone', [320, 568], 'desk'], state:
       return { text, split: parts.filter((x) => x.tops.size > 1).map((x) => x.p) };
     });
     assert.ok(meta, 'no streak meta line');
-    assert.match(meta.text, /(Rank:\s|First\srank\s\d+\/\d+)/, `the rank part is not labelled: ${meta.text}`);
+    assert.match(meta.text, /(Rank:\s|\d+\sof\s\d+\sdays?\sto\s)/, `the rank part is not labelled: ${meta.text}`);
     assert.doesNotMatch(meta.text, /Unranked/);
     assert.deepEqual(meta.split, [], `the meta line splits inside a part: ${meta.split.join(' ; ')}`);
     for (const l of r.links) assert.ok(l.h >= 44 && l.w >= 44, `${l.text}: link hit area ${l.w}x${l.h}`);
