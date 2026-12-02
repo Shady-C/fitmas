@@ -386,7 +386,14 @@ test('player: Quit sits in the top line, the confirm state is marked, the wake-l
   assert.doesNotMatch(render({ player: { status: 'ready' } }), /Auto-Lock/);
   const q = render({ player: { status: 'paused', confirmQuit: true } });
   assert.match(q, /class="player [^"]*is-confirm/);
-  assert.match(q, /<div class="pl-confirm" role="alert"><p class="pl-confirm-q">Quit this workout\?<\/p>/, 'the confirm states its question first');
+  assert.match(q, /<div class="pl-confirm" role="alert"><div class="pl-confirm-text"><h2 class="pl-confirm-q">Quit this workout\?<\/h2>/, 'the confirm states its question first');
+  // Quit keeps its place in the top line while the confirm is open (css hides it), so the header never moves.
+  assert.match(q, /<div class="pl-top" data-part="top">[\s\S]*data-act="pl-quit"[\s\S]*<\/div>\s*<div class="pl-live"/);
+  // Keep going and Quit are the controls while it is open: one primary (pl-main), Quit beside it.
+  assert.match(q, /<button type="button" class="pl-btn pl-main" data-act="pl-keep">[\s\S]*?<button type="button" class="pl-btn pl-side-btn" data-act="pl-quit-confirm">/);
+  // Closed, the same text is there hidden (no role, no buttons) so app.js can keep its room under the timer.
+  assert.match(ready, /<div class="pl-confirm is-sizer" aria-hidden="true"><div class="pl-confirm-text"><p class="pl-confirm-q">Quit this workout\?<\/p>/);
+  assert.doesNotMatch(ready, /data-act="pl-keep"|role="alert"/);
   // Messages in the player go into empty status slots in the next-up row and the cue box (app.js fills them).
   const running = render({ player: { status: 'running' } });
   assert.match(running, /<div class="pl-nextbox" data-part="next"><p class="pl-next">[\s\S]*?<\/p><p class="pl-quip" role="status" data-keep="quip-next"><\/p><\/div>/);

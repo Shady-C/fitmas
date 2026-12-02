@@ -19,7 +19,8 @@
 // (find each by its `// ----------` heading):
 //   layout        no-h-overflow (+ -ends), player-no-scroll, font-blocked, today/progress page checks
 //   player        quip (messages in the next-up row), nothing overlaps, How to on small phones, keys, balance,
-//                 paused stamp, timer-stable*, clip, cue and coach room, rest chip, quit-confirm-focus-ring
+//                 paused stamp, timer-stable*, clip, cue and coach room, rest chip, quit-confirm-focus-ring,
+//                 player-quip-not-clipped, player-quit-confirm-stable
 //   sheets        How to sheet position, height, close reach, run-sheet Demo chip
 //   tab bar       tabbar-phone, -desk, -focus-clear, -clear, -hidden-in-player
 //   done / over   done-*, calendar-late-not-error, over-not-complete, today-states
@@ -531,7 +532,7 @@ check('player-quip-no-overlap', { viewports: [[320, 568], 'short', 'phone', [844
       if (!q) return { shown: false, toast: !!(t && t.checkVisibility() && t.textContent.trim()), live };
       const cs = getComputedStyle(q);
       return {
-        shown: true, text: q.textContent, title: q.title, role: q.getAttribute('role'), clamp: cs.webkitLineClamp,
+        shown: true, text: q.textContent, role: q.getAttribute('role'), clamp: cs.webkitLineClamp,
         cut: q.scrollHeight > q.clientHeight + 1, toast: !!(t && t.checkVisibility() && t.textContent.trim()), live,
         where: q.parentElement.className,
       };
@@ -561,8 +562,9 @@ check('player-quip-no-overlap', { viewports: [[320, 568], 'short', 'phone', [844
         assert.ok(!q.toast, `${label}: #toast is visible in the player`);
         assert.equal(q.role, 'status', `${label}: the message is not a status`);
         assert.deepEqual(q.live, ['pl-quip'], `${label}: the status regions speaking are ${q.live.join(', ')} (want the message alone)`);
-        if (q.cut) assert.ok(q.clamp && q.clamp !== 'none' && q.title && q.text.endsWith(q.title), `${label}: the message is cut off without an ellipsis or its full text in a title: "${q.text}"`);
-        if (text) assert.equal(q.title, text, `${label}: the full text is not in its title`);
+        // Critique 5: never cut, never clamped (player-quip-not-clipped checks every voice in detail).
+        assert.ok(!q.cut && (!q.clamp || q.clamp === 'none'), `${label}: the message is cut or clamped: "${q.text}"`);
+        if (text) assert.ok(q.text.endsWith(text), `${label}: the message is not the whole line: "${q.text}"`);
         await assertNoOverlap(page, label);
         assert.deepEqual(await timer(), before, `${label}: the timer moved or resized`);
         if (text) await shot(page, `${want}-longest`);
@@ -1394,14 +1396,14 @@ check('clip-focus-ring', { viewports: ['phone'], state: 'busy', demos: true },
     await shot(page, 'focus');
   });
 
-// The quit confirm is a cranberry-tint panel inside the player (pine at work, cream at rest). The control that
+// The quit confirm is on the player's own surface (pine at work, cream at rest). The control that
 // takes focus when it opens ("Keep going") and the others must show a ring of >= 3:1 against that panel.
 check('quit-confirm-focus-ring', { viewports: ['phone', [320, 568]], state: 'busy', demos: true },
   async (page) => {
     const probe = async (where) => {
       await page.locator('.pl-quit').focus();
       await page.keyboard.press('Enter'); // keyboard modality, so :focus-visible applies to the auto-focused button
-      await page.locator('.pl-confirm').waitFor();
+      await page.locator('.pl-confirm[role="alert"]').waitFor();
       await settle(page);
       for (let i = 0; i < 2; i++) {
         const r = await page.evaluate(() => {
@@ -1416,7 +1418,7 @@ check('quit-confirm-focus-ring', { viewports: ['phone', [320, 568]], state: 'bus
         await page.keyboard.press('Tab');
       }
       await page.locator('[data-act="pl-keep"]').click();
-      await page.locator('.pl-confirm').waitFor({ state: 'detached' });
+      await page.locator('.pl-confirm[role="alert"]').waitFor({ state: 'detached' });
     };
     await startWorkout(page);
     assert.ok(await skipTo(page, 'work'), 'no work segment');
@@ -1599,14 +1601,17 @@ check('player-p3', { viewports: ['phone'], state: 'busy', demos: true },
     const f = rgb(ring.colour); const b = rgb(ring.bg); const mix = f.map((v, i) => v * ring.o + b[i] * (1 - ring.o));
     assert.ok(ratio(mix, b) >= 3, `the disabled Back's focus ring is ${ratio(mix, b).toFixed(2)}:1 (opacity ${ring.o})`);
     await page.locator('[data-act="pl-toggle"]').click(); // Go
+    // Critique 5: the confirm itself carries no coach line (it replaces the controls); the coach's word on
+    // quitting takes the coach line's slot, where that shows (a move without a clip at 844px tall).
+    assert.ok(await skipTo(page, 'noclip'), 'no move without a clip');
     await page.locator('[data-act="pl-quit"]').click();
-    await page.locator('.pl-confirm').waitFor();
-    const stripe = await page.evaluate(() => {
-      const c = document.querySelector('.pl-confirm .coach');
-      return c && c.getClientRects().length ? getComputedStyle(c).borderLeftColor : null;
+    await page.locator('.pl-confirm[role="alert"]').waitFor();
+    const coach = await page.evaluate(() => {
+      const c = document.querySelector('.pl-coach .coach p');
+      return { slot: c && c.checkVisibility() ? c.textContent : null, inConfirm: !!document.querySelector('.pl-confirm .coach') };
     });
-    assert.ok(stripe, 'no coach line in the quit confirm at 844px tall');
-    assert.notEqual(stripe, 'rgb(217, 245, 100)', 'the lime work stripe leaks into the quit confirm');
+    assert.ok(!coach.inConfirm, 'a coach line (with its stripe) sits inside the quit confirm');
+    assert.ok(coach.slot && PROG.coach[PROG.defaultVoice].quit.includes(coach.slot), `the coach slot does not say a quit line (${coach.slot})`);
   });
 
 // ---------- critique 4: nothing overlaps; How to on small phones; keys; balance ----------
@@ -1622,11 +1627,11 @@ check('player-no-overlap', { viewports: [[320, 568], [390, 560], 'short', 'phone
       await pause(page);
       await assertNoOverlap(page, `${want} paused`);
       await page.locator('[data-act="pl-quit"]').click();
-      await page.locator('.pl-confirm').waitFor();
+      await page.locator('.pl-confirm[role="alert"]').waitFor();
       await settle(page);
       await assertNoOverlap(page, `${want} quit confirm`);
       await page.locator('[data-act="pl-keep"]').click();
-      await page.locator('.pl-confirm').waitFor({ state: 'detached' });
+      await page.locator('.pl-confirm[role="alert"]').waitFor({ state: 'detached' });
       await page.locator('[data-act="pl-toggle"]').click(); // resume
       await page.waitForSelector('.player.is-running');
       await settle(page);
@@ -1705,14 +1710,14 @@ check('player-keys', { viewports: ['phone'], state: 'busy', demos: true },
     await demosQuiet(page);
     assert.equal(await where(), a, 'ArrowLeft did not go back');
     await page.locator('[data-act="pl-quit"]').click();
-    await page.locator('.pl-confirm').waitFor();
+    await page.locator('.pl-confirm[role="alert"]').waitFor();
     const c = await where();
     await page.keyboard.press('ArrowRight');
     await settle(page);
     assert.equal(await where(), c, 'ArrowRight moved the workout behind the quit confirm');
-    assert.ok(await page.locator('.pl-confirm').count(), 'ArrowRight closed the quit confirm');
+    assert.ok(await page.locator('.pl-confirm[role="alert"]').count(), 'ArrowRight closed the quit confirm');
     await page.keyboard.press('Escape');
-    await page.locator('.pl-confirm').waitFor({ state: 'detached' });
+    await page.locator('.pl-confirm[role="alert"]').waitFor({ state: 'detached' });
     const focus = await page.evaluate(() => document.activeElement && document.activeElement.dataset.act);
     assert.equal(focus, 'pl-quit', 'Esc did not put focus back on Quit');
     await page.locator('.pl-name').click();
@@ -1766,12 +1771,143 @@ check('player-p3-round4', { viewports: [[320, 568], 'short', 'phone'], state: 'b
     });
     assert.ok(gap >= 4, `the PAUSED stamp is ${gap.toFixed(1)}px from the part above it`);
     await page.locator('[data-act="pl-quit"]').click();
-    await page.locator('.pl-confirm').waitFor();
+    await page.locator('.pl-confirm[role="alert"]').waitFor();
     const q = await page.evaluate(() => {
       const el = document.querySelector('.pl-confirm-q');
       return el && el.checkVisibility() ? el.textContent.trim() : null;
     });
     assert.ok(q && q.endsWith('?'), `the quit confirm asks no visible question (${q})`);
+  });
+
+// ---------- critique 5: quips are never cut; the quit confirm replaces the controls ----------
+
+// Pick a coach voice the way a person does (Settings), then come back to Today.
+async function setVoice(page, voice) {
+  await page.evaluate(() => { location.hash = '#/settings'; });
+  await page.locator(`input[name="voice"][value="${voice}"]`).check();
+  await settle(page);
+  await page.evaluate(() => { location.hash = '#/today'; });
+  await page.locator('[data-act="start"]').first().waitFor();
+  await settle(page);
+}
+
+// A message in the next-up row is never ellipsized or clamped: the longest Skip quip of each voice shows in
+// full (no clamp, nothing hidden by overflow), inside the player, clear of the timer and the controls, and
+// the timer keeps its box. On a move with a clip, one without and a rest; all four viewports keep the row.
+const longestOf = (lines) => lines.reduce((a, b) => (b.length > a.length ? b : a));
+check('player-quip-not-clipped', { viewports: [[320, 568], 'short', 'phone', 'desk'], state: 'busy', demos: true, toastShots: true, shots: 'own' },
+  async (page) => {
+    for (const voice of Object.keys(PROG.coach)) {
+      const text = longestOf(PROG.coach[voice].skip);
+      await setVoice(page, voice);
+      await startWorkout(page);
+      for (const want of ['clip', 'noclip', 'rest']) {
+        assert.ok(await skipTo(page, want), `${voice}: no ${want} segment reached`);
+        await quipGone(page); // the real Skip's quip has had its time
+        const before = await box(page, '[data-timer]');
+        await page.evaluate((t) => window.__fitmas.toast(t, 1500, { coach: true }), text);
+        await settle(page);
+        const label = `${voice} ${want}`;
+        const q = await page.evaluate(() => {
+          const el = [...document.querySelectorAll('.pl-quip')].find((e) => e.textContent.trim() && e.checkVisibility({ visibilityProperty: true }));
+          if (!el) return null;
+          const cs = getComputedStyle(el);
+          const r = el.getBoundingClientRect();
+          const p = document.querySelector('[data-player]').getBoundingClientRect();
+          const rect = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; };
+          return {
+            text: el.textContent, where: el.parentElement.className, sh: el.scrollHeight, ch: el.clientHeight, sw: el.scrollWidth, cw: el.clientWidth,
+            overflow: cs.textOverflow, clamp: cs.webkitLineClamp, lines: Math.round(r.height / parseFloat(cs.lineHeight)),
+            inside: r.left >= p.left - 0.5 && r.right <= p.right + 0.5 && r.top >= p.top - 0.5 && r.bottom <= p.bottom + 0.5,
+            top: r.top, bottom: r.bottom, timer: rect('[data-timer]'), controls: rect('.pl-controls'),
+          };
+        });
+        assert.ok(q, `${label}: the longest quip is not showing`);
+        assert.ok(q.text.endsWith(text), `${label}: the quip reads "${q.text}"`);
+        assert.equal(q.where, 'pl-nextbox', `${label}: the quip is in ${q.where}, not the next-up row`);
+        assert.ok(q.sh <= q.ch && q.sw <= q.cw, `${label}: the quip is cut (scroll ${q.sw}x${q.sh} > client ${q.cw}x${q.ch})`);
+        assert.notEqual(q.overflow, 'ellipsis', `${label}: text-overflow is ellipsis`);
+        assert.ok(!q.clamp || q.clamp === 'none', `${label}: a line clamp (${q.clamp}) is in effect`);
+        assert.ok(q.inside, `${label}: the quip leaves the player`);
+        assert.ok(q.top >= q.timer.bottom - 0.5, `${label}: the quip (top ${q.top}) runs into the timer (bottom ${q.timer.bottom})`);
+        assert.ok(q.bottom <= q.controls.top + 0.5, `${label}: the quip (bottom ${q.bottom}) runs into the controls (top ${q.controls.top})`);
+        await assertNoOverlap(page, label);
+        assert.deepEqual(await box(page, '[data-timer]'), before, `${label}: the timer moved or resized for a ${q.lines}-line quip`);
+        await shot(page, `${voice}-${want}`);
+        await quipGone(page);
+        assert.deepEqual(await box(page, '[data-timer]'), before, `${label}: the timer moved after the quip went`);
+      }
+      await page.locator('[data-act="pl-quit"]').click();
+      await page.locator('[data-act="pl-quit-confirm"]').click();
+      await page.waitForFunction(() => !document.querySelector('[data-player]'));
+    }
+  });
+
+// The quit confirm replaces the controls: Keep going and Quit stand where Back / Pause / Skip were (those are
+// hidden: not visible, not focusable, not tappable), with the question and the saved-spot line above them.
+// Opening and closing it moves nothing: the timer, the header and Quit's own box stay put. One primary
+// button (Keep going). Esc closes it and the controls come back. At work and at rest.
+check('player-quit-confirm-stable', { viewports: [[320, 568], 'short', 'phone', [844, 390], 'desk'], state: 'busy', demos: true, shots: 'own' },
+  async (page) => {
+    const boxes = () => page.evaluate(() => {
+      const r = (s) => { const el = document.querySelector(s); if (!el) return null; const b = el.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; };
+      return { timer: r('[data-timer]'), top: r('.pl-top'), quit: r('.pl-quit') };
+    });
+    await startWorkout(page);
+    for (const want of ['work', 'rest']) {
+      assert.ok(await skipTo(page, want), `no ${want} segment reached`);
+      await quipGone(page);
+      await pause(page);
+      const before = await boxes();
+      await page.locator('[data-act="pl-quit"]').click();
+      await page.locator('.pl-confirm[role="alert"]').waitFor();
+      await settle(page);
+      const open = await boxes();
+      assert.deepEqual(open.timer, before.timer, `${want}: the timer moved when the confirm opened`);
+      assert.deepEqual(open.top, before.top, `${want}: the header moved when the confirm opened`);
+      assert.deepEqual(open.quit, before.quit, `${want}: Quit's box moved when the confirm opened`);
+      const s = await page.evaluate(() => {
+        const p = document.querySelector('[data-player]');
+        const vis = (el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+        const ctl = [...document.querySelectorAll('[data-act="pl-back"], [data-act="pl-toggle"], [data-act="pl-skip"], [data-act="pl-quit"]')];
+        const rest = p.classList.contains('is-rest');
+        const fill = getComputedStyle(document.documentElement).getPropertyValue(rest ? '--pine' : '--lime').trim();
+        const hex = (c) => { const m = c.match(/\d+/g).map(Number); return `#${m.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('')}`; };
+        const primaries = [...p.querySelectorAll('button')].filter((b) => vis(b) && getComputedStyle(b).backgroundColor !== 'rgba(0, 0, 0, 0)' && hex(getComputedStyle(b).backgroundColor) === fill).map((b) => b.dataset.act);
+        const c = document.querySelector('.pl-confirm').getBoundingClientRect();
+        const t = document.querySelector('[data-timer]').getBoundingClientRect();
+        const btns = [...document.querySelectorAll('.pl-confirm button')].map((b) => { const r = b.getBoundingClientRect(); return { act: b.dataset.act, w: r.width, h: r.height }; });
+        const q = document.querySelector('.pl-confirm-q');
+        return {
+          shown: ctl.filter((b) => vis(b)).map((b) => b.dataset.act),
+          tabbable: ctl.filter((b) => { b.focus(); return document.activeElement === b; }).map((b) => b.dataset.act),
+          hitBy: ctl.filter((b) => { const r = b.getBoundingClientRect(); const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return at && b.contains(at); }).map((b) => b.dataset.act),
+          primaries, inView: c.top >= 0 && c.left >= 0 && c.right <= innerWidth && c.bottom <= innerHeight, overlapTimer: c.top < t.bottom - 0.5 && t.top < c.bottom - 0.5,
+          btns, heading: q && vis(q) ? { text: q.textContent.trim(), font: getComputedStyle(q).fontFamily } : null,
+          scroll: [document.documentElement.scrollHeight - innerHeight, p.scrollHeight - p.clientHeight],
+        };
+      });
+      assert.deepEqual(s.shown, [], `${want}: ${s.shown.join(', ')} still visible behind the confirm`);
+      assert.deepEqual(s.tabbable, [], `${want}: ${s.tabbable.join(', ')} still focusable behind the confirm`);
+      assert.deepEqual(s.hitBy, [], `${want}: ${s.hitBy.join(', ')} still tappable behind the confirm`);
+      assert.deepEqual(s.primaries, ['pl-keep'], `${want}: the primary buttons on screen are [${s.primaries.join(', ')}] (want Keep going alone)`);
+      assert.ok(s.inView, `${want}: the confirm is not inside the viewport`);
+      assert.ok(!s.overlapTimer, `${want}: the confirm overlaps the timer`);
+      for (const b of s.btns) assert.ok(b.w >= 44 && b.h >= 44, `${want}: ${b.act} is ${Math.round(b.w)}x${Math.round(b.h)}`);
+      assert.ok(s.heading && s.heading.text.endsWith('?') && /Barlow Condensed/.test(s.heading.font), `${want}: no display-type question (${JSON.stringify(s.heading)})`);
+      assert.deepEqual(s.scroll, [0, 0], `${want}: the player scrolls with the confirm open`);
+      await assertNoOverlap(page, `${want} quit confirm`);
+      await shot(page, `${want}-confirm`);
+      await page.keyboard.press('Escape');
+      await page.locator('.pl-confirm[role="alert"]').waitFor({ state: 'detached' });
+      await settle(page);
+      const after = await boxes();
+      assert.deepEqual(after, before, `${want}: something moved after Esc closed the confirm`);
+      const back = await page.evaluate(() => [...document.querySelectorAll('[data-act="pl-back"], [data-act="pl-toggle"], [data-act="pl-skip"]')].filter((b) => b.checkVisibility({ visibilityProperty: true })).length);
+      assert.equal(back, 3, `${want}: the controls did not come back after Esc`);
+      await page.locator('[data-act="pl-toggle"]').click(); // resume
+      await page.waitForSelector('.player.is-running');
+    }
   });
 
 // ---------- SCREENSHOT PASS (only with --shots) ----------

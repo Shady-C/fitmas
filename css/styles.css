@@ -394,7 +394,8 @@ legend{padding:0;margin-bottom:var(--space-3);font-weight:700}
    One screen, never scrolls: on #player the site header, nav and footer are hidden (body.is-playing),
    the card is exactly the viewport tall, the controls sit at the bottom above the safe area, and the
    clock takes whatever height is left. When it is too short, app.js (fitPlayer) gives way above
-   the timer in this order: the clip, then the coach line, and the cue last.
+   the timer in this order: the clip, then the coach line, the block / time-left line, the How to
+   button, and the cue last.
    Bottom-anchored: the timer sits at the foot of the clock, right above the next-up line, so what
    comes and goes above it (the clip, the coach line, a longer cue) never moves the timer or next-up.
    DOM order is fixed (app.js swaps [data-part]s in place); the visual order is set here. The clip
@@ -407,7 +408,8 @@ body.is-playing .toast{display:none}
 .playerpage{padding:var(--space-1) 0}
 .player{position:relative;max-width:46rem;margin:auto;border-radius:var(--radius-card);text-align:center;display:flex;flex-direction:column;gap:clamp(.3rem,1.4vh,.85rem);border:var(--bw-strong) solid var(--pine);overflow:hidden;
   height:calc(100vh - 2 * var(--space-1));height:calc(100dvh - 2 * var(--space-1));
-  padding:max(var(--space-2),env(safe-area-inset-top)) clamp(.7rem,4vw,2rem) max(var(--space-2),env(safe-area-inset-bottom));
+  --pad-x:clamp(.7rem,4vw,2rem);--pad-b:max(var(--space-2),env(safe-area-inset-bottom));
+  padding:max(var(--space-2),env(safe-area-inset-top)) var(--pad-x) var(--pad-b);
   /* The media slot under the move name: the clip, or on a move without one the coach line. Its height
      is a function of the viewport only (27% of it, at most 3:4 of the card's width); app.js may only
      shrink the clip inside it. */
@@ -418,9 +420,6 @@ body.is-playing .toast{display:none}
 .player.is-rest{background:var(--cream);color:var(--pine)}
 .player.is-paused{border-style:dashed;border-color:var(--cranberry)}
 .player.is-work :focus-visible{outline-color:var(--lime)}
-/* The quit confirm is a cranberry-tint panel inside the pine player: lime on it is ~1.02:1, so it keeps the dark focus ring. */
-.player.is-work .pl-confirm :focus-visible{outline-color:var(--focus)}
-/* The quit confirm is a cranberry-tint panel inside the pine player: lime on it is ~1.05:1, so it keeps the dark focus ring. */
 .pl-flash{position:absolute;inset:0;pointer-events:none;opacity:0;z-index:2;border-radius:inherit}
 .is-work .pl-flash{background:var(--lime);box-shadow:inset 0 0 0 .8rem var(--lime)}
 .is-rest .pl-flash{background:var(--cranberry);box-shadow:inset 0 0 0 .8rem var(--cranberry)}
@@ -475,19 +474,24 @@ body.is-playing .toast{display:none}
 /* In flow just above the timer at zero net height (margin cancels its own height), lifted by 30% so it straddles the digits' top edge; z-index lifts it over the dimmed timer's stacking context. */
 .pl-paused{position:relative;z-index:1;translate:0 -30%;margin:0 0 calc(-1em - 2 * var(--space-1));font-size:var(--t-d2);line-height:1;background:var(--cranberry);color:var(--cream);padding:var(--space-1) var(--space-3);transform:rotate(-4deg)}
 /* Two lines are kept for next-up even when it needs one, so a long name wrapping never lifts the timer.
-   A message (.pl-quip, app.js) takes the same cell for its time, clamped to those two lines. */
-.pl-nextbox{min-height:calc(2 * 1.6 * var(--t-body));display:grid}
+   A message (.pl-quip, app.js) takes the same cell for its time, in full: app.js (reserveBelow) keeps the
+   row as tall as the longest message, and as the quit confirm's text needs (--below-h). */
+.pl-nextbox{position:relative;min-height:max(calc(2 * 1.6 * var(--t-body)),var(--below-h,0px));display:grid}
 .pl-nextbox>*{grid-area:1/1}
-.pl-next{display:block;text-align:center;font-weight:700;font-size:var(--t-body);line-height:1.6;text-wrap:pretty}
+.pl-next{display:block;align-self:start;text-align:center;font-weight:700;font-size:var(--t-body);line-height:1.6;text-wrap:pretty}
 .pl-next .chip{vertical-align:.12em;margin-right:var(--space-2)}
-/* The message: the coach's voice (italic, the cranberry Coach chip) so the swap is noticed; the full
-   line is in its title when the clamp cuts it. */
-.pl-quip{font:italic 700 var(--t-body)/1.6 var(--body);text-align:center;text-wrap:pretty;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+/* The message: the coach's voice (italic, the cranberry Coach chip) so the swap is noticed. Never clamped:
+   the punchline is the point. As tight as the cue (next-up is looser), as it often runs to three lines. */
+.pl-quip{font:italic 700 var(--t-body)/1.35 var(--body);text-align:center;text-wrap:pretty;align-self:start}
 .pl-quip:empty{display:none}
+/* app.js measures messages on a hidden copy (.pl-probe), so a live slot is never written just to measure. */
+.pl-probe{visibility:hidden;pointer-events:none}
+.pl-nextbox>.pl-probe{position:absolute;top:0;left:0;right:0}
 .pl-quip .chip{font-style:normal;vertical-align:.12em;margin-right:var(--space-2);background:var(--cranberry);color:var(--cream)}
 .pl-nextbox:has(>.pl-quip:not(:empty))>.pl-next{visibility:hidden}
-/* Short screens without the next-up row: over the cue, in the cue's box and type, as many lines as it holds. */
-.pl-cuebox>.pl-quip{position:absolute;inset:0;line-height:1.35;-webkit-line-clamp:var(--quip-lines,2)}
+/* Short screens without the next-up row: over the cue, in the cue's box and type (app.js puts it there only
+   when it fits whole). */
+.pl-cuebox>.pl-quip{position:absolute;inset:0;line-height:1.35}
 .pl-cuebox>.pl-quip .chip{padding-block:0}
 .pl-cuebox:has(>.pl-quip:not(:empty))>:not(.pl-quip){visibility:hidden}
 .pl-coach{display:flex;justify-content:center;text-align:left}
@@ -525,30 +529,27 @@ body.is-playing .toast{display:none}
 .is-rest .pl-main{background:var(--pine);color:var(--cream);border-color:var(--pine)}
 .is-work .pl-side-btn{color:var(--cream)}
 .is-rest .pl-side-btn{color:var(--pine)}
-.pl-quitbox:empty{display:none}
 .pl-quit{flex:none;min-height:48px;min-width:4.5rem;border:var(--bw) solid currentColor;border-radius:var(--radius);background:transparent;padding:0 var(--space-3);opacity:.9}
-.pl-confirm{width:100%;background:var(--cranberry-tint);color:var(--ink);border-radius:var(--radius);padding:var(--space-3);text-align:left}
-.pl-confirm>*+*{margin-top:var(--space-2)}
-.pl-confirm-q{font:800 var(--t-title)/1.3 var(--body);color:var(--pine)}
-/* Landscape phones: the question and its note on the left, the two buttons on the right, one row less. */
-@media (max-height:560px) and (min-width:600px){
-  .pl-confirm{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--space-4);row-gap:var(--space-1);align-items:center}
-  .pl-confirm>*+*{margin-top:0}
-  .pl-confirm>:not(.controls){grid-column:1}
-  .pl-confirm>.controls{grid-column:2;grid-row:1 / span 3;flex-wrap:nowrap}
-}
-.pl-confirm .coach p{color:var(--pine)}
-.pl-confirm .btn.outline{color:var(--pine)}
-/* While asking to quit, the confirm takes the space of the cue, next line and coach line, and the timer
-   sits in the middle of what is left instead of leaving one empty band under the name. */
-.player.is-confirm .pl-clock{justify-content:safe center}
-.player.is-confirm .pl-cuebox,.player.is-confirm .pl-nextbox,.player.is-confirm .pl-coach{display:none}
-/* The coach line shows wherever it fits (app.js drops it when the timer needs the room); the quit
-   confirm keeps its coach line only down to 667px tall. */
-@media (max-height:666.98px){
-  .pl-confirm .coach{display:none}
-}
-.player.no-coach .pl-coach{display:none}
+/* The quit confirm replaces the controls. It lies over the bottom of the card (the next-up row and the
+   controls, both hidden while it is open, as is Quit, which keeps its box so the header never moves):
+   Keep going (the one primary) where Back and Pause were, Quit where Skip was, in the controls' own grid
+   and sizes; above them, under a cranberry rule, the question in the display face and the saved-spot line,
+   on the player's own surface (pine at work, cream at rest). Nothing in flow changes, so the timer stays
+   put: app.js (reserveBelow) keeps the room for the text under the timer in every state, measured on the
+   same text kept hidden here while the confirm is closed (.is-sizer). The coach's word on quitting takes
+   the coach line's slot above, where that shows. */
+.pl-quitbox{display:contents}
+.pl-confirm{position:absolute;z-index:1;left:var(--pad-x);right:var(--pad-x);bottom:var(--pad-b);display:flex;flex-direction:column}
+.pl-confirm.is-sizer{visibility:hidden;pointer-events:none}
+.is-work .pl-confirm{background:var(--pine)}
+.is-rest .pl-confirm{background:var(--cream)}
+.pl-confirm-text{border-top:var(--bw) solid var(--cranberry);padding:var(--space-2) 0 var(--space-1);text-wrap:balance}
+.pl-confirm-q{font:700 var(--t-d2)/1 var(--display);text-transform:uppercase;letter-spacing:.02em}
+.pl-confirm-note{margin-top:var(--space-1);font-size:var(--t-small);font-weight:600;line-height:1.35}
+.pl-confirm-btns{display:grid;grid-template-columns:1fr 1.7fr 1fr;gap:var(--space-2)}
+.pl-confirm-btns>.pl-main{grid-column:1 / 3}
+.player.is-confirm :is(.pl-quit,.pl-nextbox,.pl-controls){visibility:hidden}
+.player.no-coach .pl-coach,.player.no-meta .pl-meta{display:none}
 .player.no-cue .pl-cuebox{display:none}
 @media (max-height:700px){
   .pl-btn{min-height:3.5rem}
@@ -556,8 +557,20 @@ body.is-playing .toast{display:none}
   .pbar{height:.65rem}
 }
 @media (max-height:560px){
-  .pl-nextbox,.pl-meta,.is-work .pl-label,.pl-upnext-at{display:none}
+  .pl-meta,.is-work .pl-label,.pl-upnext-at{display:none}
   .is-rest .pl-name{flex-basis:auto} /* beside the REST and NEXT chips when it fits */
+  /* No next-up row (messages go over the cue): on a narrow screen the row stays only as the room the quit
+     confirm's text needs under the timer. */
+  .pl-nextbox{min-height:var(--below-h,0px)}
+  .pl-nextbox>*{display:none}
+}
+/* Landscape phones: no room under the timer at all. The confirm is one row in the controls' own box: the
+   question and its line on the left, Keep going and Quit on the right. */
+@media (max-height:560px) and (min-width:600px){
+  .pl-nextbox,.pl-confirm.is-sizer{display:none}
+  .pl-confirm{flex-direction:row;align-items:center;gap:var(--space-4)}
+  .pl-confirm-text{flex:1 1 0;min-width:0;padding:var(--space-1) 0 0;text-align:left}
+  .pl-confirm-btns{flex:1 1 0;min-width:0;align-self:stretch}
 }
 
 /* ---------- exercise demos: the player's clip band ---------- */
@@ -587,7 +600,7 @@ body.is-playing .toast{display:none}
    may use the gap under the cue). Never both. */
 .pl-howto-text{display:none;vertical-align:middle;align-items:center;min-height:var(--tap);min-width:var(--tap);margin:var(--space-1) 0 calc(-1 * var(--space-2)) var(--space-2);padding:0 var(--space-3);border:var(--bw) solid currentColor;border-radius:var(--radius);background:transparent;color:inherit;font-style:normal}
 .player.no-room .pl-howto-text{display:inline-flex}
-.player.no-room .pl-demo,.player.is-confirm .pl-demo,.player.no-howto .pl-howto-text{display:none}
+.player.no-room .pl-demo,.player.no-howto .pl-howto-text{display:none}
 @media (max-height:560px){
   .pl-demo{display:none}
   .pl-howto-text{display:inline-flex}

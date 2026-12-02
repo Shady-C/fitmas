@@ -98,8 +98,9 @@ function persist({ replace = false, next = null } = {}) {
   const ok = saveTab(tab, PROGRAM, undefined, { replace, next, keep: keepLiveSession });
   state = tab.state;
   lastSync = tab.lastSync;
-  if (!ok) toast('Could not save on this device. Export a backup from Settings.', 4500, { must: true });
+  if (!ok) toast(SAVE_WARNING, 4500, { must: true });
 }
+const SAVE_WARNING = 'Could not save on this device. Export a backup from Settings.';
 
 // One-shot Settings messages: shown after the change that set them, cleared by the next change.
 const MSG_KEYS = ['dateMsg', 'importOk', 'importError', 'exportOk'];
@@ -328,7 +329,8 @@ function syncClip() {
 // timer sits still whatever comes and goes above it). When the clock box is too short, the parts
 // above it give way in this order: the clip shrinks (down to minClip() tall) and then hides
 // (.no-room, paused; css then shows a How to text button at the end of the cue), then the coach line's slot
-// shrinks to the quote and the line goes (.no-coach), then that How to button (.no-howto), and the
+// shrinks to the quote and the line goes (.no-coach), then the block / time-left line (.no-meta), then that
+// How to button (.no-howto), and the
 // cue goes last (.no-cue): an instruction matters more than decoration. What is left over is shared out above and below the
 // slot (clip or coach line, cue), so no single empty band opens under the cue.
 // Runs after every player render and on resize, before the browser paints. Very short screens
@@ -338,12 +340,13 @@ const minClip = () => (innerHeight < 700 || innerWidth < 420 ? 84 : 120);
 function fitPlayer() {
   const p = main.querySelector('[data-player]');
   if (!p) return;
-  p.classList.remove('no-room', 'no-coach', 'no-howto', 'no-cue');
+  p.classList.remove('no-room', 'no-coach', 'no-meta', 'no-howto', 'no-cue');
   const band = p.querySelector('.pl-demo');
   if (band) band.style.removeProperty('--clip-h');
   const coachSlot = p.querySelector('.pl-coach');
   if (coachSlot) coachSlot.style.removeProperty('--slot-h');
   p.querySelectorAll('.pl-demo, .pl-coach, .pl-cuebox').forEach((el) => el.style.removeProperty('margin-top'));
+  reserveBelow(p);
   const clock = p.querySelector('.pl-clock');
   if (clock) {
     // The clock overflows upward when it is too short: measure what it holds instead. Its top padding
@@ -372,6 +375,8 @@ function fitPlayer() {
       coachSlot.style.setProperty('--slot-h', `${Math.max(0, Math.floor(coachSlot.getBoundingClientRect().height - short() - 2))}px`);
     }
     if (short() > 0 && !gone(coach)) p.classList.add('no-coach');
+    // The block / time-left line (the label and the progress bar say most of it) goes before the How to button.
+    if (short() > 0 && !gone(p.querySelector('.pl-meta'))) p.classList.add('no-meta');
     if (short() > 0 && !gone(p.querySelector('.pl-howto-text'))) p.classList.add('no-howto'); // the sheet is also on the run sheet
     if (short() > 0) p.classList.add('no-cue');
     // Share what is left so the space above the slot's first part matches the space above the timer
@@ -386,11 +391,40 @@ function fitPlayer() {
   placeQuip();
 }
 
+// Room under the timer, the same in every state, so nothing that comes and goes there moves it: the next-up
+// row is kept as tall as the longest message it can carry (every Skip line of the coach voice in use, and
+// the save warning), shown in full, never clamped, and as tall as the quit confirm's question and saved-spot
+// line need (the confirm lies over the row and the controls; css keeps its text in a hidden sizer while it
+// is closed). The clip, coach line and cue give way for it like for anything else (fitPlayer).
+function playerMessages() {
+  const voice = PROGRAM.coach[state.settings.voice] ? state.settings.voice : PROGRAM.defaultVoice;
+  const fill = (line) => line.replace(/\{\w+\}/g, '30 days'); // the longest a {day}/{left}/{streak} can read
+  return [...((PROGRAM.coach[voice] || {}).skip || []).map((t) => ({ text: fill(t), coach: true })), { text: SAVE_WARNING, coach: false }];
+}
+function reserveBelow(p) {
+  const row = p.querySelector('.pl-nextbox');
+  if (!row) return;
+  row.style.removeProperty('--below-h');
+  if (!row.getClientRects().length) return; // landscape phones: no row, and the confirm fits the controls' row
+  let need = 0;
+  for (const m of playerMessages()) { // 0 where css hides the row's messages (short screens)
+    need = Math.max(need, withProbe(row, m, (probe) => probe.getBoundingClientRect().height));
+  }
+  const text = p.querySelector('.pl-confirm-text');
+  if (text && text.getClientRects().length) {
+    // The confirm's text may use the row and the gaps above and below it, never the timer's own box.
+    need = Math.max(need, text.getBoundingClientRect().height - 2 * (parseFloat(getComputedStyle(p).rowGap) || 0));
+  }
+  row.style.setProperty('--below-h', `${Math.ceil(need)}px`);
+}
+
 // ---------- messages in the player ----------
 // A message in the player (a Skip quip, a save warning) takes the next-up row for its time: the same
-// box, clamped to the row's two lines, so it covers nothing and nothing moves. Screens too short for
-// that row (css hides it under 560px) put it over the cue instead (same box), or skip a coach quip
-// when not one line fits; a save warning is never dropped (it waits, or becomes a toast on leaving).
+// box, kept tall enough for the longest one (reserveBelow), so it shows in full, covers nothing and
+// nothing moves. Screens too short for that row (css hides its messages under 560px) put it over the
+// cue instead, in the cue's box, only when it fits there whole: a coach quip that does not (or that
+// would cover the How to button standing in for a clip) is dropped; a save warning is never dropped
+// (it waits for a cue box it fits, or becomes a toast on leaving). Nothing is ever clamped or ellipsized.
 let quip = null; // { text, ms, coach, must, shown }
 let quipTimer = 0;
 
@@ -414,33 +448,54 @@ function placeQuip() {
   if (quip && p) {
     const row = p.querySelector('.pl-nextbox > .pl-quip');
     const cue = p.querySelector('.pl-cuebox > .pl-quip');
-    if (row && visible(row.parentElement)) target = row;
+    if (row && visible(row.parentElement) && withProbe(row.parentElement, quip, (probe) => visible(probe))) target = row;
     else if (cue && visible(cue.parentElement)) {
-      // Over the cue: as many lines as the cue box holds, at least one. A coach quip never hides the
+      // Over the cue, in the cue's box, only if the whole message fits it. A coach quip never hides the
       // How to button that stands in for a clip there; it is dropped instead.
-      const lh = parseFloat(getComputedStyle(cue).lineHeight) || 21;
-      const lines = Math.floor((cue.parentElement.clientHeight + 1) / lh);
       const how = cue.parentElement.querySelector('.pl-howto-text');
-      if (quip.must || (lines >= 1 && !(how && how.getClientRects().length))) { target = cue; cue.style.setProperty('--quip-lines', String(Math.max(1, lines))); }
+      if ((quip.must || !(how && how.getClientRects().length)) && withProbe(cue.parentElement, quip, fitsBox)) target = cue;
     }
     if (!target && !quip.must) quip = null; // a quip with nowhere to go is not kept for later
   }
   for (const el of slots) {
     if (el === target) continue;
-    if (el.textContent) { el.textContent = ''; el.removeAttribute('title'); }
+    if (el.textContent) { el.textContent = ''; delete el.dataset.msg; }
   }
   if (!target || !quip) return;
-  if (target.title !== quip.text) {
-    const tag = document.createElement('span');
-    tag.className = 'chip';
-    tag.textContent = quip.coach ? 'Coach' : 'Note';
-    target.replaceChildren(tag, ` ${quip.text}`);
-    target.title = quip.text; // the clamp may cut a long line short: the whole of it stays here
-  }
+  fillQuip(target);
   if (!quip.shown) { // its time starts when it is first on screen
     quip.shown = true;
     quipTimer = setTimeout(endQuip, quip.ms);
   }
+}
+
+const quipChip = (coach) => {
+  const tag = document.createElement('span');
+  tag.className = 'chip';
+  tag.textContent = coach ? 'Coach' : 'Note';
+  return tag;
+};
+// Messages are measured on a hidden copy in the same box (css: .pl-probe), so a status slot is never
+// written just to be measured. fn(probe) runs while it is in place.
+function withProbe(box, { text, coach }, fn) {
+  const probe = document.createElement('p');
+  probe.className = 'pl-quip pl-probe';
+  probe.setAttribute('aria-hidden', 'true');
+  probe.replaceChildren(quipChip(coach), ` ${text}`);
+  box.append(probe);
+  try { return fn(probe); } finally { probe.remove(); }
+}
+// The whole message fits its box (the cue's): its last line ends inside it.
+function fitsBox(probe) {
+  const range = document.createRange();
+  range.selectNodeContents(probe);
+  return range.getBoundingClientRect().bottom <= probe.parentElement.getBoundingClientRect().bottom + 1;
+}
+// Write the message into a slot (once: a slot already showing it is left alone, so it is not announced twice).
+function fillQuip(el) {
+  if (el.dataset.msg === quip.text) return;
+  el.replaceChildren(quipChip(quip.coach), ` ${quip.text}`);
+  el.dataset.msg = quip.text;
 }
 
 // Leaving the player: a message still waiting to be seen that must not be lost becomes a toast.

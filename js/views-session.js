@@ -129,7 +129,8 @@ export function player(ctx) {
     + `<i class="pbar-fill" data-fill="${b.id}" style="width:${(b.fill * 100).toFixed(2)}%"></i></span>`).join('');
   const who = s.practice ? `${ctx.program.title} · Practice run · Day ${s.day} · not recorded`
     : `${ctx.program.title} · Day\u00a0${s.day}\u00a0of\u00a0${total(ctx)}${late ? ' · make-up' : ''}`;
-  const quitBtn = ui.confirmQuit ? '' : '<button type="button" class="pl-quit" data-act="pl-quit">Quit<span class="sr-only"> workout</span></button>';
+  // Quit keeps its place while the confirm is open (css hides it), so the header never moves.
+  const quitBtn = '<button type="button" class="pl-quit" data-act="pl-quit">Quit<span class="sr-only"> workout</span></button>';
   const top = `<div class="pl-whorow"><p class="pl-who">${esc(who)}</p>${quitBtn}</div>
     <div class="pbar" data-pbar role="progressbar" aria-label="Whole workout" aria-valuemin="0" aria-valuemax="${pm.total}"
       aria-valuenow="${Math.round(pm.total - pm.left)}" aria-valuetext="${esc(blockName(seg.block, dp.light))}, ${mmss(pm.left)} left">${bar}</div>
@@ -176,7 +177,8 @@ export function player(ctx) {
   const nextHtml = upNext ? `<p class="pl-next">${chip(upKey, 'line')} ${esc(upNext)}</p>` : '';
 
   let line;
-  if (status === 'paused') line = ctx.coach('pause', vars, `pause-${index}`);
+  if (ui.confirmQuit) line = ctx.coach('quit', vars, `quit-${index}`); // the coach has a word about quitting
+  else if (status === 'paused') line = ctx.coach('pause', vars, `pause-${index}`);
   else if (status === 'ready') {
     if (late) line = ctx.coach('makeup', vars, 'player');
     else if (dp.light && !resumed) line = ctx.coach('lightDay', vars, 'player');
@@ -190,12 +192,18 @@ export function player(ctx) {
       <span class="pl-btn-t"><span class="pl-chev" aria-hidden="true">&lsaquo; </span>Back<span class="sr-only"> to the previous move</span></span></button>
     <button type="button" class="pl-btn pl-main" data-act="pl-toggle"><span class="pl-btn-t" style="--len:${mainLabel.length}">${mainLabel}<span class="sr-only"> workout</span></span></button>
     <button type="button" class="pl-btn pl-side-btn" data-act="pl-skip"><span class="pl-btn-t">Skip<span class="sr-only"> to the next move</span><span class="pl-chev" aria-hidden="true"> &rsaquo;</span></span></button>`;
+  // The quit confirm replaces the controls (css lays it over them and hides Back / Pause / Skip): Keep going
+  // where Back and Pause were, Quit where Skip was, the question and the saved-spot line above. While it is
+  // closed the same text sits there hidden (aria-hidden, no buttons), so app.js (reserveBelow) can keep its
+  // room under the timer in every state and opening it moves nothing.
+  const quitQ = s.practice ? 'Quit this practice run?' : 'Quit this workout?';
+  const quitNote = s.practice ? 'Quitting ends this practice run.' : `Your spot is saved. ${s.day === ctx.dayN ? 'Today' : `Day ${s.day}`} will offer to resume.`;
+  const quitText = (tag) => `<div class="pl-confirm-text"><${tag} class="pl-confirm-q">${quitQ}</${tag}><p class="pl-confirm-note">${quitNote}</p></div>`;
   const quit = ui.confirmQuit
-    ? `<div class="pl-confirm" role="alert"><p class="pl-confirm-q">${s.practice ? 'Quit this practice run?' : 'Quit this workout?'}</p>${coachLine(ctx.coach('quit', vars, `quit-${index}`), 'coach-compact')}
-        <p>${s.practice ? 'Quitting ends this practice run.' : `Your spot is saved. ${s.day === ctx.dayN ? 'Today' : `Day ${s.day}`} will offer to resume.`}</p>
-        <div class="controls"><button type="button" class="btn lime" data-act="pl-keep">Keep going</button>
-        <button type="button" class="btn outline" data-act="pl-quit-confirm">Quit</button></div></div>`
-    : '';
+    ? `<div class="pl-confirm" role="alert">${quitText('h2')}<div class="pl-confirm-btns">
+        <button type="button" class="pl-btn pl-main" data-act="pl-keep"><span class="pl-btn-t" style="--len:10">Keep going</span></button>
+        <button type="button" class="pl-btn pl-side-btn" data-act="pl-quit-confirm"><span class="pl-btn-t">Quit<span class="sr-only"> ${s.practice ? 'the practice run' : 'the workout'}</span></span></button></div></div>`
+    : `<div class="pl-confirm is-sizer" aria-hidden="true">${quitText('p')}</div>`;
 
   // One screen, no scrolling: the controls sit at the bottom, the clock takes what is left, and
   // short screens drop the cue and coach line first (css). .pl-flash is the full-player flash on
