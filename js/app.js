@@ -448,7 +448,13 @@ function placeQuip() {
   if (quip && p) {
     const row = p.querySelector('.pl-nextbox > .pl-quip');
     const cue = p.querySelector('.pl-cuebox > .pl-quip');
-    if (row && visible(row.parentElement) && withProbe(row.parentElement, quip, (probe) => visible(probe))) target = row;
+    const said = p.querySelector('.pl-coach > .pl-quip');
+    // First choice on tall screens, where the coach line's slot has a fixed height (css): that slot (one coach
+    // voice at a time), when it shows and holds the whole message. Shorter screens size the slot to the quote,
+    // so a different message there would move or unbalance the screen.
+    const tall = window.matchMedia('(min-height: 741px)').matches;
+    if (tall && said && visible(said.parentElement) && said.parentElement.querySelector('.coach') && withProbe(said.parentElement, quip, fitsBox)) target = said;
+    else if (row && visible(row.parentElement) && withProbe(row.parentElement, quip, (probe) => visible(probe))) target = row;
     else if (cue && visible(cue.parentElement)) {
       // Over the cue, in the cue's box, only if the whole message fits it. A coach quip never hides the
       // How to button that stands in for a clip there; it is dropped instead.

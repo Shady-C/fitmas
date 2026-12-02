@@ -89,7 +89,9 @@ body{padding-bottom:var(--tabbar-h)}
   nav a:active{background:var(--pine-tint);color:var(--pine)}
   nav a:focus-visible{outline-offset:calc(-1 * var(--focus-w) - 2px)} /* inside the tab: the screen edge and the bar's hairline would cut a ring outside it */
   html{scroll-padding-bottom:var(--tabbar-h)} /* keyboard focus scrolls clear of the bar */
-  @media (max-width:359.98px){nav a{letter-spacing:.02em}} /* 320px: CALENDAR must fit a quarter */
+  /* CALENDAR must fit a quarter in the widest body face (Avenir Next on Apple devices, wider than Arial). */
+  @media (max-width:399.98px){nav a{letter-spacing:.02em}}
+  @media (max-width:359.98px){nav a{letter-spacing:0;font-size:var(--t-micro)}}
   footer{padding-bottom:var(--space-6)}
 }
 .link{font-size:var(--t-body);font-weight:800;text-decoration:none;display:inline-flex;align-items:center;gap:var(--space-1);min-height:var(--tap)}
@@ -213,7 +215,7 @@ footer a{font-weight:800;color:var(--pine);display:inline-flex;align-items:cente
 .swap{min-height:var(--tap);min-width:5rem;border:var(--bw) solid var(--pine);background:transparent;color:var(--pine);border-radius:var(--radius);padding:0 var(--space-3)}
 @media (hover:hover) and (pointer:fine){.swap:hover{background:var(--pine);color:var(--cream)}}
 .swap[aria-disabled=true]{border-color:var(--line);color:var(--muted);background:transparent;cursor:default}
-.runsheet-foot{font-size:var(--t-small);color:var(--muted);padding-top:var(--space-4);margin-top:var(--space-2);border-top:var(--bw-hair) solid var(--line)}
+.runsheet-foot{text-wrap:pretty;font-size:var(--t-small);color:var(--muted);padding-top:var(--space-4);margin-top:var(--space-2);border-top:var(--bw-hair) solid var(--line)}
 
 /* ---------- calendar ---------- */
 .legend{list-style:none;padding:0;margin:var(--space-6) 0 var(--space-5);display:flex;flex-wrap:wrap;gap:var(--space-2) var(--space-4);font-size:var(--t-small);font-weight:700}
@@ -497,6 +499,13 @@ body.is-playing .toast{display:none}
 .pl-coach{display:flex;justify-content:center;text-align:left}
 .pl-coach .coach p{font-size:var(--t-title)}
 .is-work .pl-coach .coach{border-left-color:var(--lime)}
+/* One coach voice at a time: a message that fits the coach line's slot (app.js placeQuip) takes the quote's
+   place, centred in the same box, and the quote steps aside in place, so nothing moves. */
+.pl-coach:has(>.pl-quip:not(:empty,.pl-probe))>.coach{visibility:hidden}
+.pl-coach{position:relative}
+.pl-coach>.pl-quip:not(:empty){position:absolute;left:0;right:0;top:50%;translate:0 -50%;font-size:var(--t-title)}
+.pl-coach>.pl-quip .chip{vertical-align:middle}
+@media (min-height:741px){.pl-coach>.pl-quip:not(:empty){font-size:var(--t-d2)}}
 .is-work .pl-coach .coach p{color:var(--cream)}
 /* Tall screens: on a move without a clip the coach line takes the clip's slot (same height, centred,
    a larger quote), so the cue lands where it does under a clip. */
@@ -571,6 +580,8 @@ body.is-playing .toast{display:none}
   .pl-confirm{flex-direction:row;align-items:center;gap:var(--space-4)}
   .pl-confirm-text{flex:1 1 0;min-width:0;padding:var(--space-1) 0 0;text-align:left}
   .pl-confirm-btns{flex:1 1 0;min-width:0;align-self:stretch}
+  /* Landscape phones: the side chip sits beside the move name, so the cue keeps its How to button. */
+  .is-work .pl-live{flex-flow:row wrap;justify-content:center;align-items:center;column-gap:var(--space-3)}
 }
 
 /* ---------- exercise demos: the player's clip band ---------- */
@@ -585,6 +596,8 @@ body.is-playing .toast{display:none}
    How to button; the frame comes with the footage (.has-frame, app.js), and the box never changes size. */
 .pl-clip{container-type:inline-size;position:relative;margin:0;height:min(var(--clip-h),75cqi);width:min(100cqi,calc(min(var(--clip-h),75cqi) * var(--ar,1.7778)));border:var(--bw) solid transparent;border-radius:var(--radius);overflow:hidden;background:var(--pine-soft)}
 .pl-clip.has-frame{border-color:currentColor}
+/* Until the first frame arrives the slot says what is coming (not with a still's Play button over it). */
+.pl-clip:not(.has-frame):not(:has(.pl-clip-play))::before{content:"Loading demo\2026";position:absolute;top:var(--space-3);left:var(--space-3);font-size:var(--t-label);font-weight:800;letter-spacing:var(--track);text-transform:uppercase;opacity:.75}
 .is-rest .pl-clip{background:var(--pine-tint)}
 .pl-video{display:block;width:100%;height:100%;object-fit:cover}
 /* Buttons on footage: cream with a pine edge in both states (lime stays the Pause colour). Focus over

@@ -98,8 +98,8 @@ function notFinished(ctx, n, what) {
 
 // ---------- player ----------
 
-// Where app.js writes a message while the player shows (a Skip quip, a save warning): in the next-up row,
-// or on short screens that hide it, over the cue. Empty in the markup; app.js keeps the node across
+// Where app.js writes a message while the player shows (a Skip quip, a save warning): in the coach line's
+// place when that shows and the message fits it, else in the next-up row, or on short screens over the cue. Empty in the markup; app.js keeps the node across
 // patches (data-keep), so a message neither flickers nor is announced twice.
 const quipSlot = (where) => `<p class="pl-quip" role="status" data-keep="quip-${where}"></p>`;
 
@@ -140,8 +140,10 @@ export function player(ctx) {
   const target = isRest && next ? next : seg;
   // At rest the headline is the move coming up (its clip loops under it); "Rest" is the label.
   let kicker = isRest ? 'Rest' : segLabel(tl, seg, dp.light);
-  if (status === 'paused') kicker = `Paused${SEP}${kicker}`;
-  else if (status === 'ready') kicker = `${resumed ? 'Ready to resume' : 'Ready'}${SEP}${kicker}`;
+  // Paused: the stamp on the timer says it, so the label only tells screen readers (no PAUSED twice).
+  if (status === 'paused') kicker = `<span class="sr-only">Paused${SEP}</span>${esc(kicker)}`;
+  else if (status === 'ready') kicker = esc(`${resumed ? 'Ready to resume' : 'Ready'}${SEP}${kicker}`);
+  else kicker = esc(kicker);
   let side = '';
   if (!isRest && seg.perSide) {
     const second = remaining <= seg.seconds / 2;
@@ -150,7 +152,7 @@ export function player(ctx) {
       : `<p class="pl-side">Side 1 of 2<span class="pl-side-sub"> · switch at ${clock(Math.floor(seg.seconds / 2))}</span></p>`;
   }
   const upNextAt = isRest && next ? `<p class="pl-upnext">${chip('Next', 'line')} <span class="pl-upnext-at">${esc(segLabel(tl, next, dp.light))}</span></p>` : '';
-  const live = `<p class="pl-label">${esc(kicker)}</p>${upNextAt}<h1 class="pl-name">${esc(isRest ? (next ? next.name : 'Rest') : seg.name)}</h1>${side}`;
+  const live = `<p class="pl-label">${kicker}</p>${upNextAt}<h1 class="pl-name">${esc(isRest ? (next ? next.name : 'Rest') : seg.name)}</h1>${side}`;
   const paused = status === 'paused' ? '<p class="pl-paused" aria-hidden="true">Paused</p>' : '';
 
   const wakeNote = ui.wakeNote && status !== 'running'
@@ -220,7 +222,7 @@ export function player(ctx) {
     ${demoPart}<div class="pl-cuebox" data-part="cue">${cue}${quipSlot('cue')}</div>
     <div class="pl-clock" data-part="clock">${paused}<p class="timer" role="timer" data-timer>${mmss(remaining)}</p></div>
     <div class="pl-nextbox" data-part="next">${nextHtml}${quipSlot('next')}</div>
-    <div class="pl-coach" data-part="coach">${coachLine(line, 'coach-compact')}</div>
+    <div class="pl-coach" data-part="coach">${coachLine(line, 'coach-compact')}${quipSlot('coach')}</div>
     <div class="pl-quitbox" data-part="quit">${quit}</div>
     <div class="pl-controls" data-part="controls">${controls}</div>
   </div></section>`;

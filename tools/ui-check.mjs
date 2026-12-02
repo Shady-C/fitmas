@@ -1734,7 +1734,8 @@ check('player-balanced', { viewports: ['short', [320, 568]], state: 'busy', demo
     await startWorkout(page);
     for (let i = 0; i < 12 && (await player(page).count()); i++) {
       const r = await page.evaluate(() => {
-        const parts = ['.pl-live', '.pl-clip', '.pl-coach .coach', '.pl-cuebox', '.pl-howto-text', '[data-timer]'].map((s) => {
+        // A message in the coach line's slot stands in for the quote (it is content, not a hole).
+        const parts = ['.pl-live', '.pl-clip', '.pl-coach .coach', '.pl-coach > .pl-quip', '.pl-cuebox', '.pl-howto-text', '[data-timer]'].map((s) => {
           const el = document.querySelector(s);
           if (!el || !el.checkVisibility({ visibilityProperty: true })) return null;
           const b = el.getBoundingClientRect();
@@ -1824,13 +1825,17 @@ check('player-quip-not-clipped', { viewports: [[320, 568], 'short', 'phone', 'de
         });
         assert.ok(q, `${label}: the longest quip is not showing`);
         assert.ok(q.text.endsWith(text), `${label}: the quip reads "${q.text}"`);
-        assert.equal(q.where, 'pl-nextbox', `${label}: the quip is in ${q.where}, not the next-up row`);
+        // In the coach line's slot (above the timer) when that shows and holds it whole, else the next-up row (below).
+        assert.ok(['pl-nextbox', 'pl-coach'].includes(q.where), `${label}: the quip is in ${q.where}, not the coach slot or the next-up row`);
+        const below = q.where === 'pl-nextbox';
         assert.ok(q.sh <= q.ch && q.sw <= q.cw, `${label}: the quip is cut (scroll ${q.sw}x${q.sh} > client ${q.cw}x${q.ch})`);
         assert.notEqual(q.overflow, 'ellipsis', `${label}: text-overflow is ellipsis`);
         assert.ok(!q.clamp || q.clamp === 'none', `${label}: a line clamp (${q.clamp}) is in effect`);
         assert.ok(q.inside, `${label}: the quip leaves the player`);
-        assert.ok(q.top >= q.timer.bottom - 0.5, `${label}: the quip (top ${q.top}) runs into the timer (bottom ${q.timer.bottom})`);
-        assert.ok(q.bottom <= q.controls.top + 0.5, `${label}: the quip (bottom ${q.bottom}) runs into the controls (top ${q.controls.top})`);
+        if (below) {
+          assert.ok(q.top >= q.timer.bottom - 0.5, `${label}: the quip (top ${q.top}) runs into the timer (bottom ${q.timer.bottom})`);
+          assert.ok(q.bottom <= q.controls.top + 0.5, `${label}: the quip (bottom ${q.bottom}) runs into the controls (top ${q.controls.top})`);
+        } else assert.ok(q.bottom <= q.timer.top + 0.5, `${label}: the quip (bottom ${q.bottom}) runs into the timer (top ${q.timer.top})`);
         await assertNoOverlap(page, label);
         assert.deepEqual(await box(page, '[data-timer]'), before, `${label}: the timer moved or resized for a ${q.lines}-line quip`);
         await shot(page, `${voice}-${want}`);

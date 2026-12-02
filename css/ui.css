@@ -52,7 +52,7 @@
 .avatar-pine{background:var(--pine-soft);color:var(--cream)}
 
 /* ---------- status line ---------- */
-.status{--dot:.5rem;display:flex;font-variant-numeric:tabular-nums;align-items:flex-start;gap:var(--space-2);font-size:var(--t-small);font-weight:700;color:var(--ink)}
+.status{--dot:.5rem;display:flex;font-variant-numeric:tabular-nums;align-items:flex-start;gap:var(--space-2);font-size:var(--t-small);font-weight:700;line-height:1.4;color:var(--ink)}
 .status::before{content:"";flex-shrink:0;margin-top:calc((1lh - var(--dot)) / 2);width:var(--dot);height:var(--dot);border-radius:50%;background:var(--pine)}
 .status.is-wait::before{background:var(--muted)}
 .status.is-off::before{background:var(--cranberry-deep)}
