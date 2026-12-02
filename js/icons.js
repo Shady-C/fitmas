@@ -52,7 +52,18 @@ const ICONS = {
   rank: '<path d="M4.5 9.5L12 4.5l7.5 5"/><path d="M4.5 15L12 10l7.5 5"/><path d="M4.5 20.5L12 15.5l7.5 5"/>',
   // Locked: a padlock (the CSS lock glyph is the same drawing).
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/><path d="M12 15v2"/>',
+  // The phone tab bar (index.html draws these inline; tests/icons.test.js keeps them in step).
+  // Today: the day's workout, a dumbbell.
+  'nav-today': '<path d="M7.5 12h9"/><rect x="4.5" y="6" width="3" height="12" rx="1"/><rect x="16.5" y="6" width="3" height="12" rx="1"/><path d="M2.5 10v4"/><path d="M21.5 10v4"/>',
+  // Calendar: a wall calendar, two rings, the days as dots.
+  'nav-calendar': '<rect x="3.5" y="5" width="17" height="16" rx="2"/><path d="M3.5 10h17"/><path d="M8 3v4"/><path d="M16 3v4"/>' + dot(8, 14) + dot(12, 14) + dot(16, 14) + dot(8, 17.5) + dot(12, 17.5),
+  // Progress: three bars climbing off a baseline.
+  'nav-progress': '<path d="M3 21h18"/><path d="M6 17.5V14"/><path d="M12 17.5V9"/><path d="M18 17.5V4"/>',
+  // Settings: two sliders, knobs set at different points.
+  'nav-settings': '<path d="M4 7h8.5"/><path d="M17.5 7H20"/><circle cx="15" cy="7" r="2.5"/><path d="M4 17h2.5"/><path d="M11.5 17H20"/><circle cx="9" cy="17" r="2.5"/>',
 };
+
+export const NAV_ICON = { today: 'nav-today', calendar: 'nav-calendar', progress: 'nav-progress', settings: 'nav-settings' };
 
 export const ICON_NAMES = Object.keys(ICONS);
 

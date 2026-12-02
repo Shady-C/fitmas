@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { PROGRAM } from '../js/program.js';
 import { badges } from '../js/progress.js';
 import { defaultState } from '../js/store.js';
-import { icon, ICON_NAMES, BADGE_ICON, TREE_PATHS } from '../js/icons.js';
+import { icon, ICON_NAMES, BADGE_ICON, TREE_PATHS, NAV_ICON } from '../js/icons.js';
 import { stubPrograms } from './fork-stubs.js';
 
 const P = PROGRAM;
@@ -135,4 +135,16 @@ test('the ornament uses palette colours only, on a transparent background', () =
   for (const c of used) assert.ok(palette.has(c), `${c} is not a token colour`);
   assert.match(orn, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
   assert.doesNotMatch(orn, /<rect[^>]*width="100%"/, 'no background fill');
+});
+
+test('the phone tab bar draws the nav icons, in step with icons.js', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const inner = (svg) => svg.slice(svg.indexOf('>') + 1, svg.lastIndexOf('</svg>'));
+  for (const [tab, name] of Object.entries(NAV_ICON)) {
+    const link = html.match(new RegExp(`<a href="#${tab}" data-nav="${tab}">([\\s\\S]*?)</a>`));
+    assert.ok(link, `nav link for ${tab}`);
+    assert.match(link[1], /^<svg class="icon nav-icon"[^>]*aria-hidden="true"/, `${tab} icon is decorative`);
+    assert.ok(link[1].includes(inner(icon(name))), `${tab} draws ${name}`);
+    assert.match(link[1], /<span>[A-Z][a-z]+<\/span>$/, `${tab} keeps its text label`);
+  }
 });
