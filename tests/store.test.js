@@ -90,6 +90,10 @@ test('migrate validates startDate as a real date', () => {
 test('migrate validates session fields', () => {
   const ok = { day: 3, index: 0, remaining: null, startedOn: '2026-12-03', practice: false };
   assert.deepEqual(migrate({ session: ok }, P, 1).session, ok);
+  assert.deepEqual(migrate({ session: { ...ok, worked: 312.4 } }, P, 1).session, { ...ok, worked: 312.4 }, 'worked time is kept');
+  for (const worked of [-1, NaN, '40', null]) {
+    assert.deepEqual(migrate({ session: { ...ok, worked } }, P, 1).session, ok, `worked ${worked} is dropped, the session kept`);
+  }
   for (const bad of [{ day: 0 }, { day: 31 }, { day: 1.5 }, { index: -1 }, { index: 1.5 }, { remaining: -1 },
     { remaining: NaN }, { remaining: '5' }, { startedOn: '2026-99-99' }, { startedOn: 'x' }]) {
     assert.equal(migrate({ session: { ...ok, ...bad } }, P, 1).session, null);

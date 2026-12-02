@@ -196,10 +196,11 @@ function blockSeconds(ctx, dp) {
   };
 }
 
-// With exercise demos on, the name opens the move's "How to" sheet (ref: see plan.moveByRef).
+// With exercise demos on, the name opens the move's "How to" sheet (ref: see plan.moveByRef). A move
+// with a clip carries a filled Demo label inside that same button, so the label is the control too.
 function moveRow(idx, { pattern = '', name, meta = '', right = '', ref = null, demo = false }) {
   const label = ref
-    ? `<button type="button" class="move-name move-howto" data-act="howto" data-ref="${esc(ref)}">${esc(name)}<span class="sr-only">: how to</span></button>${demo ? chip('Demo', 'line') : ''}`
+    ? `<button type="button" class="move-name move-howto" data-act="howto" data-ref="${esc(ref)}"><span class="move-howto-in"><span class="move-howto-t">${esc(name)}</span><span class="sr-only">: how to</span>${demo ? '<span class="chip chip-solid move-demo" aria-hidden="true">Demo</span>' : ''}</span></button>`
     : `<span class="move-name">${esc(name)}</span>`;
   return `<li class="move"><span class="move-idx" aria-hidden="true">${pad2(idx)}</span>
     <div class="move-main">${pattern ? `<span class="move-pattern">${esc(pattern)}</span>` : ''}

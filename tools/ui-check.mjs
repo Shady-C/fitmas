@@ -271,10 +271,11 @@ async function startWorkout(page, { run: go = true } = {}) {
   if (run.shotsDir && run.segShots) await shot(page, 'seg00');
 }
 
-// Press Skip once. After the last segment the app leaves the player (to #done/N); that is not an error.
+// Press Skip once. After the last segment the app leaves the player (to #done/N), or, when the workout
+// was mostly skipped, shows the "That didn't count" panel; neither is an error, both end the walk.
 async function skip(page) {
   const btn = page.locator('[data-act="pl-skip"]');
-  if (!(await btn.count())) return false;
+  if (!(await btn.count()) || (await page.locator('[data-act="pl-again"]').count())) return false;
   await btn.click();
   await demosQuiet(page);
   if (run.shotsDir && run.segShots && (await player(page).count())) await shot(page, `seg${String(++run.n).padStart(2, '0')}`);
@@ -302,8 +303,23 @@ async function pause(page) {
 }
 
 // Skip to the end of the workout and wait for the done screen. Returns once the hash is #done/N.
+// Skipping straight through no longer logs a day ("That didn't count"), so when the panel shows, this
+// leaves, credits the work as done in the saved session, and runs the end again: the result screen is
+// what is under test here, not the time spent.
+async function skipToEnd(page, max) {
+  for (let i = 0; i < max && (await player(page).count()); i++) if (!(await skip(page))) break;
+}
 async function finishWorkout(page, max = 80) {
-  for (let i = 0; i < max && (await player(page).count()); i++) await skip(page);
+  await skipToEnd(page, max);
+  if (await page.locator('[data-act="pl-again"]').count()) {
+    await page.locator('[data-act="pl-leave"]').click();
+    await settle(page);
+    await page.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)); s.session.worked = 1e5; localStorage.setItem(k, JSON.stringify(s)); }, KEY);
+    await page.reload();
+    await settle(page);
+    await startWorkout(page);
+    await skipToEnd(page, max);
+  }
   await page.waitForFunction(() => /^#\/?done\//.test(location.hash));
   await settle(page);
 }
@@ -784,7 +800,7 @@ async function chipsOnEveryRow(page, where) {
     await demosQuiet(page, 1500);
     await page.waitForTimeout(300); // the run sheet redraws its rows a moment after the last answer
     const rows = await page.evaluate(() => [...document.querySelectorAll('.runsheet .move')].map((li) => ({
-      n: li.querySelector('.move-idx')?.textContent.trim(), name: li.querySelector('.move-name')?.childNodes[0]?.textContent.trim(),
+      n: li.querySelector('.move-idx')?.textContent.trim(), name: (li.querySelector('.move-howto-t') || li.querySelector('.move-name'))?.textContent.trim(),
       chip: !!li.querySelector('.move-main .chip'),
     })));
     assert.ok(rows.length >= 10, `${where}: only ${rows.length} run-sheet rows`);
@@ -798,11 +814,10 @@ async function chipsOnEveryRow(page, where) {
 // Phone: the run sheet's name is a 44px target with no underline, and rows with a clip carry a Demo chip.
 check('runsheet-hit-44', { viewports: ['phone'], state: 'busy', demos: true, route: 'today' },
   async (page) => {
-    await page.waitForSelector('.runsheet .move-howto + .chip-line'); // the data lands after the first draw
+    await page.waitForSelector('.runsheet .move-howto .move-demo'); // the data lands after the first draw
     const r = await page.evaluate(() => [...document.querySelectorAll('button.move-howto')].map((b) => {
       const cs = getComputedStyle(b);
-      const next = b.nextElementSibling;
-      return { h: b.getBoundingClientRect().height, deco: cs.textDecorationLine, after: getComputedStyle(b, '::after').content, chip: !!next && next.matches('.chip-line') };
+      return { h: b.getBoundingClientRect().height, deco: cs.textDecorationLine, after: getComputedStyle(b, '::after').content, chip: !!b.querySelector('.move-demo') };
     }));
     assert.ok(r.length >= 10, `only ${r.length} name buttons`);
     assert.ok(r.every((x) => x.h >= 44), `a name button is under 44px tall: ${r.map((x) => x.h).join(',')}`);
@@ -818,27 +833,28 @@ check('sheet-close-reach', { viewports: ['phone'], state: 'busy', demos: true, r
     assert.ok(c.w >= 44 && c.h >= 44, `Close is ${c.w}x${c.h}`);
   });
 
-// The Demo chip sits beside the name's FIRST line (from 360px up) or, on the narrowest phones, on its own line
+// The Demo label (inside the name's button) sits beside the name's FIRST line (from 360px up) or, on the narrowest phones, on its own line
 // directly under the name with the same left edge; names are never shredded and no row grows tall.
 check('demo-chip-beside-name', { viewports: ['phone', [360, 640], [320, 568]], state: 'busy', demos: true, route: 'today' },
   async (page, vp) => {
-    await page.waitForSelector('.runsheet .move-howto + .chip-line');
+    await page.waitForSelector('.runsheet .move-howto .move-demo');
     const rows = await page.evaluate(() => [...document.querySelectorAll('.runsheet .move')].map((li) => {
       const b = li.querySelector('button.move-howto');
-      const c = li.querySelector('.chip-line');
+      const c = li.querySelector('.move-demo');
+      const t = li.querySelector('.move-howto-t');
       const lines = []; // the visible name's line boxes (the screen-reader tail is out of the flow)
       if (b) {
         const w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
         for (let n = w.nextNode(); n; n = w.nextNode()) {
-          if (n.parentElement.closest('.sr-only') || !n.textContent.trim()) continue;
+          if (n.parentElement.closest('.sr-only, .move-demo') || !n.textContent.trim()) continue;
           const rg = document.createRange(); rg.selectNodeContents(n);
           lines.push(...[...rg.getClientRects()].filter((r) => r.width > 0));
         }
       }
       const tops = [...new Set(lines.map((r) => Math.round(r.top)))];
-      const rb = b?.getBoundingClientRect();
+      const rb = t?.getBoundingClientRect(); // the name itself: the Demo label is inside the button now
       const rc = c?.getBoundingClientRect();
-      const text = b?.textContent.replace(': how to', '').trim();
+      const text = t?.textContent.trim();
       return { name: text, len: text?.length, h: li.getBoundingClientRect().height, bh: rb?.height, nameTop: lines[0]?.top, lh: lines[0]?.height, nlines: tops.length, bb: lines.length ? Math.max(...lines.map((r) => r.bottom)) : rb?.bottom, br: rb?.right, bl: rb?.left, ct: rc?.top, cl: rc?.left, rem: parseFloat(getComputedStyle(document.documentElement).fontSize) };
     }));
     const withChip = rows.filter((r) => r.ct !== undefined);
@@ -2375,6 +2391,29 @@ check('tap-targets-player', { viewports: ['phone', 'short'], state: 'busy', demo
     await settle(page);
     const sheet = await tapTargets(page);
     assert.deepEqual(sheet, [], `How to sheet: under 44x44: ${sheet.map((b) => `${b.sel} "${b.name}" ${b.w}x${b.h}`).join('; ')}`);
+  });
+// Skipped straight through: the player says it didn't count, with Go again and Later in reach, nothing
+// overlapping and no tiny text; Later keeps the day open (not logged) and the worked time saved.
+check('skip-through-not-logged', { viewports: ['phone', [320, 568], [844, 390]], state: 'busy', demos: true },
+  async (page, vp) => {
+    await startWorkout(page);
+    await skipToEnd(page, 80);
+    await page.locator('[data-act="pl-again"]').waitFor();
+    await settle(page);
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.act), 'pl-again', 'focus is not on Go again');
+    await assertNoOverlap(page, 'didn\'t-count panel');
+    await smallText(page, 'didn\'t-count panel');
+    const bad = await tapTargets(page);
+    assert.deepEqual(bad, [], `didn't-count panel: under 44x44: ${bad.map((b) => `${b.sel} "${b.name}" ${b.w}x${b.h}`).join('; ')}`);
+    const clipped = await page.evaluate(() => [...document.querySelectorAll('.pl-confirm[role=alert] .pl-btn-t')].filter((t) => t.scrollWidth > t.parentElement.clientWidth + 1).map((t) => t.textContent));
+    assert.deepEqual(clipped, [], 'a panel button label is clipped');
+    const day = await page.evaluate(() => window.__fitmas.state.session.day);
+    await page.locator('[data-act="pl-leave"]').click();
+    await settle(page);
+    const st = await page.evaluate(() => window.__fitmas.state);
+    assert.ok(!st.days[day], `day ${day} was logged although it was skipped through`);
+    assert.equal(st.session && st.session.day, day, 'the session is not kept for later');
+    assert.ok(typeof st.session.worked === 'number', 'worked time is not saved');
   });
 check('tap-targets-sheet-today', { viewports: ['phone', 'short'], state: 'busy', demos: true, route: 'today' },
   async (page) => {

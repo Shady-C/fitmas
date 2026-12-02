@@ -259,6 +259,15 @@ test('player states read clearly: ready, running, paused, quit confirm, rest, pr
   assert.match(q, /data-act="pl-quit-confirm"/);
   assert.ok(P.coach.clean.quit.some((l) => q.includes(views.esc(l))), 'uses a quit coach line');
 
+  const sh = views.player(sessionCtx(paused, '2026-12-08', null, { player: { status: 'ready', resumed: true, short: { worked: 42.6, need: 330 } } }));
+  assert.match(sh, /<h2 class="pl-confirm-q">That didn't count\.<\/h2>/);
+  assert.match(sh, /You worked 0:42 of the 5:30 needed\. Not logged\./);
+  assert.match(sh, /data-act="pl-again"/);
+  assert.match(sh, /data-act="pl-leave"/);
+  assert.doesNotMatch(sh, /data-act="pl-quit-confirm"/);
+  assert.match(sh, /class="player [^"]*is-confirm/);
+  assert.ok(P.coach.clean.skip.some((l) => sh.includes(views.esc(l))), 'the coach has a skip line for it');
+
   const pr = views.player(sessionCtx(practice, '2026-11-28'));
   assert.match(pr, /Practice run · Day 1 · not recorded/);
 
