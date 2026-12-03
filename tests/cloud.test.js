@@ -5,6 +5,8 @@ import { KEY, defaultState, mergeStates, save, peek, readBeforeImport } from '..
 import { createCloud, statusText, CLOUD_KEY, joinStart, validInvite } from '../js/cloud.js';
 import { toISODate } from '../js/progress.js';
 
+// A fork with sync off, whatever the shipped program.js has.
+const LOCAL = { ...PROGRAM, cloud: { url: '', anonKey: '' } };
 const CFG = { ...PROGRAM, cloud: { url: 'https://proj.supabase.test', anonKey: 'anon-key' } };
 const NOW = new Date('2026-12-05T12:00:00.000Z');
 const rec = (d) => ({ completedAt: `2026-12-0${d}T08:00:00.000Z`, late: false, swaps: {}, notes: '' });
@@ -146,7 +148,7 @@ const rpcCalls = (h, name) => h.client.calls.filter((c) => c[0] === 'rpc' && c[1
 
 test('config absent → mode off and no client load', async () => {
   let loads = 0;
-  const h = harness({ program: PROGRAM, loadClient: async () => { loads++; return stubClient(); } });
+  const h = harness({ program: LOCAL, loadClient: async () => { loads++; return stubClient(); } });
   assert.equal(h.cloud.status().mode, 'off');
   h.cloud.markDirty();
   await h.cloud.syncNow();
@@ -679,7 +681,7 @@ test('a remembered invite keeps the inviter name until it is accepted, replaced 
   h.cloud.forgetInvite('inviteCy001');
   assert.equal(h.cloud.pendingInvite(), null);
   assert.equal(h.cloud.pendingInviteName(), null);
-  const off = harness({ program: PROGRAM });
+  const off = harness({ program: LOCAL });
   off.cloud.rememberInvite('inviteBob01', 'Bob');
   assert.equal(off.cloud.pendingInvite(), null);
   assert.equal(off.cloud.pendingInviteName(), null);

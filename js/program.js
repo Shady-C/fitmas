@@ -27,7 +27,7 @@ export const PROGRAM = {
   },
   // Optional sign-in, sync and Crew (Supabase). Both empty: Fitmas stays local-only.
   // The anon key is public by design; row-level security protects the data.
-  cloud: { url: '', anonKey: '' },
+  cloud: { url: 'https://kpqtbakoundymhvxlxtc.supabase.co', anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtwcXRiYWtvdW5keW1odnhseHRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyNzM5NzUsImV4cCI6MjExMTg0OTk3NX0.IEweHpKSD8oGwrATCEScd_kq5wAhOag0_TX1HPIRRXI' },
 
   phases: [
     { name: 'Foundation', work: 25, rest: 35, tiers: [1, 1], blurb: 'Learn the moves. Own the form.' },
