@@ -11,11 +11,13 @@ import {
 import { backupDue } from './store.js';
 import { statusText, NAME_MAX, NAME_JUNK } from './cloud.js';
 import { rankCrew, coachRow, canNudge, crewStats } from './crew.js';
+import { esc, chip, lrow, status } from './views-ui.js';
+import { demoView } from './demos.js';
+import { icon, BADGE_ICON } from './icons.js';
 
 // ---------- helpers ----------
 
-const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
+export { esc };
 export const pad2 = (n) => String(n).padStart(2, '0');
 // Calendar dates ('YYYY-MM-DD') are formatted in UTC so the device's zone never shifts them;
 // timestamps (completedAt, exportedAt) are shown in local time.
@@ -72,9 +74,36 @@ export const isTest = (ctx, n) => ctx.program.benchmarkDays.includes(n);
 const doneCount = (ctx) => completedDays(ctx.program, ctx.state).length;
 export const allDone = (ctx) => doneCount(ctx) === total(ctx);
 
-export function rankTitle(ctx) {
+// The last rank earned, or null. Names and counts come from the program, never from fixed text.
+export function rankEarned(ctx) {
   const earned = ranks(ctx.program, ctx.state).filter((r) => r.earned);
-  return earned.length ? earned[earned.length - 1].name : 'Unranked';
+  return earned.length ? earned[earned.length - 1].name : null;
+}
+
+// What a screen says about rank: the earned rank, or progress to the first one not earned yet
+// ('Foundation 4/5'). Never 'Unranked'.
+export function rankLabel(ctx) {
+  const earned = rankEarned(ctx);
+  if (earned) return earned;
+  const all = ranks(ctx.program, ctx.state);
+  const next = all.find((r) => !r.earned) || all[0];
+  return next ? `${next.name} ${next.count}/${next.of}` : '';
+}
+
+// Today's meta line names what the rank part is, so it never reads like a phase name beside the
+// ticket's phase: 'Rank: Foundation' once earned, '4 of 5 days to Foundation' before. Never 'Unranked'.
+export function rankMeta(ctx) {
+  const earned = rankEarned(ctx);
+  if (earned) return `Rank: ${earned}`;
+  const first = ranks(ctx.program, ctx.state)[0];
+  return first ? `${first.count} of ${first.of} ${first.of === 1 ? 'day' : 'days'} to ${first.name}` : '';
+}
+
+// Work and rest in plain words, e.g. '35s work / 25s rest'. html: the seconds' "s" stays lower case
+// inside caps labels.
+export function intervals(work, rest, { html = false } = {}) {
+  const s = html ? '<span class="unit">s</span>' : 's';
+  return `${work}${s} work / ${rest}${s} rest`;
 }
 
 // ---------- context ----------
@@ -108,9 +137,10 @@ export function makeCoach(ctx) {
   };
 }
 
-export function makeCtx({ program, state, now, param = null, plan = null, ui = {} }) {
+// demos: null (feature off) or { get, still, bad } for exercise demos (see views-demo.js).
+export function makeCtx({ program, state, now, param = null, plan = null, ui = {}, demos = null }) {
   const ctx = {
-    program, state, now, param, ui,
+    program, state, now, param, ui, demos,
     plan: plan || buildPlan(program, state.seed),
     dayN: dayNumber(startDateOf(program, state), now),
   };
@@ -124,7 +154,7 @@ export const page = (html, cls = '') => `<section class="wrap page ${cls}">${htm
 
 export function coachLine(text, cls = '') {
   if (!text) return '';
-  return `<figure class="coach ${cls}"><figcaption class="coach-tag">Coach</figcaption>`
+  return `<figure class="coach ${cls}"><figcaption>${chip('Coach', 'solid')}</figcaption>`
     + `<blockquote><p>${esc(text)}</p></blockquote></figure>`;
 }
 
@@ -132,8 +162,8 @@ const STATUS_LABEL = { done: 'Done', late: 'Late', missed: 'Missed', today: 'Tod
 
 function tags(ctx, n) {
   const out = [];
-  if (ctx.plan[n - 1].light) out.push('<span class="tag tag-light">Light day</span>');
-  if (isTest(ctx, n)) out.push('<span class="tag tag-test">Test day</span>');
+  if (ctx.plan[n - 1].light) out.push(chip('Light day', 'lime'));
+  if (isTest(ctx, n)) out.push(chip('Test day'));
   return out.length ? `<p class="tags">${out.join('')}</p>` : '';
 }
 
@@ -151,13 +181,13 @@ function ticket(ctx, n, { stamp = '', title = 'h2', kicker = '' } = {}) {
   </article>`;
 }
 
-function statline(ctx) {
-  const s = streak(ctx.program, ctx.state, ctx.now);
-  return `<dl class="statline">
-    <div><dt>Streak</dt><dd>${s.current}</dd></div>
-    <div><dt>Best</dt><dd>${s.best}</dd></div>
-    <div><dt>Rank</dt><dd class="statline-rank">${esc(rankTitle(ctx))}</dd></div>
-  </dl>`;
+// One quiet line under the Start button. A neutral status: the dot means ok/wait/off, and none of those apply.
+// Each part keeps together (no-break spaces inside it and before each dot), so a narrow phone wraps
+// it only after a "· " and a line never starts with a dot.
+function metaLine(ctx) {
+  const c = streak(ctx.program, ctx.state, ctx.now);
+  const keep = (t) => t.replace(/ /g, '\u00a0');
+  return status([`Streak ${c.current}`, `Best ${c.best}`, rankMeta(ctx)].filter(Boolean).map(keep).join('\u00a0· '), 'plain');
 }
 
 function blockSeconds(ctx, dp) {
@@ -170,10 +200,15 @@ function blockSeconds(ctx, dp) {
   };
 }
 
-function moveRow(idx, { pattern = '', name, meta = '', right = '' }) {
+// With exercise demos on, the name opens the move's "How to" sheet (ref: see plan.moveByRef). A move
+// with a clip carries a filled Demo label inside that same button, so the label is the control too.
+function moveRow(idx, { pattern = '', name, meta = '', right = '', ref = null, demo = false }) {
+  const label = ref
+    ? `<button type="button" class="move-name move-howto" data-act="howto" data-ref="${esc(ref)}"><span class="move-howto-in"><span class="move-howto-t">${esc(name)}</span><span class="sr-only">: how to</span>${demo ? '<span class="chip chip-solid move-demo" aria-hidden="true">Demo</span>' : ''}</span></button>`
+    : `<span class="move-name">${esc(name)}</span>`;
   return `<li class="move"><span class="move-idx" aria-hidden="true">${pad2(idx)}</span>
     <div class="move-main">${pattern ? `<span class="move-pattern">${esc(pattern)}</span>` : ''}
-      <span class="move-name">${esc(name)}</span>${meta ? `<span class="move-meta">${esc(meta)}</span>` : ''}</div>
+      ${label}${meta ? `<span class="move-meta">${esc(meta)}</span>` : ''}</div>
     ${right}</li>`;
 }
 
@@ -191,7 +226,7 @@ function swapControl(ctx, n, slot, name, mode) {
       ? `<button type="button" class="swap" data-act="swap" data-day="${n}" data-slot="${slot}" aria-disabled="true" aria-label="${esc(name)}: already swapped today">Swapped</button>`
       : `<button type="button" class="swap" data-act="swap" data-day="${n}" data-slot="${slot}" aria-label="Swap ${esc(name)} (one swap per slot)">Swap</button>`;
   }
-  return used ? '<span class="swap-note">Swapped</span>' : '';
+  return used ? chip('Swapped') : '';
 }
 
 // mode: 'swap' (swap buttons), 'record' (shows which were swapped), 'plain'
@@ -199,35 +234,44 @@ function runSheet(ctx, n, mode = 'plain') {
   const p = ctx.program;
   const dp = dayPlanFor(ctx, n);
   const sec = blockSeconds(ctx, dp);
-  const head = (title, seconds, note) => `<header class="block-head"><h3>${title}</h3>`
-    + `<span class="block-note">${esc(note)}</span><span class="block-time">${clock(seconds)}</span></header>`;
+  // noteHtml is built here from numbers and fixed words only. Its parts keep together (no-break spaces),
+  // so a narrow phone wraps it only after a ' · '.
+  const keep = (t) => t.replace(/ (?![^<]*>)/g, '\u00a0'); // spaces in the text, not inside a tag
+  const head = (title, seconds, parts) => `<header class="block-head"><h3>${title}</h3>`
+    + `<span class="block-note">${parts.map(keep).join('\u00a0· ')}</span><span class="block-time">${clock(seconds)}</span></header>`;
+  const pace = intervals(dp.work, dp.rest, { html: true });
   const secs = (s) => `<span class="move-secs">${clock(s)}</span>`;
+  const ref = (r) => (ctx.demos ? r : null);
+  // A clip is known (fetched, has a video, did not fail on this device): the row says so with a Demo chip.
+  const clip = (m) => !!(ctx.demos && m && m.demo && demoView(ctx.demos.get(m.demo)).clip && !ctx.demos.bad.has(m.demo));
   let i = 0;
-  const warm = p.warmup.map((m) => moveRow(++i, { name: m.name, right: secs(m.seconds) })).join('');
+  const warm = p.warmup.map((m, k) => moveRow(++i, { name: m.name, right: secs(m.seconds), ref: ref(`warmup:${k}`), demo: clip(m) })).join('');
   const strength = dp.strength.map((id, k) => {
     const e = exerciseById(p, id);
     return moveRow(++i, {
       pattern: p.patterns[k].label, name: e.name, meta: e.perSide ? 'Switch sides halfway' : '',
-      right: swapControl(ctx, n, `s${k}`, e.name, mode),
+      right: swapControl(ctx, n, `s${k}`, e.name, mode), ref: ref(`ex:${id}`), demo: clip(e),
     });
   }).join('');
   const hiit = dp.hiit.map((id, k) => {
     const e = exerciseById(p, id);
     return moveRow(++i, {
       pattern: dp.light ? 'Gentle cardio' : `Interval ${k === 0 ? 'A' : 'B'}`, name: e.name,
-      meta: e.perSide ? 'Switch sides halfway' : '', right: swapControl(ctx, n, `h${k}`, e.name, mode),
+      meta: e.perSide ? 'Switch sides halfway' : '', right: swapControl(ctx, n, `h${k}`, e.name, mode), ref: ref(`ex:${id}`), demo: clip(e),
     });
   }).join('');
-  const mob = p.mobility.map((m) => moveRow(++i, {
-    name: m.name, meta: m.perSide ? 'Switch sides halfway' : '', right: secs(m.seconds),
+  const mob = p.mobility.map((m, k) => moveRow(++i, {
+    name: m.name, meta: m.perSide ? 'Switch sides halfway' : '', right: secs(m.seconds), ref: ref(`mobility:${k}`), demo: clip(m),
   })).join('');
   const hiitRounds = p.hiitSlots / dp.hiit.length;
-  return `<div class="sheet">
-    <section class="block">${head('Warm-up', sec.warmup, 'No rest')}<ol class="moves">${warm}</ol></section>
-    <section class="block">${head('Strength', sec.strength, `${p.rounds} rounds · ${dp.work}/${dp.rest}`)}<ol class="moves" start="${p.warmup.length + 1}">${strength}</ol></section>
-    <section class="block">${head(dp.light ? 'Gentle cardio' : 'HIIT', sec.hiit, `A/B ×${hiitRounds} · ${dp.work}/${dp.rest}`)}<ol class="moves">${hiit}</ol></section>
-    <section class="block">${head('Mobility', sec.mobility, 'Slow and deep')}<ol class="moves">${mob}</ol></section>
-    ${mode === 'swap' ? `<p class="sheet-foot">${swapsLocked(ctx.state, n) ? 'Swaps are locked: this workout is already under way.' : 'One swap per slot per day. Each swap gives a fixed replacement.'}</p>` : ''}
+  const times = hiitRounds === 1 ? 'once' : hiitRounds === 2 ? 'twice' : `${hiitRounds} times`;
+  const hiitParts = dp.hiit.length > 1 ? [`A then B, ${times}`] : [`${times}`];
+  return `<div class="runsheet">
+    <section class="block">${head('Warm-up', sec.warmup, ['No rest'])}<ol class="moves">${warm}</ol></section>
+    <section class="block">${head('Strength', sec.strength, [`${p.rounds} rounds`, pace])}<ol class="moves" start="${p.warmup.length + 1}">${strength}</ol></section>
+    <section class="block">${head(dp.light ? 'Gentle cardio' : 'HIIT', sec.hiit, [...hiitParts, pace])}<ol class="moves">${hiit}</ol></section>
+    <section class="block">${head('Mobility', sec.mobility, ['Slow and deep'])}<ol class="moves">${mob}</ol></section>
+    ${mode === 'swap' ? `<p class="runsheet-foot">${swapsLocked(ctx.state, n) ? 'Swaps are locked: this workout is already under way.' : 'One swap per slot per day. Each swap gives a fixed replacement.'}</p>` : ''}
   </div>`;
 }
 
@@ -246,7 +290,17 @@ function startButton(ctx, n, label = 'Start workout') {
     <span>${resume ? 'Resume workout' : esc(label)}</span><span class="btn-start-time" aria-hidden="true">${workoutClock(ctx, n)}</span></button>${confirm}`;
 }
 
-function resultFacts(ctx, n) {
+// One status line for a finished day: how it was done, when, and how many swaps.
+function resultLine(ctx, n) {
+  const r = ctx.state.days[n];
+  if (!r) return '';
+  const swapped = Object.keys(r.swaps || {}).length;
+  const when = finishedAt(r.completedAt);
+  return status([r.late ? 'Made up late' : 'On time', when ? `Finished ${when}` : '', swapped ? plural(swapped, 'swap') : 'No swaps'].filter(Boolean).join(' · '), 'ok');
+}
+
+// brief: only what the one-line result does not carry (notes and test results).
+function resultFacts(ctx, n, { brief = false } = {}) {
   const r = ctx.state.days[n];
   if (!r) return '';
   const swapped = Object.keys(r.swaps || {}).length;
@@ -254,24 +308,23 @@ function resultFacts(ctx, n) {
   const bench = ctx.state.benchmarks[n];
   const benchRows = bench ? ctx.program.benchmarks.filter((b) => typeof bench[b.id] === 'number')
     .map((b) => `<div><dt>${esc(b.name)}</dt><dd>${bench[b.id]} ${esc(b.unit)}</dd></div>`).join('') : '';
+  if (brief && !r.notes && !benchRows) return '';
   return `<dl class="facts">
-    <div><dt>Status</dt><dd>${r.late ? 'Made up late' : 'On time'}</dd></div>
+    ${brief ? '' : `<div><dt>Status</dt><dd>${r.late ? 'Made up late' : 'On time'}</dd></div>
     ${when ? `<div><dt>Finished</dt><dd>${when}</dd></div>` : ''}
-    <div><dt>Swaps</dt><dd>${swapped ? plural(swapped, 'swap') : 'None'}</dd></div>
+    <div><dt>Swaps</dt><dd>${swapped ? plural(swapped, 'swap') : 'None'}</dd></div>`}
     ${r.notes ? `<div class="facts-wide"><dt>Notes</dt><dd>${esc(r.notes)}</dd></div>` : ''}
     ${benchRows}
   </dl>`;
 }
 
-// Quiet reminder on Today and Progress once there is progress worth keeping (store.backupDue).
-function backupCard(ctx) {
+// Quiet reminder on Today and Progress once there is progress worth keeping (store.backupDue): the reason, then two actions.
+function backupNote(ctx) {
   if (!backupDue(ctx.state, ctx.now)) return '';
   const n = Object.keys(ctx.state.days).length;
-  return `<aside class="backup-card" aria-labelledby="backup-card-h">
-    <h2 class="backup-card-title" id="backup-card-h">Back up your progress</h2>
-    <p>${plural(n, 'workout')} live only in this browser. Export a backup file so a cleared browser cannot take them.</p>
-    <div class="controls"><button type="button" class="btn" data-act="export">Export backup</button>
-    <button type="button" class="btn outline" data-act="backup-snooze">Not now</button></div></aside>`;
+  return `<div class="card card-note card-note-row backup-note" role="note"><p>${plural(n, 'workout')} ${n === 1 ? 'lives' : 'live'} only in this browser.</p>
+    <span class="note-actions"><button type="button" class="note-link" data-act="export">Export</button>
+    <button type="button" class="note-link" data-act="backup-snooze">Not now</button></span></div>`;
 }
 
 // ---------- crew (Today, signed in; ui.crew = { rows, nudgedToday, nudges } | null while loading) ----------
@@ -424,21 +477,19 @@ function todayOpen(ctx, n) {
   else if (cur >= 3) line = ctx.coach('streak');
   else line = ctx.coach('idle');
   const notice = yesterdayMissed
-    ? `<div class="notice"><p><b>Day ${n - 1} is missed.</b> It still counts if you make it up.</p>
-       <a class="btn outline" href="#day/${n - 1}">Make it up</a></div>` : '';
+    ? `<div class="card card-note card-note-row missed-note"><p><b>Day ${n - 1} is missed.</b> It counts if you <a class="note-link" href="#day/${n - 1}">make it up</a>.</p></div>` : '';
   return page(`<h1 class="sr-only">Today: Day ${n}</h1>
     <div class="split">
       <div class="split-aside stack">
         <p class="kicker">${esc(longDate(dateOf(ctx, n)))} · Today</p>
         ${ticket(ctx, n, { title: 'h2' })}
         ${startButton(ctx, n)}
+        ${metaLine(ctx)}
         ${notice}
-        ${coachLine(line)}${nudgeLines(ctx)}
-        ${statline(ctx)}
+        ${coachLine(line, 'coach-compact')}${nudgeLines(ctx)}
         ${crewCard(ctx)}
-        ${backupCard(ctx)}
       </div>
-      <div><h2 class="section-title">Run sheet</h2>${runSheet(ctx, n, 'swap')}</div>
+      <div><h2 class="section-title">Run sheet</h2>${runSheet(ctx, n, 'swap')}${backupNote(ctx)}</div>
     </div>`, 'today');
 }
 
@@ -456,23 +507,21 @@ function todayDone(ctx, n, st) {
       <div class="split-aside stack">
         <p class="kicker">${esc(longDate(dateOf(ctx, n)))} · Door ${n} open</p>
         ${ticket(ctx, n, { stamp: st, title: 'h2' })}
-        ${coachLine(line)}${nudgeLines(ctx)}
         <div class="controls"><a class="btn" href="#done/${n}">See result</a><a class="btn outline" href="#story/${n}">Story card</a></div>
-        ${resultFacts(ctx, n)}
-        ${statline(ctx)}
+        <div class="metalines">${resultLine(ctx, n)}${metaLine(ctx)}</div>
+        ${resultFacts(ctx, n, { brief: true })}
+        ${coachLine(line, 'coach-compact')}${nudgeLines(ctx)}
         ${crewCard(ctx)}
-        ${backupCard(ctx)}
       </div>
-      <div class="stack">${next}<h2 class="section-title">What you did</h2>${runSheet(ctx, n, 'record')}</div>
+      <div class="stack">${next}<h2 class="section-title">What you did</h2>${runSheet(ctx, n, 'record')}${backupNote(ctx)}</div>
     </div>`, 'today');
 }
 
-// After the last day: the finale line only if every day was done, else the plain done line
-// for the last finished day (none if nothing was done).
+// After the last day: the finale line only if every day was done; with doors still shut, the
+// honest overShort line (not a "done" line, which would praise a day that was not finished).
 function endLine(ctx, salt) {
   if (allDone(ctx)) return ctx.coach('finale', { day: total(ctx) }, salt);
-  const done = completedDays(ctx.program, ctx.state);
-  return done.length ? ctx.coach('done', { day: done[done.length - 1], streak: 0 }, salt) : '';
+  return ctx.coach('overShort', { day: total(ctx), streak: 0 }, salt);
 }
 
 function over(ctx) {
@@ -481,24 +530,25 @@ function over(ctx) {
   const earned = ranks(ctx.program, ctx.state).filter((r) => r.earned).length;
   const shut = total(ctx) - t.workouts;
   const crew = nudgeLines(ctx) + crewCard(ctx);
+  const every = allDone(ctx);
   return `<div class="wrap hero over">
     <div class="heroCopy">
-      <p class="kicker">${esc(ctx.program.title)} · ${esc(ctx.program.subtitle)} · Complete</p>
-      <h1>Challenge complete.</h1>
+      <p class="kicker">${shortDate(startOf(ctx))} – ${shortDate(dateOf(ctx, total(ctx)))} · ${every ? 'Complete' : 'Over'}</p>
+      <h1>${every ? 'Challenge complete.' : "Time's up."}</h1>
       <p>${t.workouts === total(ctx) ? `All ${total(ctx)} workouts done.` : `${plural(t.workouts, 'door')} opened. ${plural(shut, 'door')} stayed shut.`}</p>
       <div class="controls"><a class="btn" href="#progress">Full progress</a><a class="btn outline" href="#calendar">Calendar</a></div>
     </div>
-    <img class="sticker" src="assets/ornament.jpg" width="302" height="296" alt="Kettlebell ornament">
+    <img class="sticker" src="assets/ornament.svg" width="200" height="240" alt="">
   </div>
-  <section class="dark band"><div class="wrap stack">
+  <section class="wrap stack over-stats">
     ${coachLine(endLine(ctx, 'over'))}
-    <dl class="bigstats">
+    <dl class="bigstats recap-stats">
       <div><dt>Workouts</dt><dd>${t.workouts}<small>/${total(ctx)}</small></dd></div>
       <div><dt>Trained</dt><dd>${Math.floor(t.minutes / 60)}<small>h</small> ${pad2(t.minutes % 60)}<small>m</small></dd></div>
       <div><dt>Best streak</dt><dd>${s.best}</dd></div>
       <div><dt>Ranks</dt><dd>${earned}<small>/${ctx.program.phases.length}</small></dd></div>
     </dl>
-  </div></section>${crew ? page(`<div class="narrow stack">${crew}</div>`) : ''}`;
+  </section>${crew ? page(`<div class="narrow stack">${crew}</div>`) : ''}`;
 }
 
 // ---------- calendar ----------
@@ -511,7 +561,7 @@ function doorTile(ctx, n) {
   const tag = dp.light ? 'Light' : isTest(ctx, n) ? 'Test' : '';
   const aria = `Day ${n}, ${dayDate(iso)}: ${STATUS_LABEL[st].toLowerCase()}${dp.light ? ', light day' : ''}${isTest(ctx, n) ? ', test day' : ''}`;
   return `<li><a class="door-tile is-${st}" href="#day/${n}" aria-label="${esc(aria)}"${st === 'today' ? ' aria-current="date"' : ''}>
-    <b>${pad2(n)}</b><span class="door-info">${tag ? `<i class="door-tag">${tag}</i>` : ''}<small>${esc(label)}</small></span></a></li>`;
+    <b>${pad2(n)}</b><span class="door-info">${tag ? chip(tag, 'solid') : ''}<small>${esc(label)}</small></span></a></li>`;
 }
 
 export function calendar(ctx) {
@@ -530,7 +580,7 @@ export function calendar(ctx) {
     if (!days.length) return '';
     return `<section class="phase" aria-labelledby="ph-${i}">
       <header class="phase-head"><span class="phase-no">${pad2(i + 1)}</span><h2 id="ph-${i}">${esc(ph.name)}</h2>
-      <span class="phase-int">${ph.work}/${ph.rest}<span class="sr-only"> seconds work and rest</span></span></header>
+      <span class="phase-int">${intervals(ph.work, ph.rest)}</span></header>
       <ol class="doorgrid">${days.map((d) => doorTile(ctx, d)).join('')}</ol></section>`;
   }).join('');
   const legend = [['done', 'Done'], ['late', 'Late'], ['missed', 'Missed'], ['today', 'Today'], ['locked', 'Locked']]
@@ -556,7 +606,7 @@ export function day(ctx) {
   const iso = dateOf(ctx, n);
   const dp = ctx.plan[n - 1];
   const back = '<a class="link back" href="#calendar"><span aria-hidden="true">←</span> Calendar</a>';
-  const head = `${back}<p class="kicker">${esc(longDate(iso))} · <span class="status status-${st}">${STATUS_LABEL[st]}</span></p>`;
+  const head = `${back}<p class="kicker">${esc(longDate(iso))} · <span class="daystate status-${st}">${STATUS_LABEL[st]}</span></p>`;
   if (st === 'locked') {
     const phase = ctx.program.phases[dp.phaseIndex];
     const pre = n === 1 && ctx.dayN < 1 ? '<a class="btn outline" href="#today">See the Day 1 preview</a>' : '';
@@ -596,6 +646,19 @@ export function day(ctx) {
 
 // ---------- progress ----------
 
+// Badge tiles: earned ones first, locked ones tucked inside a closed <details> ("N locked").
+// Nothing earned: no tile outside the details. Everything earned: no details at all.
+// Each tile leads with its drawn icon (js/icons.js); `mark` stays in the data for the story card.
+export function badgeBlock(bd) {
+  const tile = (b) => `<li class="badge${b.earned ? ' is-earned' : ''}">
+      ${icon(BADGE_ICON[b.id], 32)}
+      <h3>${esc(b.name)}</h3><p>${esc(b.desc)}</p><span class="badge-state">${b.earned ? 'Earned' : 'Locked'}</span></li>`;
+  const earned = bd.filter((b) => b.earned);
+  const locked = bd.filter((b) => !b.earned);
+  return (earned.length ? `<ul class="badges">${earned.map(tile).join('')}</ul>` : '')
+    + (locked.length ? `<details class="badges-locked"><summary>${locked.length} locked</summary><ul class="badges">${locked.map(tile).join('')}</ul></details>` : '');
+}
+
 export function progress(ctx) {
   const p = ctx.program;
   const st = ctx.state;
@@ -625,17 +688,25 @@ export function progress(ctx) {
   const streakBox = `<section class="streakbox" aria-labelledby="streak-h">
     <h2 class="sr-only" id="streak-h">Streak</h2>
     <div><p class="kicker">Streak</p><p class="bignum">${s.current}</p><p>${s.current === 1 ? 'day' : 'days'} on time, in a row</p></div>
-    <div><p class="kicker">Best</p><p class="bignum">${s.best}</p><p>${plural(t.workouts, 'workout')} done${lateCount ? `, ${lateCount} late` : ''}</p></div>
+    <div><p class="kicker">Best streak</p><p class="bignum">${s.best}</p><p>${plural(t.workouts, 'workout')} done${lateCount ? `, ${lateCount} late` : ''}</p></div>
   </section>`;
 
-  const ladder = rk.map((r) => `<li class="rung${r.earned ? ' is-earned' : ''}">
-      <span class="rung-no">${pad2(r.index + 1)}</span><h3>${esc(r.name)}</h3>
-      <span class="pips" aria-hidden="true">${Array.from({ length: r.of }, (_, k) => `<i${k < r.count ? ' class="on"' : ''}></i>`).join('')}</span>
-      <span class="rung-state">${r.earned ? 'Earned' : `${r.count} of ${r.of}`}</span></li>`).join('');
-
-  const badgeList = bd.map((b) => `<li class="badge${b.earned ? ' is-earned' : ''}">
-      <span class="badge-mark" aria-hidden="true">${esc(b.mark)}</span>
-      <h3>${esc(b.name)}</h3><p>${esc(b.desc)}</p><span class="badge-state">${b.earned ? 'Earned' : 'Locked'}</span></li>`).join('');
+  // One list row per rank: number, name, phase days; count/of at the end; a hairline bar under it.
+  // The first rank not earned yet is the current rung. Rungs after it with nothing done yet skip
+  // the empty bar (their count/of still shows), so a fresh ladder is not six identical rows.
+  let first = 1;
+  const cur = rk.findIndex((r) => !r.earned);
+  const ladder = rk.map((r, i) => {
+    const days = r.of === 1 ? `Day ${first}` : `Days ${first}–${first + r.of - 1}`;
+    first += r.of;
+    const bar = cur !== -1 && i > cur && r.count === 0
+      ? '' : `<span class="rung-bar" aria-hidden="true"><i style="width:${Math.round((r.count / r.of) * 100)}%"></i></span>`;
+    return lrow({
+      leadHtml: `<b class="rung-no">${pad2(r.index + 1)}</b>`, title: r.name, meta: r.earned ? `Earned · ${days}` : days,
+      endHtml: `<span class="rung-count">${r.count}/${r.of}</span>`, cls: `rung${r.earned ? ' is-earned' : ''}${i === cur ? ' is-current' : ''}`,
+      noteHtml: bar,
+    });
+  }).join('');
 
   const fmt = (v, u) => (v === null ? '<span class="muted">—</span>' : `${v} <small>${esc(u)}</small>`);
   const anyBench = bm.some((b) => b.first !== null);
@@ -648,7 +719,7 @@ export function progress(ctx) {
       <tbody>${bm.map((b) => `<tr><th scope="row">${esc(b.name)}</th><td>${fmt(b.first, b.unit)}</td><td>${fmt(b.latest, b.unit)}</td>
         <td>${b.delta === null ? '<span class="muted">—</span>' : `<span class="delta ${b.delta > 0 ? 'up' : b.delta < 0 ? 'down' : ''}">${b.delta > 0 ? '+' : ''}${b.delta}</span> ${b.delta > 0 ? 'better' : b.delta < 0 ? 'worse' : 'same'}`}</td></tr>`).join('')}</tbody></table>
       <p class="fine">Tests run on ${benchDays}. Enter results after the workout.</p>`
-    : `<div class="empty"><p class="empty-title">No tests logged yet.</p>
+    : `<div class="card card-note empty"><p class="empty-title">No tests logged yet.</p>
       <p>Benchmarks run on ${benchDays}: ${esc(benchNames)}.</p>
       ${coachLine(ctx.coach('start', {}, 'bench'), 'coach-compact')}</div>`;
 
@@ -657,24 +728,27 @@ export function progress(ctx) {
     ? `<ol class="history">${hist.map((n) => {
       const r = st.days[n];
       const sw = Object.keys(r.swaps || {}).length;
-      return `<li><a href="#day/${n}"><b class="history-day">${pad2(n)}</b>
-        <span class="history-date">${esc(dayDate(dateOf(ctx, n)))}</span>
-        <span class="status status-${r.late ? 'late' : 'done'}">${r.late ? 'Late' : 'On time'}</span>
-        <span class="history-swaps">${sw ? plural(sw, 'swap') : 'No swaps'}</span></a>
-        ${r.notes ? `<p class="history-note">${esc(r.notes)}</p>` : ''}</li>`;
+      return lrow({
+        leadHtml: `<b class="history-day">${pad2(n)}</b>`, title: dayDate(dateOf(ctx, n)), href: `#day/${n}`,
+        meta: sw ? plural(sw, 'swap') : 'No swaps', endHtml: chip(r.late ? 'Late' : 'On time', 'line'),
+        cls: `is-${r.late ? 'late' : 'done'}`, noteHtml: r.notes ? `<p class="history-note">${esc(r.notes)}</p>` : '',
+      });
     }).join('')}</ol>`
-    : `<div class="empty"><p class="empty-title">Nothing here yet.</p><p>Every finished workout lands in this list.</p>
-      ${coachLine(ctx.coach('idle', {}, 'history'), 'coach-compact')}
-      <a class="btn" href="#today">Open today</a></div>`;
+    : '<div class="card card-note empty"><p class="empty-title">Nothing here yet.</p><p>Every finished workout lands in this list.</p></div>';
 
+  // The head names the rank once one is earned; before that the ladder says it all.
+  const rankNow = rankEarned(ctx);
+  const nBadges = bd.filter((b) => b.earned).length;
   return page(`<div class="pagehead"><div><p class="kicker">The tally</p><h1>Progress.</h1></div>
-      <p class="pagehead-meta">Rank: <b>${esc(rankTitle(ctx))}</b></p></div>
-    ${backupCard(ctx)}
+      ${rankNow ? `<p class="pagehead-meta">Rank: <b>${esc(rankNow)}</b></p>` : ''}</div>
+    ${backupNote(ctx)}
     <div class="progress-top">${hours}${streakBox}</div>
-    <section class="section" aria-labelledby="ranks-h"><h2 class="section-title" id="ranks-h">Rank ladder</h2>
-      <p class="muted">One rank per phase. Open every door in it, on time or late.</p><ol class="ladder">${ladder}</ol></section>
-    <section class="section" aria-labelledby="badges-h"><h2 class="section-title" id="badges-h">Badges <span class="count-pill">${bd.filter((b) => b.earned).length}/${bd.length}</span></h2>
-      <ul class="badges">${badgeList}</ul></section>
+    <div class="split even progress-mid${nBadges ? '' : ' is-stacked'}">
+      <section class="section" aria-labelledby="ranks-h"><h2 class="section-title" id="ranks-h">Rank ladder</h2>
+        <p class="muted">One rank per phase. Open every door in it, on time or late.</p><ol class="ladder">${ladder}</ol></section>
+      <section class="section" aria-labelledby="badges-h"><h2 class="section-title" id="badges-h">Badges${nBadges ? ` ${chip(`${nBadges}/${bd.length}`, 'solid')}` : ''}</h2>
+        ${badgeBlock(bd)}</section>
+    </div>
     <div class="split even">
       ${hasBench ? `<section class="section" aria-labelledby="bench-h"><h2 class="section-title" id="bench-h">Benchmarks</h2>${bench}</section>` : ''}
       <section class="section" aria-labelledby="hist-h"><h2 class="section-title" id="hist-h">History</h2>${history}</section>
@@ -812,8 +886,7 @@ export function settings(ctx) {
   const toggle = (name, label, hint) => `<label class="toggle">
       <input type="checkbox" role="switch" name="${name}"${st.settings[name] ? ' checked' : ''}>
       <span class="toggle-track" aria-hidden="true"></span>
-      <span class="toggle-label">${label}<small>${hint}</small></span>
-      <span class="toggle-state" aria-hidden="true">${st.settings[name] ? 'On' : 'Off'}</span></label>`;
+      <span class="toggle-label">${label}<small>${hint}</small></span></label>`;
   const start = startOf(ctx);
   const min = dateMin(p);
   const max = dateMax(p);

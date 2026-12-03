@@ -5,9 +5,12 @@
 
 import { buildTimeline } from './plan.js';
 import { streak, ranks, totals, badges } from './progress.js';
+import { demoBand } from './views-demo.js';
+import { chip } from './views-ui.js';
+import { icon, BADGE_ICON } from './icons.js';
 import {
   esc, pad2, clock, plural, total, inRange, clampDay, dateOf, dayPlanFor, isTest,
-  rankTitle, page, coachLine, shortDate, allDone, signInForms,
+  rankEarned, rankLabel, page, coachLine, shortDate, allDone, signInForms,
 } from './views.js';
 
 // ---------- shared model (also used by app.js for in-place updates) ----------
@@ -62,8 +65,10 @@ function segLabel(timeline, seg, light) {
   if (seg.rounds > 1) parts.push(`Round ${seg.round} of ${seg.rounds}`);
   const slots = slotsIn(timeline, seg.block);
   if (slots > 1) parts.push(`${seg.slot + 1}/${slots}`);
-  return parts.join(' · ');
+  return parts.join(SEP);
 }
+// The player's label parts: the space before each dot never breaks, so a wrapped line never starts with one.
+const SEP = '\u00a0· ';
 
 // Badges and ranks earned but not yet in state.badgesSeen. Rank ids are 'rank-<phase index>'.
 export function freshAwards(program, state, now) {
@@ -93,6 +98,11 @@ function notFinished(ctx, n, what) {
 
 // ---------- player ----------
 
+// Where app.js writes a message while the player shows (a Skip quip, a save warning): in the coach line's
+// place when that shows and the message fits it, else in the next-up row, or on short screens over the cue. Empty in the markup; app.js keeps the node across
+// patches (data-keep), so a message neither flickers nor is announced twice.
+const quipSlot = (where) => `<p class="pl-quip" role="status" data-keep="quip-${where}"></p>`;
+
 export function player(ctx) {
   const s = ctx.state.session;
   if (!s || !inRange(ctx, s.day)) {
@@ -118,8 +128,9 @@ export function player(ctx) {
   const bar = pm.blocks.map((b) => `<span class="pbar-block${b.id === seg.block ? ' is-current' : ''}" style="flex-grow:${b.seconds}">`
     + `<i class="pbar-fill" data-fill="${b.id}" style="width:${(b.fill * 100).toFixed(2)}%"></i></span>`).join('');
   const who = s.practice ? `${ctx.program.title} · Practice run · Day ${s.day} · not recorded`
-    : `${ctx.program.title} · Day ${s.day} of ${total(ctx)}${late ? ' · make-up' : ''}`;
-  const quitBtn = ui.confirmQuit ? '' : '<button type="button" class="pl-quit" data-act="pl-quit">Quit<span class="sr-only"> workout</span></button>';
+    : `${ctx.program.title} · Day\u00a0${s.day}\u00a0of\u00a0${total(ctx)}${late ? ' · make-up' : ''}`;
+  // Quit keeps its place while the confirm is open (css hides it), so the header never moves.
+  const quitBtn = '<button type="button" class="pl-quit" data-act="pl-quit">Quit<span class="sr-only"> workout</span></button>';
   const top = `<div class="pl-whorow"><p class="pl-who">${esc(who)}</p>${quitBtn}</div>
     <div class="pbar" data-pbar role="progressbar" aria-label="Whole workout" aria-valuemin="0" aria-valuemax="${pm.total}"
       aria-valuenow="${Math.round(pm.total - pm.left)}" aria-valuetext="${esc(blockName(seg.block, dp.light))}, ${mmss(pm.left)} left">${bar}</div>
@@ -127,9 +138,12 @@ export function player(ctx) {
 
   // Live region: what is happening now. Changes only on segment, pause and side switch.
   const target = isRest && next ? next : seg;
-  let kicker = isRest ? (next ? `Rest · then ${segLabel(tl, next, dp.light)}` : 'Rest') : segLabel(tl, seg, dp.light);
-  if (status === 'paused') kicker = `Paused · ${kicker}`;
-  else if (status === 'ready') kicker = `${resumed ? 'Ready to resume' : 'Ready'} · ${kicker}`;
+  // At rest the headline is the move coming up (its clip loops under it); "Rest" is the label.
+  let kicker = isRest ? 'Rest' : segLabel(tl, seg, dp.light);
+  // Paused: the stamp on the timer says it, so the label only tells screen readers (no PAUSED twice).
+  if (status === 'paused') kicker = `<span class="sr-only">Paused${SEP}</span>${esc(kicker)}`;
+  else if (status === 'ready') kicker = esc(`${resumed ? 'Ready to resume' : 'Ready'}${SEP}${kicker}`);
+  else kicker = esc(kicker);
   let side = '';
   if (!isRest && seg.perSide) {
     const second = remaining <= seg.seconds / 2;
@@ -137,16 +151,20 @@ export function player(ctx) {
       ? `<p class="pl-side is-second${ui.flash ? ' is-flash' : ''}">Switch sides<span class="pl-side-sub"> · side 2 of 2</span></p>`
       : `<p class="pl-side">Side 1 of 2<span class="pl-side-sub"> · switch at ${clock(Math.floor(seg.seconds / 2))}</span></p>`;
   }
-  const live = isRest
-    ? `<p class="pl-label">${esc(kicker)}</p><h1 class="pl-name">Rest</h1>
-       ${next ? `<p class="pl-upnext"><span class="pl-upnext-k">Next</span> <span class="pl-upnext-name">${esc(next.name)}</span></p>` : ''}`
-    : `<p class="pl-label">${esc(kicker)}</p><h1 class="pl-name">${esc(seg.name)}</h1>${side}`;
+  const upNextAt = isRest && next ? `<p class="pl-upnext">${chip('Next', 'line')} <span class="pl-upnext-at">${esc(segLabel(tl, next, dp.light))}</span></p>` : '';
+  const live = `<p class="pl-label">${kicker}</p>${upNextAt}<h1 class="pl-name">${esc(isRest ? (next ? next.name : 'Rest') : seg.name)}</h1>${side}`;
   const paused = status === 'paused' ? '<p class="pl-paused" aria-hidden="true">Paused</p>' : '';
 
   const wakeNote = ui.wakeNote && status !== 'running'
     ? '<p class="pl-note">Your screen may dim. Set Auto-Lock to Never while you train.</p>' : '';
-  const cue = wakeNote || (target.cue ? `<p class="pl-cue">${esc(target.cue)}</p>` : '');
+  // The note sits over the cue (css) rather than in its place, so pausing never resizes the clip.
+  // With a clip, its How to text twin ends the cue (shown only when the clip has no room, css).
+  const band = ctx.demos ? demoBand(ctx.demos, isRest ? next : seg, { status }) : null;
+  const howtoText = band && band.has ? band.howto : '';
+  const cue = `${wakeNote}${target.cue || howtoText ? `<p class="pl-cue">${esc(target.cue)}${howtoText ? ` ${howtoText}` : ''}</p>` : ''}`;
+  // Work: "Next up" and what follows. Rest: the move after the one coming up, as "Then ...".
   let upNext = '';
+  let upKey = 'Next up';
   if (!isRest) {
     if (!next) upNext = 'Last one. Then you are done.';
     else if (next.kind === 'rest') {
@@ -154,12 +172,16 @@ export function player(ctx) {
       upNext = `Rest ${clock(next.seconds)}${after ? `, then ${after.name}` : ''}`;
     } else upNext = next.name;
   } else if (tl[index + 2]) {
-    upNext = `After that: ${tl[index + 2].kind === 'rest' ? `rest ${clock(tl[index + 2].seconds)}` : tl[index + 2].name}`;
+    const after = tl[index + 2];
+    upKey = 'Then';
+    upNext = after.kind === 'rest' ? `Rest ${clock(after.seconds)}` : after.name;
   }
-  const nextHtml = upNext ? `<p class="pl-next"><span class="pl-next-k">Next up</span> ${esc(upNext)}</p>` : '';
+  const nextHtml = upNext ? `<p class="pl-next">${chip(upKey, 'line')} ${esc(upNext)}</p>` : '';
 
   let line;
-  if (status === 'paused') line = ctx.coach('pause', vars, `pause-${index}`);
+  if (ui.short) line = ctx.coach('skip', vars, 'short');
+  else if (ui.confirmQuit) line = ctx.coach('quit', vars, `quit-${index}`); // the coach has a word about quitting
+  else if (status === 'paused') line = ctx.coach('pause', vars, `pause-${index}`);
   else if (status === 'ready') {
     if (late) line = ctx.coach('makeup', vars, 'player');
     else if (dp.light && !resumed) line = ctx.coach('lightDay', vars, 'player');
@@ -173,25 +195,42 @@ export function player(ctx) {
       <span class="pl-btn-t"><span class="pl-chev" aria-hidden="true">&lsaquo; </span>Back<span class="sr-only"> to the previous move</span></span></button>
     <button type="button" class="pl-btn pl-main" data-act="pl-toggle"><span class="pl-btn-t" style="--len:${mainLabel.length}">${mainLabel}<span class="sr-only"> workout</span></span></button>
     <button type="button" class="pl-btn pl-side-btn" data-act="pl-skip"><span class="pl-btn-t">Skip<span class="sr-only"> to the next move</span><span class="pl-chev" aria-hidden="true"> &rsaquo;</span></span></button>`;
-  const quit = ui.confirmQuit
-    ? `<div class="pl-confirm" role="alert">${coachLine(ctx.coach('quit', vars, `quit-${index}`), 'coach-compact')}
-        <p>${s.practice ? 'Quitting ends this practice run.' : `Your spot is saved. ${s.day === ctx.dayN ? 'Today' : `Day ${s.day}`} will offer to resume.`}</p>
-        <div class="controls"><button type="button" class="btn lime" data-act="pl-keep">Keep going</button>
-        <button type="button" class="btn outline" data-act="pl-quit-confirm">Quit</button></div></div>`
+  // The quit confirm replaces the controls (css lays it over them and hides Back / Pause / Skip): Keep going
+  // where Back and Pause were, Quit where Skip was, the question and the saved-spot line above. While it is
+  // closed the same text sits there hidden (aria-hidden, no buttons), so app.js (reserveBelow) can keep its
+  // room under the timer in every state and opening it moves nothing.
+  const quitQ = s.practice ? 'Quit this practice run?' : 'Quit this workout?';
+  const quitNote = s.practice ? 'Quitting ends this practice run.' : `Your spot is saved. ${s.day === ctx.dayN ? 'Today' : `Day ${s.day}`} will offer to resume.`;
+  const quitText = (tag) => `<div class="pl-confirm-text"><${tag} class="pl-confirm-q">${quitQ}</${tag}><p class="pl-confirm-note">${quitNote}</p></div>`;
+  // Skipped to the end: the same panel says the day was not logged, with Go again / Later.
+  const short = ui.short && !s.practice
+    ? `<div class="pl-confirm" role="alert"><div class="pl-confirm-text"><h2 class="pl-confirm-q">That didn't count.</h2>
+        <p class="pl-confirm-note">You worked ${clock(Math.floor(ui.short.worked))} of the ${clock(Math.ceil(ui.short.need))} needed. Not logged.</p></div><div class="pl-confirm-btns">
+        <button type="button" class="pl-btn pl-main" data-act="pl-again"><span class="pl-btn-t" style="--len:8">Go again</span></button>
+        <button type="button" class="pl-btn pl-side-btn" data-act="pl-leave"><span class="pl-btn-t" style="--len:4.5">Later<span class="sr-only">: Day ${s.day} stays open</span></span></button></div></div>`
     : '';
+  const quit = short || (ui.confirmQuit
+    ? `<div class="pl-confirm" role="alert">${quitText('h2')}<div class="pl-confirm-btns">
+        <button type="button" class="pl-btn pl-main" data-act="pl-keep"><span class="pl-btn-t" style="--len:10">Keep going</span></button>
+        <button type="button" class="pl-btn pl-side-btn" data-act="pl-quit-confirm"><span class="pl-btn-t">Quit<span class="sr-only"> ${s.practice ? 'the practice run' : 'the workout'}</span></span></button></div></div>`
+    : `<div class="pl-confirm is-sizer" aria-hidden="true">${quitText('p')}</div>`);
 
   // One screen, no scrolling: the controls sit at the bottom, the clock takes what is left, and
   // short screens drop the cue and coach line first (css). .pl-flash is the full-player flash on
   // a segment change; app.js toggles it, so it is not a [data-part].
-  const cls = ['player', isRest ? 'is-rest' : 'is-work', `is-${status}`, ui.confirmQuit ? 'is-confirm' : ''].filter(Boolean).join(' ');
+  // Exercise demos (only when ctx.demos is set): the current move's clip at work, the next
+  // move's at rest. data-key lets app.js keep the same <video> while the clip stays the same.
+  const demoPart = band ? `<div class="pl-demo" data-part="demo" data-key="${band.key}">${band.html}</div>
+    ` : '';
+  const cls = ['player', isRest ? 'is-rest' : 'is-work', `is-${status}`, ui.confirmQuit || short ? 'is-confirm' : '', band && band.has ? 'has-demo' : ''].filter(Boolean).join(' ');
   return `<section class="wrap page playerpage"><div class="${cls}" data-player>
     <i class="pl-flash" aria-hidden="true"></i>
     <div class="pl-top" data-part="top">${top}</div>
     <div class="pl-live" data-part="live" aria-live="polite">${live}</div>
-    <div class="pl-cuebox" data-part="cue">${cue}</div>
+    ${demoPart}<div class="pl-cuebox" data-part="cue">${cue}${quipSlot('cue')}</div>
     <div class="pl-clock" data-part="clock">${paused}<p class="timer" role="timer" data-timer>${mmss(remaining)}</p></div>
-    <div class="pl-nextbox" data-part="next">${nextHtml}</div>
-    <div class="pl-coach" data-part="coach">${coachLine(line, 'coach-compact')}</div>
+    <div class="pl-nextbox" data-part="next">${nextHtml}${quipSlot('next')}</div>
+    <div class="pl-coach" data-part="coach">${coachLine(line, 'coach-compact')}${quipSlot('coach')}</div>
     <div class="pl-quitbox" data-part="quit">${quit}</div>
     <div class="pl-controls" data-part="controls">${controls}</div>
   </div></section>`;
@@ -205,12 +244,19 @@ const SLOT_LABEL = (ctx, key, light) => {
   return light ? `Gentle cardio ${i === 0 ? 'A' : 'B'}` : `Interval ${i === 0 ? 'A' : 'B'}`;
 };
 
+// One award leads the screen (the highest new rank if any, else the first); the others wait in a closed "N more".
 function awardsBlock(list) {
   if (!list.length) return '';
-  const items = list.map((a) => `<li class="award award-${a.kind}">
-      <span class="badge-mark" aria-hidden="true">${esc(a.mark)}</span>
-      <div><p class="award-kind">${a.kind === 'rank' ? 'New rank' : 'New badge'}</p><h3>${esc(a.name)}</h3><p>${esc(a.desc)}</p></div></li>`).join('');
-  return `<section class="awards" aria-labelledby="awards-h"><h2 class="section-title" id="awards-h">Just earned</h2><ul class="awardlist">${items}</ul></section>`;
+  // The lead award is a card with a 48px icon. The rest are light rows (24px icon, name, one line), their
+  // kind kept for screen readers. Ranks have no badge id: they get the chevrons.
+  const item = (a, lead) => `<li class="award award-${a.kind}">
+      ${icon(a.kind === 'rank' ? 'rank' : BADGE_ICON[a.id], lead ? 48 : 24)}
+      <div><p class="award-kind${lead ? '' : ' sr-only'}">${a.kind === 'rank' ? 'New rank' : 'New badge'}</p><h3>${esc(a.name)}</h3><p>${esc(a.desc)}</p></div></li>`;
+  const k = list.map((a) => a.kind).lastIndexOf('rank');
+  const lead = list[k < 0 ? 0 : k];
+  const rest = list.filter((a) => a !== lead);
+  const more = rest.length ? `<details class="awards-more"><summary>${rest.length} more ${rest.length === 1 ? 'award' : 'awards'}</summary><ul class="awardlist">${rest.map((a) => item(a, false)).join('')}</ul></details>` : '';
+  return `<section class="awards" aria-labelledby="awards-h"><h2 class="section-title" id="awards-h">Just earned</h2><ul class="awardlist">${item(lead, true)}</ul>${more}</section>`;
 }
 
 function benchForm(ctx, n) {
@@ -258,7 +304,6 @@ export function done(ctx) {
   const title = rec.late ? `Day ${n}, made up.` : `Day ${n}. Done.`;
   const line = last && allDone(ctx) ? ctx.coach('finale', vars, 'done')
     : rec.late ? ctx.coach('makeup', vars, 'done') : ctx.coach('done', vars, 'done');
-  const extra = !rec.late && n === ctx.dayN && cur >= 3 ? coachLine(ctx.coach('streak', vars, 'done'), 'coach-compact') : '';
   const fresh = ctx.ui && ctx.ui.fresh && ctx.ui.fresh.day === n ? ctx.ui.fresh.list : freshAwards(p, ctx.state, ctx.now);
   const swapKeys = Object.keys(rec.swaps || {});
   const swaps = swapKeys.length
@@ -270,15 +315,14 @@ export function done(ctx) {
     <p class="kicker">${esc(shortDate(dateOf(ctx, n)))} · ${esc(dp.light ? 'Light day' : dp.phase)} · ${rec.late ? 'Made up late' : 'On time'}</p>
     <h1>${title}</h1>
     ${coachLine(line)}
+    ${awardsBlock(fresh)}
     <dl class="bigstats recap-stats">
       <div><dt>Day</dt><dd>${n}<small>/${total(ctx)}</small></dd></div>
       <div><dt>Streak</dt><dd>${cur}<small> ${cur === 1 ? 'day' : 'days'}</small></dd></div>
       <div><dt>Minutes</dt><dd>${t.minutes}<small>/${t.goal}</small></dd></div>
-      <div><dt>Rank</dt><dd class="recap-rank">${esc(rankTitle(ctx))}</dd></div>
+      <div><dt>Rank</dt><dd class="recap-rank">${esc(rankLabel(ctx))}</dd></div>
     </dl>
-    ${extra}
     ${invitePrompt(ctx)}
-    ${awardsBlock(fresh)}
     <dl class="facts"><div class="facts-wide"><dt>Swaps used</dt><dd>${esc(swaps)}</dd></div></dl>
     <section class="notes" aria-labelledby="notes-h"><h2 class="section-title" id="notes-h">Notes</h2>
       <form data-form="notes" data-day="${n}" class="stack">
@@ -296,7 +340,7 @@ export function done(ctx) {
 
 export function storyData(ctx, n) {
   const dp = ctx.plan[n - 1];
-  const title = rankTitle(ctx);
+  const title = rankEarned(ctx);
   const iso = dateOf(ctx, n);
   const cur = streak(ctx.program, ctx.state, ctx.now).current;
   const done = Object.keys(ctx.state.days).filter((k) => Number(k) <= total(ctx)).length;
@@ -305,7 +349,7 @@ export function storyData(ctx, n) {
     phase: dp.light ? 'Light day' : dp.phase,
     streak: cur,
     streakLabel: cur >= 1 ? `${cur}-day streak` : `${done} of ${total(ctx)} done`,
-    rank: title === 'Unranked' ? null : title,
+    rank: title,
     title: ctx.program.title,
     subtitle: ctx.program.subtitle,
     dateLabel: `${shortDate(iso)} ${iso.slice(0, 4)}`,

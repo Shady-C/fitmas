@@ -1,0 +1,80 @@
+/* Shared components (js/views-ui.js): chip, card, list row, avatar, status line, sheet.
+   Loaded after tokens.css and before styles.css; screens only place them, they do not restyle them.
+   Sizes, radii, borders and spacing come from the tokens. */
+
+/* ---------- chip ---------- */
+.chip{display:inline-block;flex-shrink:0;white-space:nowrap;padding:var(--space-1) var(--space-2);border:var(--bw-hair) solid transparent;border-radius:var(--radius-chip);background:var(--cream);color:var(--pine);font-family:var(--body);font-size:var(--t-micro);font-weight:800;font-style:normal;letter-spacing:var(--track);text-transform:uppercase;line-height:1.2}
+.chip-solid{background:var(--pine);color:var(--cream)}
+.chip-lime{background:var(--lime);color:var(--pine)}
+.chip-line{background:transparent;color:inherit;border-color:currentColor}
+
+/* ---------- card ---------- */
+.card{padding:var(--space-5);border-radius:var(--radius-card);background:var(--paper);color:var(--ink)}
+.card-pine{background:var(--pine);color:var(--cream)}
+.card-line{background:transparent;border:var(--bw-hair) solid var(--line)}
+.card-note{background:var(--cream-deep)}
+/* The one-line row (Today's notices): text, then actions on a second row when they do not fit beside it. */
+.card-note-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 var(--space-4);padding:var(--space-3) var(--space-4);font-size:var(--t-small);line-height:1.4}
+.card-note-row p{min-width:0;text-wrap:pretty}
+.note-actions{display:flex;gap:var(--space-3);flex-shrink:0}
+/* A button or link that reads as text but keeps a 44px hit area: the padding is cancelled by the margin. */
+.note-link{display:inline-block;margin:calc(-1 * var(--space-3)) 0;padding:var(--space-3) var(--space-1);min-height:var(--tap);border:0;background:none;color:var(--pine);font:inherit;font-weight:800;text-decoration:underline;text-underline-offset:.25em;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.card-note p .note-link{margin-inline:calc(-1 * var(--space-1))} /* inline in a sentence: the side padding must not widen the gaps */
+.note-link:focus-visible{outline-offset:0}
+.note-link:active{color:var(--cranberry-deep)}
+@media (hover:hover) and (pointer:fine){.note-link:hover{color:var(--cranberry-deep)}}
+
+/* ---------- list row ---------- */
+/* Columns: lead | main | end. Empty slots are left out of the markup and their column collapses. */
+.lrow{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;min-height:3.5rem;padding:var(--space-2) 0;border-bottom:var(--bw-hair) solid var(--line)}
+.lrow-lead{grid-column:1;display:flex;align-items:center;justify-content:center;flex-shrink:0;min-width:1.5rem;max-width:2.5rem;margin-right:var(--space-3)}
+.lrow-main{grid-column:2;min-width:0;display:flex;flex-direction:column}
+.lrow-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--t-title);font-weight:700;line-height:1.25}
+.lrow-title a{color:inherit;text-decoration:none}
+/* The link covers the whole row, so the row is the tap target. The title clips overflow, so the
+   focus ring is drawn on the stretched ::after, which is not clipped. */
+.lrow-title a::after{content:"";position:absolute;inset:0}
+.lrow-title a:focus-visible{outline:0}
+.lrow-title a:focus-visible::after{outline:var(--focus-w) solid var(--focus);outline-offset:-1px;border-radius:var(--radius)}
+.lrow-meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--t-small);color:var(--muted)}
+.lrow-end{grid-column:3;display:flex;align-items:center;flex-shrink:0;margin-left:var(--space-3);pointer-events:none}
+.lrow-end :is(a,button,input,select){pointer-events:auto}
+/* Lead and end sit above the stretched link; only real controls in them take taps. */
+.lrow-lead,.lrow-end{position:relative;z-index:1}
+/* wrap: the title may take two lines (Crew names). */
+.lrow-wrap{align-items:flex-start}
+.lrow-wrap .lrow-title{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;overflow-wrap:anywhere}
+.lrow-note{grid-column:2 / -1;padding-top:var(--space-1);font-size:var(--t-small);color:var(--muted);overflow-wrap:anywhere}
+
+/* ---------- avatar ---------- */
+.avatar{display:grid;place-items:center;flex-shrink:0;width:2.25rem;height:2.25rem;border-radius:50%;background:var(--pine-tint);color:var(--pine);font-family:var(--body);font-size:var(--t-small);font-weight:800;line-height:1;text-transform:uppercase}
+/* On a pine surface (a Crew card on pine): a raised pine disc with cream initials. */
+.avatar-pine{background:var(--pine-soft);color:var(--cream)}
+
+/* ---------- status line ---------- */
+.status{--dot:.5rem;display:flex;font-variant-numeric:tabular-nums;align-items:flex-start;gap:var(--space-2);font-size:var(--t-small);font-weight:700;line-height:1.4;color:var(--ink)}
+.status::before{content:"";flex-shrink:0;margin-top:calc((1lh - var(--dot)) / 2);width:var(--dot);height:var(--dot);border-radius:50%;background:var(--pine)}
+.status.is-wait::before{background:var(--muted)}
+.status.is-off::before{background:var(--cranberry-deep)}
+.status.is-plain::before{display:none}
+/* On pine surfaces the text is cream and "done" (ok) is a lime dot; the pine one would vanish. */
+:is(.card-pine,.dark) .status{color:var(--cream)}
+:is(.card-pine,.dark) .status.is-ok::before{background:var(--lime)}
+
+/* ---------- sheet ---------- */
+/* <dialog class="sheet"><div class="sheet-inner"> bar, body, optional foot </div></dialog>.
+   A bottom sheet on phones, a centred card from 700px. The inner box is the one scroller. */
+.sheet{width:100%;max-width:none;margin:auto 0 0;padding:0;border:0;border-radius:var(--radius-card) var(--radius-card) 0 0;background:var(--paper);color:var(--ink);overflow:hidden;max-height:88vh;max-height:88dvh}
+.sheet::backdrop{background:color-mix(in srgb,var(--pine) 62%,transparent)}
+.sheet-inner{max-height:inherit;overflow:auto;overscroll-behavior:contain}
+.sheet-bar{position:sticky;top:0;z-index:1;display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-3);padding:var(--space-3) var(--space-4);background:var(--paper);border-bottom:var(--bw-hair) solid var(--line)}
+.sheet-bar>div{min-width:0}
+.sheet-bar h2{font-size:var(--t-d2);text-wrap:balance;overflow-wrap:anywhere;color:var(--pine)}
+.sheet-close{flex-shrink:0;min-width:var(--tap);min-height:var(--tap);padding:0 var(--space-4);border:var(--bw) solid var(--pine);border-radius:var(--radius);background:var(--paper);color:var(--pine);touch-action:manipulation}
+.sheet-body{padding:var(--space-4) var(--space-4) calc(var(--space-6) + env(safe-area-inset-bottom,0px))}
+.sheet-body:not(:last-child){padding-bottom:var(--space-4)}
+.sheet-foot{position:sticky;bottom:0;padding:var(--space-3) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom,0px));background:var(--paper);border-top:var(--bw-hair) solid var(--line);font-size:var(--t-small);color:var(--muted)}
+@media (min-width:700px){
+  .sheet{width:min(40rem,100% - 1rem);margin:auto;border-radius:var(--radius-card)}
+  .sheet-bar,.sheet-body,.sheet-foot{padding-inline:var(--space-6)}
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSession, totalRemaining, createCues, wakeLock, planStart, sessionStarted } from '../js/player.js';
+import { createSession, totalRemaining, createCues, wakeLock, planStart, sessionStarted, countsAsDone, workSeconds, workBefore, WORK_SHARE } from '../js/player.js';
 
 // [10 s work perSide, 5 s rest, 10 s work]
 const TL = [
@@ -159,7 +159,7 @@ test('snapshot restores into an identical session', () => {
   s.resume(0);
   s.tick(12300);
   const snap = s.snapshot();
-  assert.deepEqual(Object.keys(snap).sort(), ['index', 'remaining']);
+  assert.deepEqual(Object.keys(snap).sort(), ['index', 'remaining', 'worked']);
   const r = createSession(TL, snap);
   assert.equal(r.index, s.index);
   assert.equal(r.remaining, s.remaining);
@@ -314,4 +314,44 @@ test('wakeLock.request reports whether the screen is kept awake', async () => {
   } finally {
     delete nav.wakeLock;
   }
+});
+
+test('worked counts only clock time in work segments; Skip and rest add nothing', () => {
+  const s = createSession(TL);
+  s.resume(0);
+  s.tick(4000); // 4 s of work
+  assert.equal(s.worked, 4);
+  s.next(4000); // skip the rest of the work: nothing
+  assert.equal(s.index, 1);
+  s.tick(9000); // the 5 s rest runs out exactly: rest is not work
+  assert.equal(s.index, 2);
+  assert.equal(s.worked, 4);
+  s.tick(12000); // 3 s into the push-ups
+  assert.equal(s.worked, 7);
+  s.next(12000);
+  assert.equal(s.done, true);
+  assert.equal(s.worked, 7, 'the skip at the end adds nothing');
+  assert.equal(createSession(TL, s.snapshot()).worked, 7, 'the snapshot carries it');
+  assert.equal(createSession(TL, { worked: -3 }).worked, 0);
+  assert.equal(createSession(TL, { worked: NaN }).worked, 0);
+});
+
+test('skipping straight through never counts as done; half the work does', () => {
+  const s = createSession(TL);
+  s.resume(0);
+  for (let k = 0; k < 3; k++) s.next(100 * k);
+  assert.equal(s.done, true);
+  assert.equal(countsAsDone(TL, s.worked), false, 'skipped to the end');
+  assert.equal(workSeconds(TL), 20);
+  assert.equal(WORK_SHARE, 0.5);
+  assert.equal(countsAsDone(TL, 9.9), false);
+  assert.equal(countsAsDone(TL, 10), true);
+  assert.equal(countsAsDone(TL, undefined), false);
+  const full = createSession(TL);
+  full.resume(0);
+  full.tick(25000);
+  assert.equal(full.done, true);
+  assert.equal(countsAsDone(TL, full.worked), true, 'a workout run to the end counts');
+  assert.equal(workBefore(TL, 0), 0);
+  assert.equal(workBefore(TL, 2), 10, 'a spot saved before worked was stored keeps the work behind it');
 });

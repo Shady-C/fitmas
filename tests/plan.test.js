@@ -220,6 +220,17 @@ test('coach lines: every context in both voices, short, known placeholders, no e
   }
 });
 
+test('overShort: two lines per voice, short, no placeholders, no emoji', () => {
+  for (const voice of ['savage', 'clean']) {
+    const lines = PROGRAM.coach[voice].overShort;
+    assert.equal(lines.length, 2, `${voice}.overShort`);
+    for (const line of lines) {
+      assert.ok(line.length <= 90, line);
+      assert.doesNotMatch(line, /\p{Extended_Pictographic}|\{\w+\}/u);
+    }
+  }
+});
+
 test('clean coach lines contain no profanity', () => {
   const banned = /\b(damn|hell|bitch|shit|fuck|piss|bullshit|crap)|\bass\b/i;
   for (const [ctx, lines] of Object.entries(PROGRAM.coach.clean)) {

@@ -135,6 +135,7 @@ export function migrate(raw, program, seed) {
       && (s.remaining === null || (typeof s.remaining === 'number' && Number.isFinite(s.remaining) && s.remaining >= 0))
       && realDate(s.startedOn) && typeof s.practice === 'boolean') {
     out.session = { day: s.day, index: s.index, remaining: s.remaining, startedOn: s.startedOn, practice: s.practice };
+    if (typeof s.worked === 'number' && Number.isFinite(s.worked) && s.worked >= 0) out.session.worked = s.worked;
   }
   if (Array.isArray(raw.badgesSeen)) out.badgesSeen = raw.badgesSeen.filter((x) => typeof x === 'string');
   for (const k of ['updatedAt', 'resetAt', 'lastExportAt', 'backupSnoozeUntil', 'planAt']) out[k] = stampOrNull(raw[k]);

@@ -31,6 +31,21 @@ export function exerciseById(program, id) {
   return program.exercises.find((e) => e.id === id);
 }
 
+// A move's stable reference, used by the "How to" sheet: 'ex:<id>', 'warmup:<i>', 'mobility:<i>'.
+export function moveByRef(program, ref) {
+  const m = /^(ex|warmup|mobility):(.+)$/.exec(typeof ref === 'string' ? ref : '');
+  if (!m) return null;
+  if (m[1] === 'ex') return exerciseById(program, m[2]) || null;
+  if (!/^\d+$/.test(m[2])) return null;
+  return (program[m[1]] || [])[Number(m[2])] || null;
+}
+
+// Every exerciseapi.dev id the program maps, once each, in program order.
+export function demoIds(program) {
+  const all = [...(program.warmup || []), ...(program.mobility || []), ...(program.exercises || [])];
+  return [...new Set(all.map((m) => m.demo).filter((d) => typeof d === 'string' && d))];
+}
+
 export function dayConfig(program, day) {
   const phaseIndex = Math.min(Math.floor((day - 1) / program.phaseLength), program.phases.length - 1);
   const phase = program.phases[phaseIndex];
@@ -94,6 +109,12 @@ export function validateProgram(program) {
       }
     }
   }
+  for (const m of [...(p.warmup || []), ...(p.mobility || []), ...ex]) {
+    if ('demo' in m && (typeof m.demo !== 'string' || !m.demo)) out.push(`"${m.name}": demo must be an exerciseapi.dev id in quotes, like 'Glute_Bridge'.`);
+    if ('demoNote' in m && typeof m.demoNote !== 'string') out.push(`"${m.name}": demoNote must be text in quotes.`);
+  }
+  if (p.demos !== undefined && (typeof p.demos !== 'object' || p.demos === null)) out.push("demos must look like { endpoint: '' }.");
+  else if (p.demos && p.demos.endpoint !== undefined && typeof p.demos.endpoint !== 'string') out.push("demos.endpoint must be a web address in quotes, or '' to turn demos off.");
   return out;
 }
 
@@ -187,17 +208,20 @@ export function daySeconds(program, n) {
 export function buildTimeline(program, dayPlan) {
   const segs = [];
   const { work, rest } = dayPlan;
-  const seg = (block, kind, name, cue, seconds, perSide, round, rounds, slot) =>
-    ({ block, kind, name, cue, seconds, perSide: !!perSide, round, rounds, slot });
-  const restSeg = (block, round, rounds, slot) =>
-    seg(block, 'rest', 'Rest', 'Breathe and get ready for the next move.', rest, false, round, rounds, slot);
+  // ref/demo/demoNote feed the exercise demos (null on rests and on moves without a demo).
+  const seg = (block, kind, m, seconds, round, rounds, slot, ref) => ({
+    block, kind, name: m.name, cue: m.cue, seconds, perSide: !!m.perSide, round, rounds, slot,
+    ref, demo: m.demo || null, demoNote: m.demoNote || null,
+  });
+  const REST = { name: 'Rest', cue: 'Breathe and get ready for the next move.' };
+  const restSeg = (block, round, rounds, slot) => seg(block, 'rest', REST, rest, round, rounds, slot, null);
 
-  program.warmup.forEach((m, i) => segs.push(seg('warmup', 'work', m.name, m.cue, m.seconds, m.perSide, 1, 1, i)));
+  program.warmup.forEach((m, i) => segs.push(seg('warmup', 'work', m, m.seconds, 1, 1, i, `warmup:${i}`)));
 
   for (let round = 1; round <= program.rounds; round++) {
     dayPlan.strength.forEach((id, i) => {
       const e = exerciseById(program, id);
-      segs.push(seg('strength', 'work', e.name, e.cue, work, e.perSide, round, program.rounds, i));
+      segs.push(seg('strength', 'work', e, work, round, program.rounds, i, `ex:${id}`));
       if (rest > 0) segs.push(restSeg('strength', round, program.rounds, i));
     });
   }
@@ -207,10 +231,10 @@ export function buildTimeline(program, dayPlan) {
     const slot = k % dayPlan.hiit.length;
     const round = Math.floor(k / dayPlan.hiit.length) + 1;
     const e = exerciseById(program, dayPlan.hiit[slot]);
-    segs.push(seg('hiit', 'work', e.name, e.cue, work, e.perSide, round, hiitRounds, slot));
+    segs.push(seg('hiit', 'work', e, work, round, hiitRounds, slot, `ex:${e.id}`));
     if (rest > 0) segs.push(restSeg('hiit', round, hiitRounds, slot));
   }
 
-  program.mobility.forEach((m, i) => segs.push(seg('mobility', 'work', m.name, m.cue, m.seconds, m.perSide, 1, 1, i)));
+  program.mobility.forEach((m, i) => segs.push(seg('mobility', 'work', m, m.seconds, 1, 1, i, `mobility:${i}`)));
   return segs;
 }

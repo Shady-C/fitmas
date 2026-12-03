@@ -1,7 +1,7 @@
 // Fitmas app shell: owns state, routing, events and the view context. Exports nothing.
 
 import { PROGRAM } from './program.js';
-import { buildPlan, newSeed, swapKeys, validateProgram } from './plan.js';
+import { buildPlan, newSeed, swapKeys, validateProgram, moveByRef, demoIds } from './plan.js';
 import {
   KEY, load, defaultState, exportJSON, readBackup, backupSummary, syncToken, syncTab, saveTab,
   stashBeforeImport, readBeforeImport, clearBeforeImport, undoImportAvailable, snoozeUntil, setBenchmarks,
@@ -9,8 +9,10 @@ import {
 } from './store.js';
 import { createCloud, joinStart, validInvite, capName, NUDGED_KEY } from './cloud.js';
 import { toISODate, dayStatus, completeDay, dateChangeNeedsConfirm } from './progress.js';
-import { createSession, createCues, wakeLock, planStart, freshStartedOn, MAX_TICK_GAP_MS } from './player.js';
+import { createSession, createCues, wakeLock, planStart, freshStartedOn, MAX_TICK_GAP_MS, countsAsDone, workBefore, workSeconds, WORK_SHARE } from './player.js';
 import { drawStory, storyBlob } from './story.js';
+import { createDemos } from './demos.js';
+import { howToSheet } from './views-demo.js';
 import * as views from './views.js';
 import {
   sessionTimeline, sessionPosition, progressModel, mmss, freshAwards, resultDay, storyData,
@@ -106,9 +108,10 @@ function persist({ replace = false, next = null, sync = true } = {}) {
   const tab = { state, lastSync };
   const ok = saveTab(tab, PROGRAM, undefined, { replace, next, keep: keepLiveSession });
   adoptTab(tab);
-  if (!ok) toast('Could not save on this device. Export a backup from Settings.');
+  if (!ok) toast(SAVE_WARNING, 4500, { must: true });
   if (sync) cloudDirty();
 }
+const SAVE_WARNING = 'Could not save on this device. Export a backup from Settings.';
 
 // One-shot Settings messages: shown after the change that set them, cleared by the next change.
 const MSG_KEYS = ['dateMsg', 'importOk', 'importError', 'exportOk', 'cloudMsg'];
@@ -119,7 +122,10 @@ function commit(opts = {}) {
   render(opts);
 }
 
-function toast(text, ms = 4500) {
+// A short message. In the player it is never a floating box: it takes the next-up row's place for its
+// time (see showQuip). `coach`: it is a coach line (labelled Coach, not Note). `must`: never dropped.
+function toast(text, ms = 4500, { coach = false, must = false } = {}) {
+  if (live && onPlayer()) { showQuip(text, ms, { coach, must }); return; }
   clearTimeout(toastTimer);
   toastEl.textContent = text;
   toastTimer = setTimeout(() => { toastEl.textContent = ''; }, ms);
@@ -134,14 +140,424 @@ function route() {
 }
 
 const ctxFor = (param = null, extra = null, st = state) => views.makeCtx({
-  program: PROGRAM, state: st, now: now(), param, plan: currentPlan(), ui: { ...ui, ...extra, cloud: cloudView(), cloudBusy, crew: crewView() },
+  program: PROGRAM, state: st, now: now(), param, plan: currentPlan(),
+  ui: { ...ui, ...extra, cloud: cloudView(), cloudBusy, crew: crewView() }, demos: demoCtx(),
 });
+
+// ---------- exercise demos (off unless program.js names a Worker endpoint) ----------
+// Their data lives under its own localStorage key (js/demos.js) and never in fitmas.v1. Nothing
+// here can stop a workout: every failure just leaves a move with its steps or its cue.
+
+const DEMO_ENDPOINT = (PROGRAM.demos && typeof PROGRAM.demos.endpoint === 'string' && PROGRAM.demos.endpoint.trim()) || '';
+const badClips = new Set(); // clips that failed to play on this device: shown as "no clip"
+const warmed = new Map(); // url -> detached <video> that keeps the clip loading in the background
+const saveData = () => !!(navigator.connection && navigator.connection.saveData);
+const stillClips = () => saveData() || !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+function demoStorage() {
+  try { return window.localStorage; } catch { return null; }
+}
+
+// Warm each clip with a detached, muted <video preload="auto"> so the player's copy starts from
+// the browser's cache. Skipped with Save-Data; at most 24 kept.
+function warmClips(urls) {
+  if (saveData()) return;
+  for (const url of urls) {
+    if (warmed.has(url)) continue;
+    const v = document.createElement('video');
+    v.muted = true;
+    v.preload = 'auto';
+    v.src = url;
+    warmed.set(url, v);
+  }
+  while (warmed.size > 24) {
+    const [url, v] = warmed.entries().next().value;
+    v.removeAttribute('src');
+    warmed.delete(url);
+  }
+}
+
+const demos = DEMO_ENDPOINT ? createDemos({
+  endpoint: DEMO_ENDPOINT, ids: demoIds(PROGRAM), storage: demoStorage(),
+  fetch: (...a) => fetch(...a), warm: warmClips, onChange: demoArrived,
+}) : null;
+
+function demoCtx() {
+  return demos ? { get: demos.peek, still: stillClips(), bad: badClips } : null;
+}
+
+// New demo data: redraw the player if it shows that move (now or next), and an open sheet.
+function demoArrived(id) {
+  if (live && onPlayer()) {
+    const { timeline, engine } = live;
+    if ([timeline[engine.index], timeline[engine.index + 1]].some((seg) => seg && seg.demo === id)) renderPlayer();
+  }
+  if (howto && howto.demo === id) drawHowto();
+  if (!live || !onPlayer()) scheduleRunSheetRefresh();
+}
+
+// The run sheet's Demo chips depend on fetched data, which can land after the page was drawn. Patch
+// only the rows' name blocks that changed (no full redraw, so notes, scroll and focus stay put).
+let runSheetTimer = 0;
+function scheduleRunSheetRefresh() {
+  clearTimeout(runSheetTimer);
+  runSheetTimer = setTimeout(refreshRunSheet, 120);
+}
+function refreshRunSheet() {
+  if (pendingRender || formBusy()) return; // a full render is owed and will draw the chips
+  const { name, param } = route();
+  if (name !== 'today' && name !== 'day') return;
+  const old = main.querySelectorAll('.runsheet .move-main');
+  if (!old.length) return;
+  const tpl = document.createElement('template');
+  try { tpl.innerHTML = views[name](ctxFor(param)); } catch { return; }
+  const fresh = tpl.content.querySelectorAll('.runsheet .move-main');
+  if (fresh.length !== old.length) return;
+  old.forEach((el, i) => {
+    if (el.innerHTML === fresh[i].innerHTML) return;
+    const ref = el.contains(document.activeElement) ? document.activeElement.dataset.ref : null;
+    el.innerHTML = fresh[i].innerHTML;
+    if (ref) el.querySelector(`[data-ref="${CSS.escape(ref)}"]`)?.focus({ preventScroll: true });
+  });
+}
+
+// Fetch a day's demos (with that day's swaps) and warm their clips, once per day and plan.
+const prefetched = new Set();
+function prefetchDay(n) {
+  if (!demos || !Number.isInteger(n) || n < 1 || n > PROGRAM.totalDays) return;
+  if (dayStatus(PROGRAM, state, n, now()) === 'locked' && !(n === 1 && playerSlot === 'practice')) return;
+  const key = `${state.seed}|${n}|${JSON.stringify(state.pendingSwaps[n] || {})}`;
+  if (prefetched.has(key)) return;
+  prefetched.add(key);
+  const ids = sessionTimeline(ctxFor(), n).map((seg) => seg.demo).filter(Boolean);
+  demos.prefetch(ids).catch(() => {});
+}
+
+function prefetchFor(name, param) {
+  if (!demos) return;
+  if (name === 'today') prefetchDay(ctxFor().dayN);
+  else if (name === 'day') prefetchDay(Number(param));
+  else if (name === 'player') { const s = currentSession(); if (s) prefetchDay(s.day); }
+  if (name === 'today' || name === 'day') prefetchRunSheet();
+}
+
+// Every row of the run sheet on screen asks for its data, whatever day it shows (Day 1's preview before
+// the start too), so each row with a clip gets its Demo label on every device. Cached answers are used as
+// they are (js/demos.js: 24h, 3 at a time, quiet after a failure); a row is asked again at most once a
+// minute; clips are not warmed for this (prefetchDay does that for days that can be played).
+const runSheetAsked = new Map(); // demo id -> when this page last asked
+function prefetchRunSheet() {
+  const t = Date.now();
+  const ids = [...new Set([...main.querySelectorAll('.runsheet [data-act="howto"][data-ref]')]
+    .map((b) => moveByRef(PROGRAM, b.dataset.ref)?.demo).filter(Boolean))]
+    .filter((id) => !(t - (runSheetAsked.get(id) ?? -Infinity) < 60000));
+  if (!ids.length) return;
+  ids.forEach((id) => runSheetAsked.set(id, t));
+  demos.prefetch(ids, { warm: false }).catch(() => {});
+}
+
+// ---------- "How to" sheet: a modal over the current screen, never a route ----------
+
+const dialog = document.createElement('dialog');
+dialog.className = 'sheet howto';
+dialog.setAttribute('aria-labelledby', 'howto-title');
+document.body.append(dialog);
+let howto = null; // { ref, demo, opener, done }
+
+function drawHowto() {
+  if (!howto) return;
+  const move = moveByRef(PROGRAM, howto.ref);
+  if (!move) return;
+  let data = move.demo && demos ? demos.peek(move.demo) : null;
+  if (data === undefined && howto.done) data = null; // the fetch failed: say so instead of "Loading"
+  const html = `<div class="howto-inner sheet-inner">${howToSheet(move, data, { still: stillClips(), loading: true })}</div>`;
+  if (html === howto.html) return; // nothing new: keep the playing clip, scroll and focus
+  howto.html = html;
+  const scroll = dialog.firstElementChild ? dialog.firstElementChild.scrollTop : 0;
+  // Decide where focus goes BEFORE the old content is thrown away: if it was inside the sheet, put it
+  // back on the same control by identity (credit link, video), else at the same position among the
+  // focusable ones, else Close.
+  const focusables = () => [...dialog.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),video[controls],[tabindex]:not([tabindex="-1"])')];
+  const active = document.activeElement;
+  const inside = dialog.contains(active);
+  const wasClose = inside && active.matches('[data-howto-close]');
+  const kind = !inside ? '' : active.matches('.howto-credit a') ? '.howto-credit a' : active.matches('video') ? 'video' : '';
+  const index = inside ? focusables().indexOf(active) : -1;
+  dialog.innerHTML = html;
+  dialog.firstElementChild.scrollTop = scroll;
+  if (inside || dialog.open) {
+    const close = dialog.querySelector('[data-howto-close]');
+    const target = (kind && dialog.querySelector(kind))
+      || (inside && !wasClose && index >= 0 ? focusables()[index] : null)
+      || close;
+    target?.focus({ preventScroll: true });
+  }
+}
+
+// Opening it from the player pauses the workout; closing leaves the player paused.
+function openHowto(el) {
+  const ref = el.dataset.ref;
+  const move = moveByRef(PROGRAM, ref);
+  if (!move || !demos) return;
+  if (live && onPlayer() && live.status === 'running') pauseLive();
+  howto = { ref, demo: move.demo || null, opener: el, done: !move.demo };
+  drawHowto();
+  if (!dialog.open) dialog.showModal();
+  dialog.querySelector('[data-howto-close]')?.focus();
+  if (move.demo) {
+    demos.getDemo(move.demo).finally(() => {
+      if (howto && howto.ref === ref) { howto.done = true; drawHowto(); }
+    });
+  }
+}
+
+dialog.addEventListener('click', (e) => {
+  // A click on the dialog itself (not its inner panel) is a click on the backdrop.
+  if (e.target === dialog || e.target.closest('[data-howto-close]')) dialog.close();
+});
+
+dialog.addEventListener('close', () => {
+  const was = howto;
+  howto = null;
+  dialog.innerHTML = ''; // stops the sheet's clip
+  if (!was) return;
+  // Back to the opener; if it is gone or hidden (a short screen hides a paused clip), to the
+  // player's main button, else to the page.
+  const shown = (el) => el && el.isConnected && onScreen(el);
+  const sel = `[data-act="howto"][data-ref="${CSS.escape(was.ref)}"]`;
+  const el = [was.opener, ...main.querySelectorAll(sel), main.querySelector('[data-act="pl-toggle"]')].find(shown);
+  (el || main).focus({ preventScroll: true });
+});
+
+// Keep the player's clip in step with the workout: playing only while it runs.
+function syncClip() {
+  const v = main.querySelector('.pl-video');
+  if (!v || !live) return;
+  v.muted = true;
+  if (live.status !== 'running') { v.pause(); v.closest('.pl-clip')?.classList.remove('is-on'); return; }
+  if (!stillClips() && !v.closest('.no-room')) v.play().catch(() => {});
+}
+
+// The timer never gives way: the clock box must hold it (and the clock is bottom-anchored, so the
+// timer sits still whatever comes and goes above it). When the clock box is too short, the parts
+// above it give way in this order: the clip shrinks (down to minClip() tall) and then hides
+// (.no-room, paused; css then shows a How to text button at the end of the cue), then the coach line's slot
+// shrinks to the quote and the line goes (.no-coach), then the block / time-left line (.no-meta), then that
+// How to button (.no-howto), and the
+// cue goes last (.no-cue): an instruction matters more than decoration. What is left over is shared out above and below the
+// slot (clip or coach line, cue), so no single empty band opens under the cue.
+// Runs after every player render and on resize, before the browser paints. Very short screens
+// drop next-up and the clip in css (viewport rules only).
+// Small or narrow screens take a clip down to 84px tall (still a readable demo: 150px wide at 16:9); larger ones never need to.
+const minClip = () => (innerHeight < 700 || innerWidth < 420 ? 84 : 120);
+function fitPlayer() {
+  const p = main.querySelector('[data-player]');
+  if (!p) return;
+  p.classList.remove('no-room', 'no-coach', 'no-meta', 'no-howto', 'no-cue');
+  const band = p.querySelector('.pl-demo');
+  if (band) band.style.removeProperty('--clip-h');
+  const coachSlot = p.querySelector('.pl-coach');
+  if (coachSlot) coachSlot.style.removeProperty('--slot-h');
+  p.querySelectorAll('.pl-demo, .pl-coach, .pl-cuebox').forEach((el) => el.style.removeProperty('margin-top'));
+  reserveBelow(p);
+  const clock = p.querySelector('.pl-clock');
+  if (clock) {
+    // The clock overflows upward when it is too short: measure what it holds instead. Its top padding
+    // is the PAUSED stamp's clearance and is kept.
+    const short = () => {
+      const cs = getComputedStyle(clock);
+      const room = clock.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      // The PAUSED stamp takes no net height by design (css): leave it out, so pausing changes nothing.
+      return [...clock.children].filter((el) => !el.matches('.pl-paused')).reduce((sum, el) => {
+        const c = getComputedStyle(el);
+        return sum + el.offsetHeight + parseFloat(c.marginTop) + parseFloat(c.marginBottom);
+      }, 0) + 1 - room;
+    };
+    const clip = band && band.querySelector('.pl-clip');
+    const gone = (el) => !el || !el.getClientRects().length;
+    if (short() > 0 && clip && !gone(clip) && p.classList.contains('has-demo')) {
+      const h = clip.getBoundingClientRect().height - short() - 2;
+      if (h >= minClip()) band.style.setProperty('--clip-h', `${Math.floor(h)}px`);
+      else {
+        p.classList.add('no-room');
+        clip.querySelector('video')?.pause();
+      }
+    }
+    const coach = p.querySelector('.pl-coach .coach');
+    if (short() > 0 && !gone(coach)) { // first the coach line's slot shrinks towards the quote itself
+      coachSlot.style.setProperty('--slot-h', `${Math.max(0, Math.floor(coachSlot.getBoundingClientRect().height - short() - 2))}px`);
+    }
+    if (short() > 0 && !gone(coach)) p.classList.add('no-coach');
+    // The block / time-left line (the label and the progress bar say most of it) goes before the How to button.
+    if (short() > 0 && !gone(p.querySelector('.pl-meta'))) p.classList.add('no-meta');
+    if (short() > 0 && !gone(p.querySelector('.pl-howto-text'))) p.classList.add('no-howto'); // the sheet is also on the run sheet
+    if (short() > 0) p.classList.add('no-cue');
+    // Share what is left so the space above the slot's first part matches the space above the timer
+    // (which already has the clock's top padding).
+    const spare = -short();
+    const pad = parseFloat(getComputedStyle(clock).paddingTop);
+    const first = [...p.querySelectorAll('.pl-demo, .pl-coach, .pl-cuebox')]
+      .filter((el) => el.getClientRects().length && el.getBoundingClientRect().height > 0)
+      .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
+    if (first && spare > 16) first.style.marginTop = `${Math.floor(Math.min(spare, (spare + pad) / 2))}px`;
+  }
+  placeQuip();
+}
+
+// Room under the timer, the same in every state, so nothing that comes and goes there moves it: the next-up
+// row is kept as tall as the longest message it can carry (every Skip line of the coach voice in use, and
+// the save warning), shown in full, never clamped, and as tall as the quit confirm's question and saved-spot
+// line need (the confirm lies over the row and the controls; css keeps its text in a hidden sizer while it
+// is closed). The clip, coach line and cue give way for it like for anything else (fitPlayer).
+function playerMessages() {
+  const voice = PROGRAM.coach[state.settings.voice] ? state.settings.voice : PROGRAM.defaultVoice;
+  const fill = (line) => line.replace(/\{\w+\}/g, '30 days'); // the longest a {day}/{left}/{streak} can read
+  return [...((PROGRAM.coach[voice] || {}).skip || []).map((t) => ({ text: fill(t), coach: true })), { text: SAVE_WARNING, coach: false }];
+}
+function reserveBelow(p) {
+  const row = p.querySelector('.pl-nextbox');
+  if (!row) return;
+  row.style.removeProperty('--below-h');
+  if (!row.getClientRects().length) return; // landscape phones: no row, and the confirm fits the controls' row
+  let need = 0;
+  for (const m of playerMessages()) { // 0 where css hides the row's messages (short screens)
+    need = Math.max(need, withProbe(row, m, (probe) => probe.getBoundingClientRect().height));
+  }
+  const text = p.querySelector('.pl-confirm-text');
+  if (text && text.getClientRects().length) {
+    // The confirm's text may use the row and the gaps above and below it, never the timer's own box.
+    need = Math.max(need, text.getBoundingClientRect().height - 2 * (parseFloat(getComputedStyle(p).rowGap) || 0));
+  }
+  row.style.setProperty('--below-h', `${Math.ceil(need)}px`);
+}
+
+// ---------- messages in the player ----------
+// A message in the player (a Skip quip, a save warning) takes the next-up row for its time: the same
+// box, kept tall enough for the longest one (reserveBelow), so it shows in full, covers nothing and
+// nothing moves. Screens too short for that row (css hides its messages under 560px) put it over the
+// cue instead, in the cue's box, only when it fits there whole: a coach quip that does not (or that
+// would cover the How to button standing in for a clip) is dropped; a save warning is never dropped
+// (it waits for a cue box it fits, or becomes a toast on leaving). Nothing is ever clamped or ellipsized.
+let quip = null; // { text, ms, coach, must, shown }
+let quipTimer = 0;
+
+function showQuip(text, ms, { coach = false, must = false } = {}) {
+  clearTimeout(quipTimer);
+  quip = { text, ms, coach, must, shown: false };
+  placeQuip();
+}
+
+function endQuip() {
+  clearTimeout(quipTimer);
+  quip = null;
+  placeQuip();
+}
+
+function placeQuip() {
+  const p = main.querySelector('[data-player]');
+  const slots = p ? [...p.querySelectorAll('.pl-quip')] : [];
+  const visible = (el) => !!el && el.getClientRects().length > 0;
+  let target = null;
+  if (quip && p) {
+    const row = p.querySelector('.pl-nextbox > .pl-quip');
+    const cue = p.querySelector('.pl-cuebox > .pl-quip');
+    const said = p.querySelector('.pl-coach > .pl-quip');
+    // First choice on tall screens, where the coach line's slot has a fixed height (css): that slot (one coach
+    // voice at a time), when it shows and holds the whole message. Shorter screens size the slot to the quote,
+    // so a different message there would move or unbalance the screen.
+    const tall = window.matchMedia('(min-height: 741px)').matches;
+    if (tall && said && visible(said.parentElement) && said.parentElement.querySelector('.coach') && withProbe(said.parentElement, quip, fitsBox)) target = said;
+    else if (row && visible(row.parentElement) && withProbe(row.parentElement, quip, (probe) => visible(probe))) target = row;
+    else if (cue && visible(cue.parentElement)) {
+      // Over the cue, in the cue's box, only if the whole message fits it. A coach quip never hides the
+      // How to button that stands in for a clip there; it is dropped instead.
+      const how = cue.parentElement.querySelector('.pl-howto-text');
+      if ((quip.must || !(how && how.getClientRects().length)) && withProbe(cue.parentElement, quip, fitsBox)) target = cue;
+    }
+    if (!target && !quip.must) quip = null; // a quip with nowhere to go is not kept for later
+  }
+  for (const el of slots) {
+    if (el === target) continue;
+    if (el.textContent) { el.textContent = ''; delete el.dataset.msg; }
+  }
+  if (!target || !quip) return;
+  fillQuip(target);
+  if (!quip.shown) { // its time starts when it is first on screen
+    quip.shown = true;
+    quipTimer = setTimeout(endQuip, quip.ms);
+  }
+}
+
+const quipChip = (coach) => {
+  const tag = document.createElement('span');
+  tag.className = 'chip';
+  tag.textContent = coach ? 'Coach' : 'Note';
+  return tag;
+};
+// Messages are measured on a hidden copy in the same box (css: .pl-probe), so a status slot is never
+// written just to be measured. fn(probe) runs while it is in place.
+function withProbe(box, { text, coach }, fn) {
+  const probe = document.createElement('p');
+  probe.className = 'pl-quip pl-probe';
+  probe.setAttribute('aria-hidden', 'true');
+  probe.replaceChildren(quipChip(coach), ` ${text}`);
+  box.append(probe);
+  try { return fn(probe); } finally { probe.remove(); }
+}
+// The whole message fits its box (the cue's): its last line ends inside it.
+function fitsBox(probe) {
+  const range = document.createRange();
+  range.selectNodeContents(probe);
+  return range.getBoundingClientRect().bottom <= probe.parentElement.getBoundingClientRect().bottom + 1;
+}
+// Write the message into a slot (once: a slot already showing it is left alone, so it is not announced twice).
+function fillQuip(el) {
+  if (el.dataset.msg === quip.text) return;
+  el.replaceChildren(quipChip(quip.coach), ` ${quip.text}`);
+  el.dataset.msg = quip.text;
+}
+
+// Leaving the player: a message still waiting to be seen that must not be lost becomes a toast.
+function flushQuip() {
+  if (!quip) return;
+  const q = quip;
+  endQuip();
+  if (q.must && !q.shown) toast(q.text);
+}
+
+let fitFrame = 0;
+window.addEventListener('resize', () => {
+  cancelAnimationFrame(fitFrame);
+  fitFrame = requestAnimationFrame(() => { if (onPlayer()) { fitPlayer(); syncClip(); } });
+});
+
+// The clip's frame appears with its first frame of video: until then it is a quiet placeholder of the
+// same size, so nothing moves when it loads and no empty framed box shows.
+main.addEventListener('loadeddata', (e) => {
+  const v = e.target;
+  if (v && v.tagName === 'VIDEO' && v.dataset.demoClip) v.closest('.pl-clip')?.classList.add('has-frame');
+}, true);
+
+// A clip that cannot play (offline, blocked, unsupported) is dropped: the move shows its cue.
+main.addEventListener('error', (e) => {
+  const v = e.target;
+  if (!v || v.tagName !== 'VIDEO' || !v.dataset.demoClip) return;
+  badClips.add(v.dataset.demoClip);
+  renderPlayer();
+}, true);
+
+// Rendered and not hidden (display or visibility): only such an element can take focus.
+const onScreen = (el) => (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true }) : el.getClientRects().length > 0);
 
 // Remember which control had focus so a re-render does not throw keyboard users to the top.
 function focusKey() {
   const el = document.activeElement;
   if (!el || !main.contains(el)) return null;
-  if (el.dataset.act) return `[data-act="${el.dataset.act}"]${el.dataset.slot ? `[data-slot="${el.dataset.slot}"]` : ''}${el.dataset.user ? `[data-user="${CSS.escape(el.dataset.user)}"]` : ''}`;
+  if (el.dataset.act) {
+    return `[data-act="${el.dataset.act}"]${el.dataset.slot ? `[data-slot="${el.dataset.slot}"]` : ''}`
+      + `${el.dataset.ref ? `[data-ref="${CSS.escape(el.dataset.ref)}"]` : ''}`
+      + `${el.dataset.user ? `[data-user="${CSS.escape(el.dataset.user)}"]` : ''}`;
+  }
   if (el.id) return `#${CSS.escape(el.id)}`;
   if (el.name) return `[name="${el.name}"]${el.type === 'radio' ? `[value="${el.value}"]` : ''}`;
   return el; // no stable selector: keep it if it survives the render, else fall back to main
@@ -155,11 +571,12 @@ function render({ focus = false, keepFocus = false } = {}) {
     snapshotToState();
     const wakeNote = (!live.lock.supported || live.wakeRefused) && !wakeNoteDone;
     if (wakeNote && live.status !== 'running') live.wakeNoteShown = true;
-    extra = { player: { status: live.status, confirmQuit: live.confirmQuit, flash: live.flash, resumed: live.resumed, wakeNote } };
+    extra = { player: { status: live.status, confirmQuit: live.confirmQuit, short: live.short, flash: live.flash, resumed: live.resumed, wakeNote } };
     live.flash = false;
   }
   // The player is the whole screen: no site header, nav or footer (it has its own top line).
   document.body.classList.toggle('is-playing', name === 'player' && !!live);
+  if (name !== 'player' || !live) flushQuip();
   if (name === 'settings') extra = { undoImport: undoState() };
   if (name === 'join') extra = { invite: inviteFor(param) };
   if (name === 'today' && !crewFresh()) loadCrew();
@@ -184,7 +601,10 @@ function render({ focus = false, keepFocus = false } = {}) {
   document.title = `Fitmas · ${h1 ? h1.textContent.trim() : 'The Final Push'}`;
   if (key) {
     // If the control that had focus is gone, keep keyboard users inside the page.
-    const el = typeof key === 'string' ? main.querySelector(key) : (key.isConnected ? key : null);
+    // Two controls can share a selector (the clip's How to and its text twin): take the one on screen.
+    const el = typeof key === 'string'
+      ? ([...main.querySelectorAll(key)].find(onScreen) || main.querySelector(key))
+      : (key.isConnected ? key : null);
     if (el !== document.activeElement) (el || main).focus({ preventScroll: true });
   } else if (focus) {
     main.focus({ preventScroll: true });
@@ -192,10 +612,13 @@ function render({ focus = false, keepFocus = false } = {}) {
   }
   if (name === 'player') afterPlayerRender();
   if (name === 'story') afterStoryRender(param);
+  prefetchFor(name, param);
 }
 
 // Segment changes re-render the player, but in place: each [data-part] is swapped only when
 // its markup changed, so the aria-live label region keeps its identity and gets announced.
+// A part with a data-key (the demo clip) is swapped only when its key changes, so the same
+// clip keeps playing from where it is instead of restarting.
 function patchPlayer(old, html) {
   const tpl = document.createElement('template');
   tpl.innerHTML = html;
@@ -204,9 +627,31 @@ function patchPlayer(old, html) {
   old.className = fresh.className;
   fresh.querySelectorAll('[data-part]').forEach((part) => {
     const mine = old.querySelector(`[data-part="${part.dataset.part}"]`);
-    if (mine && mine.innerHTML !== part.innerHTML) mine.innerHTML = part.innerHTML;
+    if (!mine) return;
+    if ('key' in part.dataset) {
+      if (mine.dataset.key !== part.dataset.key) {
+        mine.innerHTML = part.innerHTML;
+        mine.dataset.key = part.dataset.key;
+      }
+    } else patchKeeping(mine, part);
   });
   return true;
+}
+
+// Swap a part's markup when it changed, but keep its [data-keep] nodes (the message slots) as they are:
+// they are compared as their empty placeholders and moved into the new markup, never rebuilt.
+function patchKeeping(mine, part) {
+  const kept = [...mine.querySelectorAll('[data-keep]')];
+  if (!kept.length) {
+    if (mine.innerHTML !== part.innerHTML) mine.innerHTML = part.innerHTML;
+    return;
+  }
+  const holder = (root, k) => root.querySelector(`[data-keep="${k.dataset.keep}"]`);
+  const probe = mine.cloneNode(true);
+  probe.querySelectorAll('[data-keep]').forEach((k) => { const ph = holder(part, k); if (ph) k.replaceWith(ph.cloneNode(true)); });
+  if (probe.innerHTML === part.innerHTML) return;
+  mine.innerHTML = part.innerHTML;
+  kept.forEach((k) => { const ph = holder(mine, k); if (ph) ph.replaceWith(k); });
 }
 
 // #done/N and #story/N need a finished day; otherwise go to #day/N. On the result screen,
@@ -305,10 +750,12 @@ function ensureLive() {
   dropLive();
   const timeline = sessionTimeline(ctxFor(), s.day);
   const pos = sessionPosition(timeline, s);
+  // A spot saved before worked time was kept: credit the work before it, so it still counts.
+  const worked = typeof s.worked === 'number' ? s.worked : workBefore(timeline, pos.index);
   live = {
     key: sessionKey(s), day: s.day, practice: s.practice, timeline,
-    engine: createSession(timeline, { ...pos, maxGapMs: MAX_TICK_GAP_MS }),
-    status: 'ready', confirmQuit: false, wasRunning: false, flash: false, wakeRefused: false, wakeNoteShown: false,
+    engine: createSession(timeline, { ...pos, worked, maxGapMs: MAX_TICK_GAP_MS }),
+    status: 'ready', confirmQuit: false, short: null, wasRunning: false, flash: false, wakeRefused: false, wakeNoteShown: false,
     resumed: pos.index > 0 || pos.remaining < timeline[0].seconds,
     cues: createCues(cueSettings), lock: wakeLock(), timer: null, savedAt: 0, els: null, shown: '',
   };
@@ -347,6 +794,8 @@ function afterPlayerRender() {
   live.els = { timer: main.querySelector('[data-timer]'), left: main.querySelector('[data-left]'), bar: main.querySelector('[data-pbar]'), fills };
   live.shown = '';
   updateClock();
+  fitPlayer();
+  syncClip();
   clearInterval(live.timer);
   live.timer = live.status === 'running' ? setInterval(onTick, 200) : null;
 }
@@ -476,16 +925,20 @@ function stepLive(dir) {
   if (evs.some((e) => e.type === 'done')) { finishLive(); return; }
   live.flash = false;
   live.resumed = true;
-  if (dir === 'next') toast(ctxFor().coach('skip', { day: live.day }, `skip-${live.engine.index}`), 2500);
+  const quipLine = dir === 'next' ? ctxFor().coach('skip', { day: live.day }, `skip-${live.engine.index}`) : '';
   handleEvents(evs);
+  if (quipLine && live) toast(quipLine, 2500, { coach: true });
 }
 
 function finishLive() {
   if (!live) return;
   const { day, practice } = live;
+  // Skipped to the end: the day is not logged. Back to the first move, worked time kept, and say so.
+  if (!practice && !countsAsDone(live.timeline, live.engine.worked)) { shortLive(); return; }
   live.cues.beep('finish');
   clearTimeout(toastTimer);
   toastEl.textContent = '';
+  endQuip();
   const startedOn = state.session ? state.session.startedOn : undefined;
   dropLive();
   if (practice) {
@@ -500,7 +953,24 @@ function finishLive() {
   go(`done/${day}`);
 }
 
-function quitLive() {
+function shortLive() {
+  const worked = live.engine.worked;
+  live.engine = createSession(live.timeline, { worked, maxGapMs: MAX_TICK_GAP_MS });
+  clearInterval(live.timer);
+  live.timer = null;
+  live.lock.release();
+  live.status = 'ready';
+  live.confirmQuit = false;
+  live.resumed = true;
+  live.short = { worked, need: workSeconds(live.timeline) * WORK_SHARE };
+  clearTimeout(toastTimer);
+  toastEl.textContent = '';
+  saveSnapshot();
+  renderPlayer();
+  main.querySelector('[data-act="pl-again"]')?.focus();
+}
+
+function quitLive({ note = '' } = {}) {
   if (!live) return;
   pauseLive({ draw: false });
   if (!live) return; // the pause tick crossed the end: finishLive already ran
@@ -512,7 +982,7 @@ function quitLive() {
   dropLive();
   if (!practice) persist();
   const today = ctxFor().dayN === day;
-  toast(practice ? 'Practice run ended.' : `Saved where you stopped. Resume it from ${today ? 'Today' : `Day ${day}`}.`);
+  toast(note || (practice ? 'Practice run ended.' : `Saved where you stopped. Resume it from ${today ? 'Today' : `Day ${day}`}.`));
   go(today || practice ? 'today' : `day/${day}`);
 }
 
@@ -539,7 +1009,34 @@ const PLAYER_ACTIONS = {
     if (live.wasRunning) resumeLive(); else renderPlayer();
     main.querySelector('[data-act="pl-toggle"]')?.focus();
   },
-  'pl-quit-confirm': quitLive,
+  'pl-quit-confirm': () => quitLive(),
+  // The "That didn't count" panel: go again from the first move, or Later (the day stays open).
+  'pl-again': () => {
+    if (!live) return;
+    live.short = null;
+    resumeLive();
+    main.querySelector('[data-act="pl-toggle"]')?.focus();
+  },
+  'pl-leave': () => {
+    if (!live) return;
+    const { day } = live;
+    live.short = null;
+    quitLive({ note: `Not logged. Day ${day} is still open, and the time you worked is kept.` });
+  },
+  howto: openHowto,
+  // Still mode (reduced motion or Save-Data): the clip plays only when asked.
+  'clip-play': (el) => {
+    const fig = el.closest('.pl-clip');
+    const v = fig && fig.querySelector('video');
+    if (!v) return;
+    if (v.paused) {
+      if (v.src.endsWith('#t=0.1')) v.src = v.src.slice(0, -6);
+      v.muted = true;
+      v.play().catch(() => {});
+      fig.classList.add('is-on');
+    } else { v.pause(); fig.classList.remove('is-on'); }
+    if (el.firstChild) el.firstChild.textContent = v.paused ? 'Play' : 'Pause';
+  },
 };
 
 // ---------- result screen: notes and benchmarks ----------
@@ -1154,12 +1651,31 @@ main.addEventListener('submit', (e) => {
   else if (f.dataset.form === 'bench') saveBench(n, f);
 });
 
-// Space toggles pause in the player when focus is not on a control.
+// Player keys: Space toggles pause when focus is not on a control; ArrowRight skips and ArrowLeft goes
+// back when focus is not in a text field; Esc cancels the quit confirm. Never with a modifier held or
+// while the How to sheet is open.
 document.addEventListener('keydown', (e) => {
-  if (e.key !== ' ' || !live || !onPlayer() || live.confirmQuit) return;
-  if (e.target.closest && e.target.closest('button, a, input, textarea, select, label')) return;
-  e.preventDefault();
-  PLAYER_ACTIONS['pl-toggle']();
+  if (!live || !onPlayer() || dialog.open || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const t = e.target.closest ? e.target : null;
+  if (live.short) return; // the panel's two buttons are the only way on
+  if (live.confirmQuit) {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    live.confirmQuit = false;
+    if (live.wasRunning) resumeLive(); else renderPlayer();
+    main.querySelector('[data-act="pl-quit"]')?.focus();
+    return;
+  }
+  if (e.key === ' ') {
+    if (t && t.closest('button, a, input, textarea, select, label')) return;
+    e.preventDefault();
+    PLAYER_ACTIONS['pl-toggle']();
+  } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+    if (t && (t.closest('input, textarea, select, [contenteditable]') || t.isContentEditable)) return;
+    e.preventDefault();
+    const btn = main.querySelector(`[data-act="${e.key === 'ArrowRight' ? 'pl-skip' : 'pl-back'}"]`);
+    if (btn) PLAYER_ACTIONS[btn.dataset.act](btn);
+  }
 });
 
 document.querySelector('.skip').addEventListener('click', (e) => {
@@ -1168,6 +1684,7 @@ document.querySelector('.skip').addEventListener('click', (e) => {
 });
 
 window.addEventListener('hashchange', () => {
+  if (dialog.open) dialog.close();
   flushAllForms();
   if (!onPlayer()) pauseLive({ draw: false });
   ui = {};
@@ -1330,6 +1847,7 @@ window.addEventListener('online', () => { cloud.syncNow(); retryInvite(); });
 if (debug) {
   window.__fitmas = {
     get state() { return state; },
+    toast(text, ms, opts) { toast(String(text), ms, opts); }, // the harness checks long messages in the player
     setNow(date) {
       const iso = date instanceof Date ? toISODate(date) : date;
       fakeDate = ISO.test(iso || '') ? iso : null;
